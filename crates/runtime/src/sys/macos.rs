@@ -51,17 +51,6 @@ pub fn launch(program: &Path, folder: &Path) -> std::io::Result<()> {
     }
 }
 
-pub fn can_pick_folder() -> bool {
-    true
-}
-
-/// Lets the user choose a folder; `answer` is only called if they do.
-pub fn pick_folder(start: PathBuf, answer: impl FnOnce(PathBuf) + Send + 'static) {
-    if let Some(folder) = rfd::FileDialog::new().set_directory(start).pick_folder() {
-        answer(folder);
-    }
-}
-
 /// The architecture of the computer, even if this program runs in the translation for Intel programs.
 pub fn native_arch() -> installwerk_core::Arch {
     use installwerk_core::Arch;

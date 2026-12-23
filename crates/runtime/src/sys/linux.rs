@@ -76,41 +76,6 @@ pub fn launch(program: &Path, folder: &Path) -> std::io::Result<()> {
     start_detached(program, &[], folder)
 }
 
-/// The dialogs of the desktop come from small programs that nearly every desktop has.
-fn picker() -> Option<&'static str> {
-    static FOUND: std::sync::OnceLock<Option<&str>> = std::sync::OnceLock::new();
-    *FOUND.get_or_init(|| {
-        let kde = std::env::var("XDG_CURRENT_DESKTOP").is_ok_and(|d| d.to_uppercase().contains("KDE"));
-        let order = if kde { ["kdialog", "zenity"] } else { ["zenity", "kdialog"] };
-        let paths = std::env::var_os("PATH")?;
-        order.into_iter().find(|name| std::env::split_paths(&paths).any(|p| p.join(name).is_file()))
-    })
-}
-
-pub fn can_pick_folder() -> bool {
-    picker().is_some()
-}
-
-/// Lets the user choose a folder; `answer` is only called if they do.
-pub fn pick_folder(start: PathBuf, answer: impl FnOnce(PathBuf) + Send + 'static) {
-    let Some(program) = picker() else { return };
-    std::thread::spawn(move || {
-        let start = format!("{}/", start.display());
-        let mut command = std::process::Command::new(program);
-        if program == "zenity" {
-            command.args(["--file-selection", "--directory", "--filename"]).arg(&start);
-        } else {
-            command.arg("--getexistingdirectory").arg(&start);
-        }
-        let Ok(output) = command.output() else { return };
-        let text = String::from_utf8_lossy(&output.stdout);
-        let path = PathBuf::from(text.trim_end_matches('\n'));
-        if output.status.success() && path.is_absolute() {
-            answer(path);
-        }
-    });
-}
-
 /// The architecture of the computer.
 pub fn native_arch() -> installwerk_core::Arch {
     installwerk_core::Arch::compiled()

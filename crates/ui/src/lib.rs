@@ -1,5 +1,6 @@
 //! Everything people see: window, renderer, look and the wizard.
 
+pub mod dialogs;
 pub mod fonts;
 pub mod icons;
 pub mod offscreen;

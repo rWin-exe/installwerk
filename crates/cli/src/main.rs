@@ -7,7 +7,11 @@ use installwerk_builder::{
     build::{self, Runtimes},
     compile, load, project, scaffold,
 };
-use installwerk_core::{Platform, container::Level};
+use installwerk_core::{
+    Platform,
+    container::Level,
+    lang::{self, Language, Msg},
+};
 use std::{
     io::{BufRead, IsTerminal, Write},
     path::{Path, PathBuf},
@@ -59,6 +63,12 @@ enum Command {
     },
     /// Print the JSON Schema of project files, for completion in editors
     Schema,
+    /// Print all texts of the installer, ready to be changed in the project file
+    Texts {
+        /// Language, for example "de"
+        #[arg(default_value = "en")]
+        language: String,
+    },
 }
 
 fn main() -> ExitCode {
@@ -81,6 +91,17 @@ fn run(args: Args) -> Result<bool> {
         Command::Schema => {
             // Written in one go; somebody who only looks at the beginning is no reason to fail.
             let _ = std::io::stdout().write_all(format!("{:#}\n", project::schema()).as_bytes());
+            Ok(true)
+        }
+        Command::Texts { language } => {
+            if !lang::is_known(&language) {
+                let known: Vec<&str> = lang::LANGUAGES.iter().map(|(code, _)| *code).collect();
+                bail!("the language \"{language}\" is not available; known are {}", known.join(", "));
+            }
+            let texts = Language::new(&language, &Default::default());
+            let lines = Msg::ALL.iter().map(|m| format!("{} = {:?}\n", m.key(), texts.get(*m)));
+            let all = format!("[texts.{language}]\n{}", lines.collect::<String>());
+            let _ = std::io::stdout().write_all(all.as_bytes());
             Ok(true)
         }
     }

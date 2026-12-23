@@ -1,6 +1,33 @@
 //! Placeholders such as `{app}` or `{answer:port}` in paths and texts.
 
-use anyhow::{Result, bail};
+use std::fmt;
+
+/// What is wrong with a text that contains placeholders.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Mistake {
+    /// Name of the placeholder and the whole text.
+    Unknown(String, String),
+    NotClosed(String),
+    NotOpened(String),
+    Empty(String),
+}
+
+impl fmt::Display for Mistake {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Mistake::Unknown(name, text) => write!(f, "unknown placeholder {{{name}}} in \"{text}\""),
+            Mistake::NotClosed(text) => write!(f, "a closing brace is missing in \"{text}\""),
+            Mistake::NotOpened(text) => {
+                write!(f, "an opening brace is missing in \"{text}\"; write }}}} for a plain brace")
+            }
+            Mistake::Empty(text) => write!(f, "empty placeholder {{}} in \"{text}\""),
+        }
+    }
+}
+
+impl std::error::Error for Mistake {}
+
+type Result<T> = std::result::Result<T, Mistake>;
 
 /// Folders that differ between systems and are known only on the target computer. The second value is the
 /// explanation shown to authors of projects.
@@ -24,7 +51,7 @@ pub fn expand(input: &str, mut lookup: impl FnMut(&str) -> Option<String>) -> Re
             Part::Literal(s) => out.push_str(&s),
             Part::Name(name) => match lookup(&name) {
                 Some(value) => out.push_str(&value),
-                None => bail!("unknown placeholder {{{name}}} in \"{input}\""),
+                None => return Err(Mistake::Unknown(name, input.to_owned())),
             },
         }
     }
@@ -71,19 +98,19 @@ fn parse(input: &str) -> Result<Vec<Part>> {
                 loop {
                     match chars.next() {
                         Some('}') => break,
-                        Some('{') | None => bail!("a closing brace is missing in \"{input}\""),
+                        Some('{') | None => return Err(Mistake::NotClosed(input.to_owned())),
                         Some(c) => name.push(c),
                     }
                 }
                 if name.trim().is_empty() {
-                    bail!("empty placeholder {{}} in \"{input}\"");
+                    return Err(Mistake::Empty(input.to_owned()));
                 }
                 if !literal.is_empty() {
                     parts.push(Part::Literal(std::mem::take(&mut literal)));
                 }
                 parts.push(Part::Name(name));
             }
-            '}' => bail!("an opening brace is missing in \"{input}\"; write }}}} for a plain brace"),
+            '}' => return Err(Mistake::NotOpened(input.to_owned())),
             c => literal.push(c),
         }
     }

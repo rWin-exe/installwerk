@@ -17,6 +17,7 @@ use installwerk_core::{
     record::{Choices, Record, Stage},
 };
 use installwerk_ui::{
+    dialogs::{self, Pick},
     egui::Context,
     shell::{self, Options, View},
     wizard::{Host, Installed, Job, Outcome, Pictures, Purpose, Wizard, Work, window_size},
@@ -205,7 +206,7 @@ impl Host for Real {
     }
 
     fn can_browse(&self) -> bool {
-        sys::can_pick_folder()
+        dialogs::available()
     }
 
     fn browse(&mut self, current: &Path, ctx: &Context) {
@@ -213,7 +214,7 @@ impl Host for Real {
         let name =
             self.session.package.manifest.install.user_folder.rsplit('/').next().unwrap_or("").to_owned();
         let (picked, ctx) = (Arc::clone(&self.picked), ctx.clone());
-        sys::pick_folder(start, move |folder| {
+        dialogs::pick(Pick::Folder, start, move |folder| {
             // People choose the place for the program, not a folder that only belongs to it.
             let own = name.contains('{') || folder.file_name().is_some_and(|f| *f == *name);
             let folder = if own { folder } else { folder.join(name) };

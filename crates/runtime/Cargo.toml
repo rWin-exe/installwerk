@@ -18,9 +18,6 @@ installwerk-ui.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 
-[target.'cfg(any(windows, target_os = "macos"))'.dependencies]
-rfd = { version = "0.18", default-features = false }
-
 [target.'cfg(unix)'.dependencies]
 libc = "0.2"
 

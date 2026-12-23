@@ -1,7 +1,7 @@
 //! Reading a project file and explaining what is wrong with it.
 
 use crate::{
-    diagnostic::{Diagnostic, Place, similar},
+    diagnostic::{Diagnostic, Place, say, similar},
     project::{self, Project},
 };
 use anyhow::{Context, Result};
@@ -76,36 +76,40 @@ fn explain(message: &str, source: &str) -> Diagnostic {
     let list = |w: &[&str]| w.join(", ");
     if message.starts_with("unknown field") && !words.is_empty() {
         let (name, known) = (words[0], &words[1..]);
-        let d = Diagnostic::error("", format!("\"{name}\" is not a known setting here"));
+        let d = Diagnostic::error("", say!("\"{}\" is not a known setting here", name));
         return if let Some(best) = similar(name, known.iter().copied()) {
-            d.help(format!("did you mean \"{best}\"?"))
+            d.help(say!("did you mean \"{}\"?", best))
         } else if let Some(section) = section_of(name) {
-            d.help(format!("\"{name}\" belongs into the section [{section}]"))
+            d.help(say!("\"{}\" belongs into the section [{}]", name, section))
         } else {
-            d.help(format!("possible settings: {}", list(known)))
+            d.help(say!("possible settings: {}", list(known)))
         };
     }
     if message.starts_with("unknown variant") && !words.is_empty() {
-        return Diagnostic::error("", format!("\"{}\" is not possible here", words[0]))
-            .help(format!("possible values: {}", list(&words[1..])));
+        return Diagnostic::error("", say!("\"{}\" is not possible here", words[0]))
+            .help(say!("possible values: {}", list(&words[1..])));
     }
     if message.starts_with("missing field") && !words.is_empty() {
-        let d = Diagnostic::error("", format!("\"{}\" is missing", words[0]));
+        let d = Diagnostic::error("", say!("\"{}\" is missing", words[0]));
         return match words[0] {
-            "app" => d.help("a project starts with [app], followed by name and version"),
-            "version" => d.help("add a line such as version = \"1.0.0\""),
-            "name" => d.help("add a line such as name = \"My program\""),
-            name => d.help(format!("add a line with {name} = …")),
+            "app" => d.help(say!("a project starts with [app], followed by name and version")),
+            "version" => d.help(say!("add a line such as version = \"1.0.0\"")),
+            "name" => d.help(say!("add a line such as name = \"My program\"")),
+            name => d.help(say!("add a line with {} = …", name)),
         };
     }
     if message.contains("expected a string") && !source.starts_with('"') {
-        return Diagnostic::error("", "a text is expected here")
-            .help(format!("put it in quotes: \"{}\"", source.trim()));
+        return Diagnostic::error("", say!("a text is expected here"))
+            .help(say!("put it in quotes: \"{}\"", source.trim()));
     }
     if message.contains("duplicate key") {
-        return Diagnostic::error("", "this setting appears twice").help("remove one of the two lines");
+        return Diagnostic::error("", say!("this setting appears twice"))
+            .help(say!("remove one of the two lines"));
     }
-    Diagnostic::error("", message.lines().next().unwrap_or("this is not valid TOML").trim())
+    match message.lines().next().map(str::trim).filter(|m| !m.is_empty()) {
+        Some(message) => Diagnostic::error("", say!("this is not written correctly: {}", message)),
+        None => Diagnostic::error("", say!("this is not written correctly")),
+    }
 }
 
 /// The section a setting belongs to, for people who put it in the wrong one.
@@ -168,7 +172,10 @@ mod tests {
 
     fn problem(text: &str) -> (usize, String) {
         let d = parse(text).unwrap_err();
-        (d.place.map_or(0, |p| p.line), format!("{} | {}", d.message, d.help.unwrap_or_default()))
+        (
+            d.place.map_or(0, |p| p.line),
+            format!("{} | {}", d.message, d.help.map(|h| h.to_string()).unwrap_or_default()),
+        )
     }
 
     #[test]
@@ -216,7 +223,7 @@ mod tests {
             ("build.targets[0]", 10, 12),
             ("app.icon", 1, 1),
         ] {
-            let mut d = [Diagnostic::error(field, "test")];
+            let mut d = [Diagnostic::error(field, say!("test"))];
             loaded.locate(&mut d);
             let place = d[0].place.unwrap_or_else(|| panic!("{field} not found"));
             assert_eq!((place.line, place.column), (line, column), "{field}");

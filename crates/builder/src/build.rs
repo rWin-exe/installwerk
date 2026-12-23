@@ -85,7 +85,7 @@ pub fn build(
     let (compiled, messages) = compile::compile(loaded, target);
     let compiled = compiled.ok_or_else(|| {
         let first = messages.into_iter().min_by_key(|m| m.severity);
-        anyhow!("{}", first.map_or_else(|| "the project contains errors".into(), |m| m.message))
+        anyhow!("{}", first.map_or_else(|| "the project contains errors".into(), |m| m.message.to_string()))
     })?;
     let mut runtime = runtimes.read(target)?;
     if target.os == Os::Windows {

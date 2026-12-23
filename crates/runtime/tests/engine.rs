@@ -400,23 +400,26 @@ fn two_installations_at_once_are_prevented() {
     running.remove().unwrap();
 }
 
+/// Not a test, but the program that stays open in the next one.
+#[test]
+#[ignore = "started by another test"]
+fn stay_open() {
+    std::thread::sleep(std::time::Duration::from_secs(60));
+}
+
 #[test]
 fn open_programs_are_found_by_their_file_and_closed() {
     let f = Fixture::new("open");
     f.install(&f.package("1.0", ONE), &Quiet).unwrap();
     // A real program that runs for a while takes the place of the installed one.
-    let (program, args): (&str, &[&str]) = if cfg!(windows) {
-        ("C:\\Windows\\System32\\ping.exe", &["-n", "60", "127.0.0.1"])
-    } else {
-        ("/bin/sleep", &["60"])
-    };
+    let (program, args) = (std::env::current_exe().unwrap(), ["--ignored", "--exact", "stay_open"]);
     let installed = f.app.join("notes");
-    fs::copy(program, &installed).unwrap();
+    fs::copy(&program, &installed).unwrap();
     let start = |path: &Path| {
         std::process::Command::new(path).args(args).stdout(std::process::Stdio::null()).spawn().unwrap()
     };
     let other = f.dir.path().join("notes");
-    fs::copy(program, &other).unwrap();
+    fs::copy(&program, &other).unwrap();
     let mut mine = start(&installed);
     let mut foreign = start(&other);
     std::thread::sleep(std::time::Duration::from_millis(300));

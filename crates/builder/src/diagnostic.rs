@@ -1,7 +1,78 @@
 //! Messages about a project: what is wrong, where, and how to fix it.
 
-use serde::Serialize;
+use installwerk_core::placeholder::Mistake;
+use serde::{Serialize, Serializer};
 use std::fmt::{self, Write};
+
+/// A sentence with gaps (`{}`), so that the Studio can translate it as a whole.
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub struct Phrase {
+    pub text: &'static str,
+    pub values: Vec<String>,
+}
+
+/// Makes a [`Phrase`]: `say!("\"{}\" does not exist", name)`.
+#[macro_export]
+macro_rules! say {
+    ($text:expr $(, $value:expr)* $(,)?) => {
+        $crate::diagnostic::Phrase { text: $text, values: vec![$($value.to_string()),*] }
+    };
+}
+pub(crate) use say;
+
+impl Phrase {
+    /// Fills the gaps of a translation. `{}` stands for the next value, `{1}` for the second one.
+    pub fn fill(&self, text: &str) -> String {
+        let mut out = String::with_capacity(text.len());
+        let mut next = 0;
+        let mut rest = text;
+        while let Some(start) = rest.find('{') {
+            out.push_str(&rest[..start]);
+            let gap = rest[start + 1..].split_once('}').and_then(|(name, after)| {
+                let position = if name.is_empty() { next } else { name.parse().ok()? };
+                Some((self.values.get(position)?, after))
+            });
+            match gap {
+                Some((value, after)) => {
+                    out.push_str(value);
+                    next += 1;
+                    rest = after;
+                }
+                None => {
+                    out.push('{');
+                    rest = &rest[start + 1..];
+                }
+            }
+        }
+        out + rest
+    }
+}
+
+impl fmt::Display for Phrase {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(&self.fill(self.text))
+    }
+}
+
+impl Serialize for Phrase {
+    fn serialize<S: Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
+        s.collect_str(self)
+    }
+}
+
+/// Explains a wrong placeholder.
+pub fn mistake(mistake: &Mistake) -> Phrase {
+    match mistake {
+        Mistake::Unknown(name, text) => {
+            say!("unknown placeholder {} in \"{}\"", format!("{{{name}}}"), text)
+        }
+        Mistake::NotClosed(text) => say!("a closing brace is missing in \"{}\"", text),
+        Mistake::NotOpened(text) => {
+            say!("an opening brace is missing in \"{}\"; write }} for a plain brace", text)
+        }
+        Mistake::Empty(text) => say!("a name is missing between the braces in \"{}\"", text),
+    }
+}
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize)]
 #[serde(rename_all = "lowercase")]
@@ -27,12 +98,12 @@ impl Severity {
 #[derive(Clone, Debug, PartialEq, Serialize)]
 pub struct Diagnostic {
     pub severity: Severity,
-    pub message: String,
+    pub message: Phrase,
     /// The setting it is about, for example `files[0].from`.
     #[serde(skip_serializing_if = "String::is_empty")]
     pub field: String,
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub help: Option<String>,
+    pub help: Option<Phrase>,
     /// Can be applied automatically.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub fix: Option<Fix>,
@@ -52,43 +123,36 @@ pub struct Place {
 /// Sets one field to a new value.
 #[derive(Clone, Debug, PartialEq, Serialize)]
 pub struct Fix {
-    pub title: String,
+    pub title: Phrase,
     pub field: String,
     /// The new value as TOML, for example `"notes"` or `true`.
     pub value: String,
 }
 
 impl Diagnostic {
-    pub fn new(severity: Severity, field: impl Into<String>, message: impl Into<String>) -> Self {
-        Diagnostic {
-            severity,
-            message: message.into(),
-            field: field.into(),
-            help: None,
-            fix: None,
-            place: None,
-        }
+    pub fn new(severity: Severity, field: impl Into<String>, message: Phrase) -> Self {
+        Diagnostic { severity, message, field: field.into(), help: None, fix: None, place: None }
     }
 
-    pub fn error(field: impl Into<String>, message: impl Into<String>) -> Self {
+    pub fn error(field: impl Into<String>, message: Phrase) -> Self {
         Self::new(Severity::Error, field, message)
     }
 
-    pub fn warning(field: impl Into<String>, message: impl Into<String>) -> Self {
+    pub fn warning(field: impl Into<String>, message: Phrase) -> Self {
         Self::new(Severity::Warning, field, message)
     }
 
-    pub fn hint(field: impl Into<String>, message: impl Into<String>) -> Self {
+    pub fn hint(field: impl Into<String>, message: Phrase) -> Self {
         Self::new(Severity::Hint, field, message)
     }
 
-    pub fn help(mut self, help: impl Into<String>) -> Self {
-        self.help = Some(help.into());
+    pub fn help(mut self, help: Phrase) -> Self {
+        self.help = Some(help);
         self
     }
 
-    pub fn fix(mut self, title: impl Into<String>, value: impl Into<String>) -> Self {
-        self.fix = Some(Fix { title: title.into(), field: self.field.clone(), value: value.into() });
+    pub fn fix(mut self, title: Phrase, value: impl Into<String>) -> Self {
+        self.fix = Some(Fix { title, field: self.field.clone(), value: value.into() });
         self
     }
 
@@ -160,8 +224,16 @@ mod tests {
     }
 
     #[test]
+    fn gaps_are_filled_in_any_order() {
+        let phrase = say!("\"{}\" has {} files, write {{", "docs", 3);
+        assert_eq!(phrase.to_string(), "\"docs\" has 3 files, write {{");
+        assert_eq!(phrase.fill("{1} Dateien in {0}"), "3 Dateien in docs");
+        assert_eq!(say!("{app} or {5}").to_string(), "{app} or {5}");
+    }
+
+    #[test]
     fn underlines_the_right_spot() {
-        let mut d = Diagnostic::error("app.main", "not found").help("look again");
+        let mut d = Diagnostic::error("app.main", say!("not found")).help(say!("look again"));
         d.place = Some(Place { line: 2, column: 8, length: 7 });
         let expected = "error: not found\n --> x.toml:2:8\n  |\n2 | main = \"notes\"\n  |        ^^^^^^^\n  help: look again\n";
         assert_eq!(d.render("x.toml", "[app]\nmain = \"notes\"\n"), expected);

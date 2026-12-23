@@ -10,6 +10,8 @@ pub struct Offscreen {
     scale: f32,
     time: f64,
     pixels: Vec<u32>,
+    /// How soon the contents change by themselves.
+    pub repaint_after: std::time::Duration,
 }
 
 impl Offscreen {
@@ -17,7 +19,15 @@ impl Offscreen {
         let ctx = Context::default();
         ctx.set_theme(theme);
         let pixels = vec![0; Self::resolution(size, scale).iter().product()];
-        Offscreen { ctx, renderer: Renderer::default(), size, scale, time: 0.0, pixels }
+        Offscreen {
+            ctx,
+            renderer: Renderer::default(),
+            size,
+            scale,
+            time: 0.0,
+            pixels,
+            repaint_after: Default::default(),
+        }
     }
 
     fn resolution(size: Vec2, scale: f32) -> [usize; 2] {
@@ -36,6 +46,10 @@ impl Offscreen {
         };
         input.viewports.entry(ViewportId::ROOT).or_default().native_pixels_per_point = Some(self.scale);
         let mut output = self.ctx.run_ui(input, |root| ui(root));
+        self.repaint_after = output
+            .viewport_output
+            .get(&ViewportId::ROOT)
+            .map_or(std::time::Duration::MAX, |v| v.repaint_delay);
         self.renderer.update(&mut output.textures_delta);
         let primitives = self.ctx.tessellate(output.shapes, output.pixels_per_point);
         let [width, height] = Self::resolution(self.size, self.scale);
@@ -47,6 +61,24 @@ impl Offscreen {
         );
         self.renderer.free(output.textures_delta);
         output.platform_output
+    }
+
+    pub fn size(&self) -> Vec2 {
+        self.size
+    }
+
+    /// Changes size or resolution.
+    pub fn resize(&mut self, size: Vec2, scale: f32) {
+        self.size = size;
+        self.scale = scale;
+        self.pixels = vec![0; Self::resolution(size, scale).iter().product()];
+    }
+
+    /// The last frame as picture for egui.
+    pub fn color_image(&self) -> egui::ColorImage {
+        let pixels =
+            self.pixels.iter().map(|p| egui::Color32::from_rgb((p >> 16) as u8, (p >> 8) as u8, *p as u8));
+        egui::ColorImage::new(Self::resolution(self.size, self.scale), pixels.collect())
     }
 
     /// Draws until all animations have come to rest.
