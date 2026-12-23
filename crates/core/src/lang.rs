@@ -203,10 +203,32 @@ impl Language {
         .unwrap_or_else(|_| text.to_owned())
     }
 
+    /// `12.3 MB` in the notation of the language.
+    pub fn size(&self, bytes: u64) -> String {
+        size(bytes, &self.code)
+    }
+
     /// Own name of the language, for example "Deutsch".
     pub fn name(code: &str) -> &str {
         index(code).map_or(code, |i| LANGUAGES[i].1)
     }
+}
+
+/// `1.5 MB`, or `1,5 MB` where people write numbers with a comma.
+pub fn size(bytes: u64, language: &str) -> String {
+    const UNITS: [&str; 4] = ["KB", "MB", "GB", "TB"];
+    let mut value = bytes as f64 / 1000.0;
+    let mut unit = 0;
+    while value >= 999.5 && unit < UNITS.len() - 1 {
+        value /= 1000.0;
+        unit += 1;
+    }
+    if value >= 9.95 || unit == 0 {
+        return format!("{:.0} {}", value.ceil(), UNITS[unit]);
+    }
+    let text = format!("{value:.1} {}", UNITS[unit]);
+    let base = language.split(['-', '_']).next().unwrap_or_default();
+    if ["", "en", "ja", "ko", "zh", "th", "he", "hi"].contains(&base) { text } else { text.replace('.', ",") }
 }
 
 pub fn is_known(code: &str) -> bool {
@@ -237,6 +259,20 @@ pub fn everywhere(msg: Msg, languages: &[String]) -> crate::Text {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn sizes_are_short_and_follow_the_language() {
+        for (bytes, en, de) in [
+            (0, "0 KB", "0 KB"),
+            (1, "1 KB", "1 KB"),
+            (999_000, "999 KB", "999 KB"),
+            (1_500_000, "1.5 MB", "1,5 MB"),
+            (52_300_000, "53 MB", "53 MB"),
+            (4_200_000_000, "4.2 GB", "4,2 GB"),
+        ] {
+            assert_eq!((size(bytes, "en").as_str(), size(bytes, "de-AT").as_str()), (en, de));
+        }
+    }
 
     #[test]
     fn every_language_is_complete() {

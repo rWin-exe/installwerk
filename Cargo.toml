@@ -12,6 +12,7 @@ repository = "https://github.com/rWin-exe/installwerk"
 [workspace.dependencies]
 installwerk-builder = { path = "crates/builder" }
 installwerk-core = { path = "crates/core" }
+installwerk-testing = { path = "crates/testing" }
 installwerk-ui = { path = "crates/ui" }
 anyhow = "1"
 egui = { version = "0.38", default-features = false }
@@ -49,8 +50,10 @@ strip = true
 [profile.dev]
 debug = "line-tables-only"
 
-# Compression in debug builds would be painfully slow otherwise.
+# Compression and drawing would be painfully slow in debug builds otherwise.
 [profile.dev.package.lzma-rust2]
 opt-level = 3
+[profile.dev.package.installwerk-ui]
+opt-level = 2
 [profile.dev.package.sha2]
 opt-level = 3

@@ -1393,6 +1393,31 @@ dependencies = [
 ]
 
 [[package]]
+name = "installwerk-studio"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "egui",
+ "image",
+ "installwerk-builder",
+ "installwerk-core",
+ "installwerk-testing",
+ "installwerk-ui",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "toml_edit",
+]
+
+[[package]]
+name = "installwerk-testing"
+version = "0.1.0"
+dependencies = [
+ "installwerk-ui",
+ "png",
+]
+
+[[package]]
 name = "installwerk-ui"
 version = "0.1.0"
 dependencies = [
@@ -1400,6 +1425,7 @@ dependencies = [
  "egui",
  "egui-winit",
  "installwerk-core",
+ "installwerk-testing",
  "png",
  "rfd",
  "skrifa",

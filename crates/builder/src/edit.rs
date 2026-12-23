@@ -3,7 +3,9 @@
 //!
 //! Settings are named by paths such as `files[0].from` or `app.name.de`.
 
-use toml_edit::{ArrayOfTables, DocumentMut, InlineTable, Item, Table, TableLike, Value};
+use toml_edit::{Array, ArrayOfTables, DocumentMut, InlineTable, Item, Table, TableLike, Value};
+
+pub use toml_edit;
 
 #[derive(Clone, Debug, PartialEq)]
 enum Part<'a> {
@@ -110,9 +112,78 @@ pub fn count(document: &DocumentMut, path: &str) -> usize {
 /// Sets a value. Missing sections are created.
 pub fn set(document: &mut DocumentMut, path: &str, value: impl Into<Value>) {
     let parts = parts(path);
-    let Some((Part::Key(key), parents)) = parts.split_last() else { return };
-    if let Some(table) = parent(document, parents, true) {
-        replace(table, key, value.into());
+    match parts.split_last() {
+        Some((Part::Key(key), parents)) => {
+            if let Some(table) = parent(document, parents, true) {
+                replace(table, key, value.into());
+            }
+        }
+        Some((Part::Index(index), list)) => {
+            if let Some(old) = array(document, list, false).and_then(|a| a.get_mut(*index)) {
+                let mut value = value.into();
+                *value.decor_mut() = old.decor().clone();
+                *old = value;
+            }
+        }
+        None => {}
+    }
+}
+
+/// Appends a value to a list such as `environment.commands`.
+pub fn push(document: &mut DocumentMut, path: &str, value: impl Into<Value>) {
+    if let Some(array) = array(document, &parts(path), true) {
+        array.push(value.into());
+    }
+}
+
+fn array<'a>(document: &'a mut DocumentMut, path: &[Part], create: bool) -> Option<&'a mut Array> {
+    let (Part::Key(key), parents) = path.split_last()? else { return None };
+    let table = parent(document, parents, create)?;
+    if create && table.get(key).is_none() {
+        table.insert(key, Item::Value(Value::Array(Array::new())));
+    }
+    table.get_mut(key)?.as_array_mut()
+}
+
+/// Makes room for several variants of a value: `name = "x"` becomes `name = { en = "x" }`.
+pub fn split(document: &mut DocumentMut, path: &str, key: &str) {
+    if get(document, path).is_some_and(|n| n.table().is_some()) {
+        return;
+    }
+    let mut table = InlineTable::new();
+    table.insert(key, text(document, path).unwrap_or_default().into());
+    set(document, path, table);
+}
+
+/// The opposite of [`split`]: only the variant with this key stays.
+pub fn join(document: &mut DocumentMut, path: &str, key: &str) {
+    match text(document, &format!("{path}.{key}")) {
+        Some(value) if !value.is_empty() => {
+            // The whole table goes, or its remains would get in the way of the new value.
+            if get(document, path).is_some_and(|n| n.value().is_none()) {
+                remove(document, path);
+            }
+            set(document, path, value);
+        }
+        _ => remove(document, path),
+    }
+}
+
+/// Gives an entry of a table a new name; its place in the file stays the same.
+pub fn rename(document: &mut DocumentMut, path: &str, old: &str, new: &str) {
+    let parts = parts(path);
+    let Some(table) = table(document, &parts) else { return };
+    if table.get(new).is_some() || table.get(old).is_none() {
+        return;
+    }
+    let entries: Vec<(String, Item)> =
+        table.iter().map(|(k, v)| (if k == old { new } else { k }.to_owned(), v.clone())).collect();
+    let keys: Vec<String> = table.iter().map(|(k, _)| k.to_owned()).collect();
+    for key in keys {
+        table.remove(&key);
+    }
+    for (key, item) in entries {
+        table.insert(&key, item);
     }
 }
 
@@ -182,6 +253,11 @@ pub fn add(document: &mut DocumentMut, path: &str) -> usize {
         }
         _ => 0,
     }
+}
+
+/// An existing table.
+fn table<'a>(document: &'a mut DocumentMut, path: &[Part]) -> Option<&'a mut dyn TableLike> {
+    parent(document, path, false)
 }
 
 /// The table that contains a setting.
@@ -304,6 +380,43 @@ desktop = \"optional\"
         });
         assert!(!new.contains("files"), "{new}");
         assert!(edit(|d| remove(d, "files[0].exclude[1]")).contains("exclude = [\"*.pdb\"]"));
+    }
+
+    #[test]
+    fn variants_come_and_go() {
+        let new = edit(|d| {
+            split(d, "app.name", "de");
+            set(d, "app.name.en", "Notes for all");
+        });
+        assert!(
+            new.contains("name = { de = \"Notes\", en = \"Notes for all\" }   # shown everywhere"),
+            "{new}"
+        );
+        let back = edit(|d| {
+            split(d, "app.name", "de");
+            set(d, "app.name.en", "x");
+            join(d, "app.name", "de");
+        });
+        assert_eq!(back, PROJECT);
+        assert!(!edit(|d| join(d, "shortcuts.desktop", "de")).contains("desktop"));
+    }
+
+    #[test]
+    fn plain_lists_and_names_can_be_changed() {
+        let new = edit(|d| {
+            push(d, "environment.commands", "notes");
+            push(d, "environment.commands", "other");
+            set(d, "environment.commands[0]", "acme");
+        });
+        assert!(new.ends_with("[environment]\ncommands = [\"acme\", \"other\"]\n"), "{new}");
+        let new = edit(|d| {
+            for name in ["A", "B", "C"] {
+                set(d, &format!("environment.variables.{name}"), name);
+            }
+            rename(d, "environment.variables", "B", "MIDDLE");
+            rename(d, "environment.variables", "A", "C");
+        });
+        assert!(new.ends_with("A = \"A\"\nMIDDLE = \"B\"\nC = \"C\"\n"), "{new}");
     }
 
     #[test]

@@ -1,0 +1,30 @@
+[package]
+name = "installwerk-studio"
+description = "Visual editor for Installwerk projects"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[[bin]]
+name = "installwerk-studio"
+path = "src/main.rs"
+
+[dependencies]
+anyhow.workspace = true
+egui.workspace = true
+image.workspace = true
+installwerk-builder.workspace = true
+installwerk-core.workspace = true
+installwerk-ui.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+toml_edit = "0.25"
+
+[dev-dependencies]
+installwerk-testing.workspace = true
+tempfile.workspace = true
+
+[lints]
+workspace = true

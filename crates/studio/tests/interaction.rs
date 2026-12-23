@@ -1,0 +1,293 @@
+//! Uses the Studio like a person: from a program folder to a finished project file.
+
+use installwerk_studio::{
+    Studio, Wish,
+    catalog::Area,
+    preferences::{Look, Preferences},
+};
+use installwerk_testing::Person;
+use installwerk_ui::{
+    egui::{Key, Modifiers, Theme, vec2},
+    offscreen::Offscreen,
+    shell::View,
+};
+use std::{
+    fs,
+    path::{Path, PathBuf},
+};
+use tempfile::TempDir;
+
+struct Desk {
+    dir: TempDir,
+    person: Person<Studio>,
+}
+
+impl Desk {
+    /// Starts the Studio with a project or, without any text, on its start page.
+    fn new(text: Option<&str>) -> Desk {
+        let dir = tempfile::tempdir().unwrap();
+        for (name, contents) in [
+            ("dist/notes", "#!/bin/sh\n"),
+            ("dist/helper", "#!/bin/sh\n"),
+            ("dist/readme.txt", "Hello"),
+            ("manual/index.html", "<p>"),
+        ] {
+            let path = dir.path().join("notes").join(name);
+            fs::create_dir_all(path.parent().unwrap()).unwrap();
+            fs::write(path, contents).unwrap();
+        }
+        let file = dir.path().join("notes/installwerk.toml");
+        if let Some(text) = text {
+            fs::write(&file, text).unwrap();
+        }
+        let screen = Offscreen::new(vec2(1320.0, 2600.0), 1.0, Theme::Light);
+        let mut preferences = Preferences::default();
+        (preferences.language, preferences.look) = (Some("en".into()), Look::Light);
+        let studio = Studio::new(&screen.ctx, preferences, None, text.map(|_| file.as_path()));
+        let mut desk = Desk { dir, person: Person::new(screen, studio) };
+        desk.think();
+        desk
+    }
+
+    fn folder(&self) -> PathBuf {
+        self.dir.path().join("notes")
+    }
+
+    /// Waits until the Studio has checked the project.
+    fn think(&mut self) {
+        self.person.look();
+        if let Some(editor) = self.person.view.editor() {
+            editor.wait();
+        }
+        for _ in 0..8 {
+            self.person.frame(Vec::new());
+        }
+    }
+
+    fn click(&mut self, text: &str) {
+        self.person.click(text);
+        self.think();
+    }
+
+    fn text(&mut self) -> String {
+        self.person.view.editor().unwrap().document.text.clone()
+    }
+
+    fn command(&mut self, key: Key) {
+        self.person.press_with(Modifiers::COMMAND, key);
+        self.think();
+    }
+}
+
+const PROJECT: &str = "\
+[app]
+id = \"acme.notes\"
+name = \"Notes\"   # stays
+version = \"1.0\"
+publisher = \"Acme\"
+main = \"notes\"
+
+[[files]]
+from = \"dist\"
+
+[build]
+targets = [\"linux-x64\"]
+";
+
+#[test]
+fn from_a_program_folder_to_a_project() {
+    let mut desk = Desk::new(None);
+    assert!(desk.person.sees("New installer"));
+    let folder = desk.folder();
+    desk.person.view.picker.answer(Wish::New, folder.clone());
+    desk.think();
+    assert!(desk.person.sees("not saved"));
+    desk.person.fill("Name", "Acme Notes");
+    desk.person.fill("Publisher", "Acme");
+    desk.think();
+    let text = desk.text();
+    assert!(text.contains("name = \"Acme Notes\"") && text.contains("publisher = \"Acme\""), "{text}");
+    assert!(text.contains("from = \"dist\""), "{text}");
+    assert!(!folder.join("installwerk.toml").exists(), "nothing is written without asking");
+    desk.command(Key::S);
+    assert_eq!(fs::read_to_string(folder.join("installwerk.toml")).unwrap(), text);
+    assert!(!desk.person.sees("not saved"));
+}
+
+/// Not every Linux desktop has dialogs for files.
+#[test]
+fn paths_can_be_typed() {
+    let mut desk = Desk::new(None);
+    let folder = desk.folder().join("dis");
+    desk.person.view.picker.set_typing(Some((Wish::New, folder.display().to_string())));
+    desk.think();
+    desk.click("OK");
+    assert!(desk.person.view.editor().is_none(), "there is no such folder");
+    desk.person.type_text("t");
+    desk.click("OK");
+    assert!(desk.text().contains("from = \"dist\""));
+}
+
+#[test]
+fn problems_are_explained_and_fixed_with_one_click() {
+    let mut desk =
+        Desk::new(Some(&PROJECT.replace("id = \"acme.notes\"\n", "").replace("\"notes\"", "\"note\"")));
+    assert!(desk.person.sees("1 error, 1 hint"));
+    assert!(desk.person.sees("\"note\" is not among the files for Linux"));
+    desk.click("Use \"notes\"");
+    desk.click("Add an ID");
+    assert!(desk.person.sees("Everything is fine"));
+    let expected = PROJECT.replace("id = \"acme.notes\"\n", "");
+    let text = desk.text();
+    assert_eq!(text, expected.replace("main = \"notes\"\n", "main = \"notes\"\nid = \"acme.notes\"\n"));
+}
+
+#[test]
+fn one_history_for_everything() {
+    let mut desk = Desk::new(Some(PROJECT));
+    desk.person.fill("Version", "2.0");
+    desk.click("Installation");
+    desk.click("Everyone");
+    assert!(desk.text().contains("scope = \"machine\""));
+    desk.command(Key::Z);
+    assert!(!desk.text().contains("scope"));
+    desk.command(Key::Z);
+    assert_eq!(desk.text(), PROJECT);
+    desk.command(Key::Y);
+    desk.command(Key::Y);
+    assert!(desk.text().contains("version = \"2.0\"") && desk.text().contains("machine"));
+}
+
+#[test]
+fn entries_are_added_and_removed() {
+    let mut desk = Desk::new(Some(PROJECT));
+    desk.click("Files");
+    let manual = desk.folder().join("manual");
+    desk.person.view.picker.answer(Wish::AddFiles, manual);
+    desk.think();
+    assert!(desk.text().contains("[[files]]\nfrom = \"manual\""), "{}", desk.text());
+    desk.click("Add component");
+    desk.person.type_text("User manual");
+    desk.think();
+    let text = desk.text();
+    assert!(text.contains("[[components]]\nid = \"user-manual\"\nname = \"User manual\""), "{text}");
+    desk.click("Remove User manual");
+    desk.click("Remove manual");
+    assert_eq!(desk.text(), PROJECT, "everything is as before");
+}
+
+#[test]
+fn integration_shows_only_what_is_in_use() {
+    let mut desk = Desk::new(Some(PROJECT));
+    desk.click("Integration");
+    assert!(!desk.person.sees("File ending"));
+    desk.click("File type");
+    desk.person.type_text("note");
+    desk.think();
+    assert!(desk.text().contains("[[file_types]]\nextension = \"note\"\nname = \"\"\n"), "{}", desk.text());
+    desk.click("Environment variable");
+    assert!(desk.text().contains("[environment.variables]\nNOTES_HOME = \"{app}\""), "{}", desk.text());
+}
+
+#[test]
+fn search_finds_and_shows_settings() {
+    let mut desk = Desk::new(Some(PROJECT));
+    desk.command(Key::F);
+    desk.person.type_text("older");
+    desk.person.press(Key::Enter);
+    desk.think();
+    assert!(desk.person.sees("Allow older versions"));
+    desk.command(Key::F);
+    desk.person.type_text("banner");
+    desk.person.press(Key::Enter);
+    desk.think();
+    assert_eq!(desk.person.focused(), "Picture at the side");
+    desk.command(Key::F);
+    desk.person.press(Key::Escape);
+    assert!(!desk.person.sees("Search all settings"));
+}
+
+#[test]
+fn text_and_form_show_the_same_file() {
+    let mut desk = Desk::new(Some(PROJECT));
+    desk.click("Text");
+    desk.click("Project file as text");
+    desk.person.press_with(Modifiers::COMMAND, Key::Home);
+    desk.person.type_text("oops ");
+    desk.think();
+    desk.click("Form");
+    assert!(desk.person.sees("The text has a mistake in line 1"));
+    desk.command(Key::Z);
+    assert!(!desk.person.sees("The text has a mistake"));
+    assert_eq!(desk.text(), PROJECT);
+}
+
+#[test]
+fn changes_are_not_lost() {
+    let mut desk = Desk::new(Some(PROJECT));
+    assert!(desk.person.view.close_requested(), "without changes there is nothing to ask");
+    desk.person.fill("Name", "Other");
+    assert!(!desk.person.view.close_requested());
+    desk.person.look();
+    assert!(desk.person.sees("Save the changes to Other?"));
+    desk.click("Cancel");
+    assert!(!desk.person.view.finished());
+    desk.click("Start page");
+    desk.click("Save");
+    assert!(desk.person.sees("New installer"), "back on the start page");
+    let saved = fs::read_to_string(desk.folder().join("installwerk.toml")).unwrap();
+    assert_eq!(saved, PROJECT.replace("\"Notes\"", "\"Other\""), "only the name has changed");
+}
+
+#[test]
+fn the_preview_can_be_operated() {
+    let mut desk = Desk::new(Some(PROJECT));
+    let place = desk.person.find("Preview of the installer").unwrap().bounds().unwrap();
+    // The button "Next" is at the bottom right of the wizard.
+    let next = |x: f64, y: f64| {
+        let at = |a: f64, b: f64, part: f64| (a + (b - a) * part) as f32;
+        installwerk_ui::egui::pos2(at(place.x0, place.x1, x), at(place.y0, place.y1, y))
+    };
+    let scene = |desk: &Desk| {
+        desk.person.find_control("Page of the preview").unwrap().value().unwrap_or_default().to_owned()
+    };
+    assert_eq!(scene(&desk), "First page");
+    desk.person.click_at(next(0.9, 0.94));
+    desk.think();
+    assert_eq!(scene(&desk), "Folder");
+    assert_eq!(desk.text(), PROJECT, "using the preview changes nothing");
+}
+
+#[test]
+fn everything_that_can_be_operated_has_a_name() {
+    let extra = "\
+[[components]]\nid = \"a\"\nname = { en = \"A\", de = \"B\" }\n\
+[[options]]\nid = \"b\"\nlabel = \"B\"\n\
+[[shortcuts.extra]]\nname = \"C\"\ntarget = { windows = \"x\", linux = \"notes\" }\nargs = [\"-x\"]\n\
+[[file_types]]\nextension = \"d\"\nname = \"D\"\nmime = \"a/b\"\n\
+[[links]]\nscheme = \"e\"\nonly = \"windows\"\n\
+[[registry]]\nkey = \"Software\\\\F\"\nvalue = 3\noption = \"b\"\n\
+[[services]]\nname = \"g\"\nprogram = \"notes\"\nlabel = \"G\"\n\
+[[commands]]\nrun = \"notes\"\nundo = { run = \"notes\" }\n\
+[environment]\ncommands = [\"notes\"]\nvariables = { H = \"1\" }\n\
+[texts.en]\nnext = \"Go\"\n";
+    let mut desk = Desk::new(Some(&format!("{PROJECT}{extra}")));
+    desk.person.screen.resize(vec2(1320.0, 6000.0), 1.0);
+    for area in Area::ALL {
+        desk.person.view.editor().unwrap().show_area(area);
+        desk.think();
+        desk.person.assert_everything_has_a_name();
+    }
+    desk.click("Text");
+    desk.click("1 warning");
+    desk.person.assert_everything_has_a_name();
+}
+
+#[test]
+fn a_missing_file_is_reported_on_the_start_page() {
+    let screen = Offscreen::new(vec2(1320.0, 840.0), 1.0, Theme::Light);
+    let studio = Studio::new(&screen.ctx, Preferences::default(), None, Some(Path::new("/nowhere/x.toml")));
+    let mut person = Person::new(screen, studio);
+    person.look();
+    assert!(person.view.editor().is_none());
+}

@@ -1,7 +1,9 @@
 //! The project file `installwerk.toml`.
 //!
 //! The comments in this file are more than documentation: they become the help texts in editors (through
-//! the JSON Schema) and in the Studio. Write them for people who have never built an installer.
+//! the JSON Schema) and in the Studio. Write them for people who have never built an installer. The first
+//! paragraph explains the thing itself; how to write it down belongs into a second one, which the Studio
+//! leaves out.
 
 use installwerk_core::{
     Platform, Text,
@@ -56,7 +58,9 @@ pub struct Project {
     /// What to build.
     #[serde(default)]
     pub build: Build,
-    /// Replaces texts of the wizard, per language: `[texts.en]`.
+    /// Replaces texts of the installer.
+    ///
+    /// Per language: `[texts.en]`. The command `installwerk texts` lists all of them.
     #[serde(default)]
     pub texts: BTreeMap<String, BTreeMap<String, String>>,
 }
@@ -86,12 +90,15 @@ pub struct App {
     /// Copyright notice, for example `© 2026 Example Ltd`.
     #[serde(default)]
     pub copyright: String,
-    /// The program that is started from the menu, relative to the installation folder. Endings such as
-    /// `.exe` or `.app` are found automatically.
+    /// The program that is started from the menu. Endings such as `.exe` or `.app` are found automatically.
+    ///
+    /// The path is relative to the installation folder.
     pub main: Option<PerSystem>,
     /// Icon as PNG file, square, ideally 1024 × 1024 pixels.
     pub icon: Option<String>,
-    /// Text file with licence terms that have to be accepted. One file or one per language.
+    /// Text file with licence terms that have to be accepted.
+    ///
+    /// One file or one per language: `{ en = "license.en.txt", de = "license.de.txt" }`.
     #[schemars(with = "Option<TextSchema>")]
     pub license: Option<Text>,
 }
@@ -172,17 +179,23 @@ pub struct Files {
     /// Folder on the target computer.
     #[serde(default = "app_folder")]
     pub to: String,
-    /// Files to leave out, for example `["*.pdb", "logs/**"]`.
+    /// Files to leave out, for example `*.pdb` or `logs/**`.
+    ///
+    /// A list: `["*.pdb", "logs/**"]`.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub exclude: Vec<String>,
-    /// New name; possible only when `from` is a single file.
+    /// Installs the file under another name.
+    ///
+    /// Possible only when `from` is a single file.
     pub rename: Option<String>,
     /// Settings that belong to the user: installed once, never overwritten or removed silently.
     #[serde(default)]
     pub keep: bool,
     /// Mark as program on macOS and Linux. Usually detected automatically.
     pub executable: Option<bool>,
-    /// Only on these systems, for example `"windows"` or `["macos", "linux-x64"]`.
+    /// The systems this is meant for.
+    ///
+    /// For example `"windows"` or `["macos", "linux-x64"]`. Default: all.
     #[serde(default, skip_serializing_if = "Systems::is_empty")]
     pub only: Systems,
     /// Only if this component is selected.
@@ -247,7 +260,7 @@ impl Systems {
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct Component {
-    /// Short name used elsewhere in this file, for example `docs`.
+    /// Short name for the project file, for example `docs`.
     pub id: String,
     /// Name shown in the installer.
     #[schemars(with = "TextSchema")]
@@ -265,7 +278,7 @@ pub struct Component {
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct Choice {
-    /// Short name used elsewhere in this file, for example `examples`.
+    /// Short name for the project file, for example `examples`.
     pub id: String,
     /// The text next to the checkbox.
     #[schemars(with = "TextSchema")]
@@ -324,7 +337,9 @@ pub struct Shortcut {
     /// Start together with the computer.
     #[serde(default)]
     pub autostart: Offer,
-    /// Only on these systems, for example `"windows"` or `["macos", "linux-x64"]`.
+    /// The systems this is meant for.
+    ///
+    /// For example `"windows"` or `["macos", "linux-x64"]`. Default: all.
     #[serde(default, skip_serializing_if = "Systems::is_empty")]
     pub only: Systems,
     /// Only if this component is selected.
@@ -346,7 +361,9 @@ pub struct FileType {
     /// Technical name of the type, for example `application/x-acme-note`. Only needed if there is an
     /// official one.
     pub mime: Option<String>,
-    /// Only on these systems, for example `"windows"` or `["macos", "linux-x64"]`.
+    /// The systems this is meant for.
+    ///
+    /// For example `"windows"` or `["macos", "linux-x64"]`. Default: all.
     #[serde(default, skip_serializing_if = "Systems::is_empty")]
     pub only: Systems,
     /// Only if this component is selected.
@@ -362,7 +379,9 @@ pub struct Link {
     pub scheme: String,
     /// The program that opens the links. Defaults to the main program.
     pub open_with: Option<PerSystem>,
-    /// Only on these systems, for example `"windows"` or `["macos", "linux-x64"]`.
+    /// The systems this is meant for.
+    ///
+    /// For example `"windows"` or `["macos", "linux-x64"]`. Default: all.
     #[serde(default, skip_serializing_if = "Systems::is_empty")]
     pub only: Systems,
     /// Only if this component is selected.
@@ -374,10 +393,14 @@ pub struct Link {
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(default, deny_unknown_fields)]
 pub struct Environment {
-    /// Programs that people can start in the terminal by their name, for example `["notes"]`.
+    /// Programs that people can start in the terminal by their name.
+    ///
+    /// For example `["notes"]`.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub commands: Vec<PerSystem>,
-    /// Variables with their values, for example `{ ACME_HOME = "{app}" }`.
+    /// Variables of the system that other programs can read.
+    ///
+    /// For example `{ ACME_HOME = "{app}" }`.
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     pub variables: BTreeMap<String, String>,
 }
@@ -385,10 +408,12 @@ pub struct Environment {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct RegistryValue {
-    /// The key, for example `Software\\Acme\\Notes`. It belongs to the user or to the computer, depending on
-    /// who the program is installed for. Start with `HKCU\\` or `HKLM\\` to decide yourself.
+    /// The key, for example `Software\Acme\Notes`. It belongs to the user or to the computer, depending on who
+    /// the program is installed for. Start with `HKCU\` or `HKLM\` to decide yourself.
+    ///
+    /// Inside of quotes, every backslash has to be written twice.
     pub key: String,
-    /// Name of the value; leave it out for the default value.
+    /// Name of the value. Without a name, it is the default value of the key.
     #[serde(default)]
     pub name: String,
     /// A text, a number or a list of texts.
@@ -419,7 +444,9 @@ pub struct Service {
     /// When it starts.
     #[serde(default)]
     pub start: Start,
-    /// Only on these systems, for example `"windows"` or `["macos", "linux-x64"]`.
+    /// The systems this is meant for.
+    ///
+    /// For example `"windows"` or `["macos", "linux-x64"]`. Default: all.
     #[serde(default, skip_serializing_if = "Systems::is_empty")]
     pub only: Systems,
     /// Only if this component is selected.
@@ -452,9 +479,13 @@ pub struct Command {
     /// Continue even if the command fails. Otherwise a failure undoes the installation.
     #[serde(default)]
     pub optional: bool,
-    /// Takes the effect back when uninstalling: `{ run = "notes", args = ["--cleanup"] }`.
+    /// Takes the effect back when uninstalling.
+    ///
+    /// For example `{ run = "notes", args = ["--cleanup"] }`.
     pub undo: Option<Undo>,
-    /// Only on these systems, for example `"windows"` or `["macos", "linux-x64"]`.
+    /// The systems this is meant for.
+    ///
+    /// For example `"windows"` or `["macos", "linux-x64"]`. Default: all.
     #[serde(default, skip_serializing_if = "Systems::is_empty")]
     pub only: Systems,
     /// Only if this component is selected.
@@ -476,6 +507,7 @@ pub enum Moment {
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct Undo {
+    /// One of your programs, or a program of the system.
     pub run: PerSystem,
     /// Arguments passed to the program.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -512,17 +544,19 @@ impl Default for Offer {
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(default, deny_unknown_fields)]
 pub struct Design {
-    /// Light or dark; `auto` follows the setting of the computer.
+    /// Whether the installer appears light or dark.
     #[schemars(with = "ThemeSchema")]
     pub theme: Theme,
-    /// `guided` leads through several pages, `express` needs a single click.
+    /// How people get through the installation.
     #[schemars(with = "StyleSchema")]
     pub style: Style,
     /// Colour of buttons and highlights, for example `#2f6fed`.
     pub accent: Option<String>,
     /// PNG image shown at the side of the first page.
     pub banner: Option<String>,
-    /// Languages offered, for example `["en", "de"]`. Default: all that Installwerk knows.
+    /// Languages that people can choose from. The one of their computer is suggested.
+    ///
+    /// For example `["en", "de"]`. Default: all that Installwerk knows.
     pub languages: Vec<String>,
 }
 
@@ -533,11 +567,12 @@ pub struct Build {
     pub output: String,
     /// File name without ending.
     pub name: String,
-    /// Systems to build for, for example `["windows-x64", "macos", "linux-x64"]`. Default: the system you
-    /// are using.
+    /// Systems to build for. Without a choice, it is the system you are using.
+    ///
+    /// For example `["windows-x64", "macos", "linux-x64"]`.
     #[schemars(with = "Vec<PlatformSchema>")]
     pub targets: Vec<Platform>,
-    /// `small` for publishing, `fast` for trying things out.
+    /// How thoroughly the files are compressed.
     pub compression: Compression,
 }
 
@@ -555,8 +590,10 @@ impl Default for Build {
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "lowercase")]
 pub enum Compression {
+    /// Small files for publishing. Takes a little longer.
     #[default]
     Small,
+    /// Larger files, but finished sooner. Good for trying things out.
     Fast,
 }
 
@@ -565,6 +602,79 @@ pub fn schema() -> serde_json::Value {
     let mut schema = serde_json::to_value(schemars::schema_for!(Project)).expect("the schema is plain data");
     schema["title"] = "Installwerk project".into();
     schema
+}
+
+/// One setting with its explanation, taken from the comments in this file.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Setting {
+    /// For example `files.from`. A whole section has a name without dot.
+    pub path: String,
+    /// What it is good for.
+    pub help: String,
+    /// How to write it into the file, if that is not obvious.
+    pub notation: String,
+    /// The words that can be chosen, with their explanations.
+    pub values: Vec<(String, String)>,
+    pub required: bool,
+    pub default: serde_json::Value,
+    /// There can be several of them.
+    pub list: bool,
+}
+
+/// All settings of a project file in their usual order.
+pub fn settings() -> Vec<Setting> {
+    let schema = schema();
+    let mut all = Vec::new();
+    collect_settings(&schema, &schema, "", &mut all);
+    all
+}
+
+fn collect_settings(
+    schema: &serde_json::Value,
+    table: &serde_json::Value,
+    prefix: &str,
+    all: &mut Vec<Setting>,
+) {
+    let text = |item: &serde_json::Value| {
+        let (help, notation) =
+            item["description"].as_str().map(|t| t.split_once("\n\n").unwrap_or((t, "")))?;
+        Some((help.replace('\n', " "), notation.replace('\n', " ")))
+    };
+    for (key, item) in table["properties"].as_object().into_iter().flatten() {
+        let (kind, list) = resolve(schema, item);
+        let path = format!("{prefix}{key}");
+        let values = kind["oneOf"].as_array().into_iter().flatten();
+        let (help, notation) = text(item).or_else(|| text(kind)).unwrap_or_default();
+        all.push(Setting {
+            help,
+            notation,
+            values: values
+                .filter_map(|v| Some((v["const"].as_str()?.to_owned(), text(v).unwrap_or_default().0)))
+                .collect(),
+            required: table["required"].as_array().is_some_and(|r| r.iter().any(|v| v == key)),
+            default: item["default"].clone(),
+            list,
+            path: path.clone(),
+        });
+        // Values that differ between systems are one setting, not three.
+        if !item.to_string().contains("PerSystem") {
+            collect_settings(schema, kind, &format!("{path}."), all);
+        }
+    }
+}
+
+/// Follows references; the flag says whether it is a list.
+fn resolve<'a>(schema: &'a serde_json::Value, item: &'a serde_json::Value) -> (&'a serde_json::Value, bool) {
+    if let Some(reference) = item["$ref"].as_str() {
+        return (&schema["$defs"][reference.rsplit('/').next().unwrap_or_default()], false);
+    }
+    if item["items"].is_object() {
+        return (resolve(schema, &item["items"]).0, true);
+    }
+    match item["anyOf"].as_array().and_then(|a| a.first()) {
+        Some(first) if first["$ref"].is_string() => resolve(schema, first),
+        _ => (item, false),
+    }
 }
 
 // Types of the core crate as they appear in the schema.
@@ -614,8 +724,11 @@ enum PlatformSchema {
 #[serde(rename_all = "lowercase")]
 #[allow(dead_code)]
 enum ThemeSchema {
+    /// Follows the setting of the computer.
     Auto,
+    /// Always light.
     Light,
+    /// Always dark.
     Dark,
 }
 
@@ -623,6 +736,8 @@ enum ThemeSchema {
 #[serde(rename_all = "lowercase")]
 #[allow(dead_code)]
 enum StyleSchema {
+    /// Leads through several pages and explains every step.
     Guided,
+    /// A single click is enough. Whoever wants to know more can open the details.
     Express,
 }

@@ -19,9 +19,9 @@ Your program.
 | `website` | Address of the website. |  |
 | `support` | Address where people get help. |  |
 | `copyright` | Copyright notice, for example `© 2026 Example Ltd`. |  |
-| `main` | The program that is started from the menu, relative to the installation folder. Endings such as `.exe` or `.app` are found automatically. |  |
+| `main` | The program that is started from the menu. Endings such as `.exe` or `.app` are found automatically. The path is relative to the installation folder. |  |
 | `icon` | Icon as PNG file, square, ideally 1024 × 1024 pixels. |  |
-| `license` | Text file with licence terms that have to be accepted. One file or one per language. |  |
+| `license` | Text file with licence terms that have to be accepted. One file or one per language: `{ en = "license.en.txt", de = "license.de.txt" }`. |  |
 
 ## `[install]`
 
@@ -42,11 +42,11 @@ The files to install.
 |---|---|---|
 | `from` | A folder (its contents are installed), a single file, or a pattern such as `docs/**/*.pdf`. `{os}`, `{arch}` and `{target}` stand for the system being built for. | **required** |
 | `to` | Folder on the target computer. | `"{app}"` |
-| `exclude` | Files to leave out, for example `["*.pdb", "logs/**"]`. |  |
-| `rename` | New name; possible only when `from` is a single file. |  |
+| `exclude` | Files to leave out, for example `*.pdb` or `logs/**`. A list: `["*.pdb", "logs/**"]`. |  |
+| `rename` | Installs the file under another name. Possible only when `from` is a single file. |  |
 | `keep` | Settings that belong to the user: installed once, never overwritten or removed silently. | `false` |
 | `executable` | Mark as program on macOS and Linux. Usually detected automatically. |  |
-| `only` | Only on these systems, for example `"windows"` or `["macos", "linux-x64"]`. |  |
+| `only` | The systems this is meant for. For example `"windows"` or `["macos", "linux-x64"]`. Default: all. |  |
 | `component` | Only if this component is selected. |  |
 | `option` | Only if this option is ticked. |  |
 
@@ -56,7 +56,7 @@ Parts of the program that people can leave out.
 
 | Setting | Meaning | Default |
 |---|---|---|
-| `id` | Short name used elsewhere in this file, for example `docs`. | **required** |
+| `id` | Short name for the project file, for example `docs`. | **required** |
 | `name` | Name shown in the installer. | **required** |
 | `description` | One text for everybody or one per language: `{ en = "Notes", de = "Notizen" }`. |  |
 | `required` | Always installed; people see it but cannot remove it. | `false` |
@@ -68,7 +68,7 @@ Additional yes/no questions.
 
 | Setting | Meaning | Default |
 |---|---|---|
-| `id` | Short name used elsewhere in this file, for example `examples`. | **required** |
+| `id` | Short name for the project file, for example `examples`. | **required** |
 | `label` | The text next to the checkbox. | **required** |
 | `selected` | Whether it is ticked at the beginning. | `false` |
 
@@ -94,7 +94,7 @@ Further shortcuts, for example to a manual or a second program.
 | `menu` | Entry in the start menu or application list. | `true` |
 | `desktop` | Icon on the desktop. | `false` |
 | `autostart` | Start together with the computer. | `false` |
-| `only` | Only on these systems, for example `"windows"` or `["macos", "linux-x64"]`. |  |
+| `only` | The systems this is meant for. For example `"windows"` or `["macos", "linux-x64"]`. Default: all. |  |
 | `component` | Only if this component is selected. |  |
 | `option` | Only if this option is ticked. |  |
 
@@ -108,7 +108,7 @@ Files that are opened with your program.
 | `name` | Description, for example `Acme note`. | **required** |
 | `open_with` | The program that opens the files. Defaults to the main program. |  |
 | `mime` | Technical name of the type, for example `application/x-acme-note`. Only needed if there is an official one. |  |
-| `only` | Only on these systems, for example `"windows"` or `["macos", "linux-x64"]`. |  |
+| `only` | The systems this is meant for. For example `"windows"` or `["macos", "linux-x64"]`. Default: all. |  |
 | `component` | Only if this component is selected. |  |
 | `option` | Only if this option is ticked. |  |
 
@@ -120,7 +120,7 @@ Links that open your program, for example `acme-notes://…`.
 |---|---|---|
 | `scheme` | The part before the colon, for example `acme-notes`. | **required** |
 | `open_with` | The program that opens the links. Defaults to the main program. |  |
-| `only` | Only on these systems, for example `"windows"` or `["macos", "linux-x64"]`. |  |
+| `only` | The systems this is meant for. For example `"windows"` or `["macos", "linux-x64"]`. Default: all. |  |
 | `component` | Only if this component is selected. |  |
 | `option` | Only if this option is ticked. |  |
 
@@ -130,8 +130,8 @@ Terminal commands and environment variables.
 
 | Setting | Meaning | Default |
 |---|---|---|
-| `commands` | Programs that people can start in the terminal by their name, for example `["notes"]`. |  |
-| `variables` | Variables with their values, for example `{ ACME_HOME = "{app}" }`. |  |
+| `commands` | Programs that people can start in the terminal by their name. For example `["notes"]`. |  |
+| `variables` | Variables of the system that other programs can read. For example `{ ACME_HOME = "{app}" }`. |  |
 
 ## `[[registry]]`
 
@@ -140,7 +140,7 @@ Values in the Windows registry. Your program only needs this for things that oth
 | Setting | Meaning | Default |
 |---|---|---|
 | `key` | The key, for example `Software\\Acme\\Notes`. It belongs to the user or to the computer, depending on who the program is installed for. Start with `HKCU\\` or `HKLM\\` to decide yourself. | **required** |
-| `name` | Name of the value; leave it out for the default value. |  |
+| `name` | Name of the value. Without a name, it is the default value of the key. |  |
 | `value` | A text, a number or a list of texts. | **required** |
 | `component` | Only if this component is selected. |  |
 | `option` | Only if this option is ticked. |  |
@@ -157,7 +157,7 @@ Programs that run in the background, even if nobody is logged in.
 | `program` | The program, relative to the installation folder. | **required** |
 | `args` | Arguments passed to the program. |  |
 | `start` | When it starts.<br>`automatic`: Right after the installation and then together with the computer.<br>`manual`: Only when somebody starts it. | `"automatic"` |
-| `only` | Only on these systems, for example `"windows"` or `["macos", "linux-x64"]`. |  |
+| `only` | The systems this is meant for. For example `"windows"` or `["macos", "linux-x64"]`. Default: all. |  |
 | `component` | Only if this component is selected. |  |
 | `option` | Only if this option is ticked. |  |
 
@@ -171,8 +171,10 @@ Programs that run as part of the installation, for everything that has no sectio
 | `args` | Arguments passed to the program. |  |
 | `moment` | Before or after the files are copied.<br>`before`: Before anything is copied. Only programs of the system can be used then.<br>`after`: When all files are in place. | `"after"` |
 | `optional` | Continue even if the command fails. Otherwise a failure undoes the installation. | `false` |
-| `undo` | Takes the effect back when uninstalling: `{ run = "notes", args = ["--cleanup"] }`. |  |
-| `only` | Only on these systems, for example `"windows"` or `["macos", "linux-x64"]`. |  |
+| `undo` | Takes the effect back when uninstalling. For example `{ run = "notes", args = ["--cleanup"] }`. |  |
+| `undo.run` | One of your programs, or a program of the system. | **required** |
+| `undo.args` | Arguments passed to the program. |  |
+| `only` | The systems this is meant for. For example `"windows"` or `["macos", "linux-x64"]`. Default: all. |  |
 | `component` | Only if this component is selected. |  |
 | `option` | Only if this option is ticked. |  |
 
@@ -182,11 +184,11 @@ Look and languages of the installer.
 
 | Setting | Meaning | Default |
 |---|---|---|
-| `theme` | Light or dark; `auto` follows the setting of the computer. | `"auto"` |
-| `style` | `guided` leads through several pages, `express` needs a single click. | `"guided"` |
+| `theme` | Whether the installer appears light or dark.<br>`auto`: Follows the setting of the computer.<br>`light`: Always light.<br>`dark`: Always dark. | `"auto"` |
+| `style` | How people get through the installation.<br>`guided`: Leads through several pages and explains every step.<br>`express`: A single click is enough. Whoever wants to know more can open the details. | `"guided"` |
 | `accent` | Colour of buttons and highlights, for example `#2f6fed`. |  |
 | `banner` | PNG image shown at the side of the first page. |  |
-| `languages` | Languages offered, for example `["en", "de"]`. Default: all that Installwerk knows. |  |
+| `languages` | Languages that people can choose from. The one of their computer is suggested. For example `["en", "de"]`. Default: all that Installwerk knows. |  |
 
 ## `[build]`
 
@@ -196,12 +198,12 @@ What to build.
 |---|---|---|
 | `output` | Folder for the finished installers. | `"out"` |
 | `name` | File name without ending. | `"{name}-Setup-{version}-{target}"` |
-| `targets` | Systems to build for, for example `["windows-x64", "macos", "linux-x64"]`. Default: the system you are using. |  |
-| `compression` | `small` for publishing, `fast` for trying things out. | `"small"` |
+| `targets` | Systems to build for. Without a choice, it is the system you are using. For example `["windows-x64", "macos", "linux-x64"]`. |  |
+| `compression` | How thoroughly the files are compressed.<br>`small`: Small files for publishing. Takes a little longer.<br>`fast`: Larger files, but finished sooner. Good for trying things out. | `"small"` |
 
 ## `[texts]`
 
-Replaces texts of the wizard, per language: `[texts.en]`.
+Replaces texts of the installer. Per language: `[texts.en]`. The command `installwerk texts` lists all of them.
 
 ## Folders
 

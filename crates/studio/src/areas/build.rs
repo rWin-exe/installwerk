@@ -1,0 +1,144 @@
+use crate::{
+    controls,
+    form::Form,
+    lang::{self, fill, t},
+    work::{Build, Job, show_folder},
+};
+use installwerk_builder::{
+    compile::{TARGETS, complete},
+    edit::{self, toml_edit::Array},
+};
+use installwerk_core::{Arch, Os, Platform};
+use installwerk_ui::{
+    egui::{Align, Label, Layout, Ui, vec2},
+    fonts::bold,
+    icons::Icon,
+    theme::palette,
+    widgets::{self, Kind, rich},
+};
+
+/// Name of a system for people.
+pub fn system_name(target: Platform) -> String {
+    let arch = match (target.os, target.arch) {
+        (Os::Macos, None) => return "macOS".into(),
+        (Os::Macos, Some(Arch::Arm64)) => "Apple",
+        (Os::Macos, Some(Arch::X64)) => "Intel",
+        (_, Some(Arch::Arm64)) => "ARM",
+        (_, _) => "Intel/AMD",
+    };
+    format!("{} ({arch})", target.os.label())
+}
+
+/// Returns `true` if somebody wants to build.
+pub fn show(form: &mut Form, ui: &mut Ui, build: &Build) -> bool {
+    let mut start = false;
+    form.group(ui, t("What to build"), "", |form, ui| {
+        targets(form, ui);
+        let levels = [("small", t("Small")), ("fast", t("Fast"))];
+        form.choice(ui, "build.compression", &levels, "small");
+        form.text(ui, "build.output");
+        form.text(ui, "build.name");
+    });
+    let jobs = build.jobs();
+    ui.horizontal(|ui| {
+        ui.add_enabled_ui(!build.is_running(), |ui| {
+            start = widgets::button(ui, Kind::Primary, t("Build the installers")).clicked();
+        });
+        let done: Vec<&Job> = jobs.iter().filter(|j| matches!(j.result, Some(Ok(_)))).collect();
+        if let Some(Ok(built)) = done.first().and_then(|j| j.result.as_ref())
+            && !build.is_running()
+        {
+            ui.add_space(6.0);
+            if widgets::button(ui, Kind::Secondary, t("Open the folder")).clicked()
+                && let Some(folder) = built.path.parent()
+            {
+                show_folder(folder);
+            }
+        }
+    });
+    ui.add_space(16.0);
+    if !jobs.is_empty() {
+        form.frame(ui, |_, ui| {
+            for (i, job) in jobs.iter().enumerate() {
+                if i > 0 {
+                    ui.add_space(8.0);
+                }
+                show_job(ui, job);
+            }
+        });
+    }
+    start
+}
+
+fn targets(form: &mut Form, ui: &mut Ui) {
+    let path = "build.targets";
+    form.row(ui, path, |form, ui| {
+        let mut list = edit::texts(&form.document.toml, path);
+        let parsed = |text: &String| text.parse::<Platform>().map(complete).ok();
+        let chosen: Vec<Platform> = if list.is_empty() {
+            vec![Platform::current()]
+        } else {
+            list.iter().filter_map(parsed).collect()
+        };
+        controls::flow(ui, |ui| {
+            for target in TARGETS {
+                let on = chosen.contains(&target);
+                // One file for all Macs is what nearly everybody wants.
+                if target.os == Os::Macos && target.arch.is_some() && !on {
+                    continue;
+                }
+                if !controls::chip(ui, &system_name(target), on).clicked() {
+                    continue;
+                }
+                if list.is_empty() {
+                    list = chosen.iter().map(ToString::to_string).collect();
+                }
+                if on {
+                    list.retain(|t| parsed(t) != Some(target));
+                } else {
+                    list.push(target.to_string());
+                }
+                let value: Array = list.iter().map(String::as_str).collect();
+                form.document.edit(path, |d| {
+                    if list.is_empty() { edit::remove(d, path) } else { edit::set(d, path, value) }
+                });
+            }
+        });
+    });
+}
+
+fn show_job(ui: &mut Ui, job: &Job) {
+    let p = palette(ui.ctx());
+    ui.horizontal(|ui| {
+        ui.spacing_mut().item_spacing.x = 10.0;
+        ui.allocate_ui_with_layout(vec2(170.0, 32.0), Layout::left_to_right(Align::Center), |ui| {
+            ui.set_width(170.0);
+            ui.add(Label::new(rich(&system_name(job.target), bold(14.0), p.text)).truncate());
+        });
+        match &job.result {
+            None => {
+                ui.set_width(ui.available_width());
+                widgets::progress(ui, Some(job.fraction), &system_name(job.target));
+            }
+            Some(Ok(built)) => {
+                let name = built.path.file_name().unwrap_or_default().to_string_lossy().into_owned();
+                let size = lang::size(built.size);
+                let text = fill(t("{0}, unpacked {1}"), &[&size, &lang::size(built.unpacked)]);
+                ui.vertical(|ui| {
+                    ui.spacing_mut().item_spacing.y = 1.0;
+                    ui.set_width(ui.available_width() - 40.0);
+                    ui.add(Label::new(rich(&name, installwerk_ui::fonts::regular(13.5), p.text)).truncate());
+                    widgets::small(ui, &text, p.muted);
+                });
+                if controls::icon_button(ui, Icon::Folder, t("Show in folder"), true).clicked()
+                    && let Some(folder) = built.path.parent()
+                {
+                    show_folder(folder);
+                }
+            }
+            Some(Err(message)) => {
+                widgets::small(ui, message, p.danger);
+            }
+        }
+    });
+}

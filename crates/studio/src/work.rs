@@ -1,0 +1,211 @@
+//! Everything that takes time happens on threads of its own, so that the window never stalls.
+
+use egui::Context;
+use installwerk_builder::{
+    Diagnostic, Loaded,
+    build::{self, Built, Runtimes},
+    compile, files,
+};
+use installwerk_core::{Manifest, Platform, container::Level};
+use std::{
+    path::PathBuf,
+    sync::{
+        Arc, Mutex,
+        mpsc::{Receiver, Sender, channel},
+    },
+    thread,
+};
+
+/// Width, height and RGBA pixels.
+pub type Picture = (u32, u32, Vec<u8>);
+
+/// What a check has found out about a project.
+#[derive(Clone, Default)]
+pub struct Report {
+    pub revision: u64,
+    pub messages: Vec<Diagnostic>,
+    /// For the preview; available even if the project has mistakes.
+    pub manifest: Option<Arc<Manifest>>,
+    pub icon: Option<Picture>,
+    pub banner: Option<Picture>,
+    /// Number of files and bytes that each `[[files]]` section contributes.
+    pub sections: Vec<Option<(usize, u64)>>,
+    /// Programs among the files, as suggestions.
+    pub programs: Vec<String>,
+}
+
+struct Request {
+    revision: u64,
+    file: PathBuf,
+    text: String,
+    target: Platform,
+}
+
+pub struct Checker {
+    requests: Sender<Request>,
+    reports: Receiver<Report>,
+}
+
+impl Checker {
+    pub fn new(ctx: &Context) -> Self {
+        let (requests, incoming) = channel::<Request>();
+        let (outgoing, reports) = channel();
+        let ctx = ctx.clone();
+        thread::spawn(move || {
+            while let Ok(mut request) = incoming.recv() {
+                // Only the latest state is of interest.
+                while let Ok(newer) = incoming.try_recv() {
+                    request = newer;
+                }
+                if outgoing.send(check(request)).is_err() {
+                    return;
+                }
+                ctx.request_repaint();
+            }
+        });
+        Checker { requests, reports }
+    }
+
+    pub fn request(&self, revision: u64, file: PathBuf, text: String, target: Platform) {
+        let _ = self.requests.send(Request { revision, file, text, target });
+    }
+
+    pub fn latest(&self) -> Option<Report> {
+        self.reports.try_iter().last()
+    }
+
+    /// Waits for the answer; only for tests.
+    pub fn wait(&self) -> Option<Report> {
+        self.reports.recv_timeout(std::time::Duration::from_secs(20)).ok()
+    }
+}
+
+fn check(request: Request) -> Report {
+    let loaded = match Loaded::from_text(&request.file, request.text) {
+        Ok(loaded) => loaded,
+        Err(problem) => {
+            let messages = vec![*problem.diagnostic];
+            return Report { revision: request.revision, messages, ..Default::default() };
+        }
+    };
+    let messages = compile::check(&loaded);
+    let (draft, _) = compile::draft(&loaded, request.target);
+    let sections = loaded.project.files.iter().map(|section| {
+        let found =
+            files::collect(&loaded.folder, section, "", request.target, &loaded.project.app.version).ok()?;
+        let size = |f: &files::Found| match &f.kind {
+            files::Kind::File { source, .. } => source.metadata().map_or(0, |m| m.len()),
+            _ => 0,
+        };
+        Some((found.len(), found.iter().map(size).sum()))
+    });
+    let picture = |image: Option<image::RgbaImage>, edge: u32| {
+        let image = image?;
+        let image = if image.width() > edge {
+            let height = image.height() * edge / image.width();
+            image::imageops::resize(&image, edge, height.max(1), image::imageops::FilterType::Triangle)
+        } else {
+            image
+        };
+        Some((image.width(), image.height(), image.into_raw()))
+    };
+    let mut manifest = draft.manifest;
+    // The sizes make the preview of the component page realistic.
+    for group in &draft.groups {
+        for (position, source) in group {
+            let size = match &source.content {
+                installwerk_core::container::Content::File(path) => path.metadata().map_or(0, |m| m.len()),
+                installwerk_core::container::Content::Bytes(bytes) => bytes.len() as u64,
+            };
+            let data = installwerk_core::manifest::Data { size, ..Default::default() };
+            manifest.entries[*position].data = Some(data);
+        }
+    }
+    Report {
+        revision: request.revision,
+        messages,
+        sections: sections.collect(),
+        programs: compile::programs(&manifest),
+        icon: picture(draft.icon, 256),
+        banner: picture(draft.banner, 480),
+        manifest: Some(Arc::new(manifest)),
+    }
+}
+
+/// One installer that is being built.
+#[derive(Clone)]
+pub struct Job {
+    pub target: Platform,
+    pub fraction: f32,
+    pub result: Option<Result<Built, String>>,
+}
+
+/// State of the last build, shared with the thread that does it.
+#[derive(Clone, Default)]
+pub struct Build {
+    jobs: Arc<Mutex<Vec<Job>>>,
+}
+
+impl Build {
+    pub fn jobs(&self) -> Vec<Job> {
+        self.jobs.lock().unwrap_or_else(|e| e.into_inner()).clone()
+    }
+
+    pub fn is_running(&self) -> bool {
+        self.jobs().iter().any(|j| j.result.is_none())
+    }
+
+    /// Builds for all `targets`. With `start` the installer is opened afterwards.
+    pub fn run(&self, loaded: Loaded, targets: Vec<Platform>, start: bool, ctx: &Context) {
+        let new = targets.iter().map(|t| Job { target: *t, fraction: 0.0, result: None });
+        *self.jobs.lock().unwrap_or_else(|e| e.into_inner()) = new.collect();
+        let (jobs, ctx) = (Arc::clone(&self.jobs), ctx.clone());
+        thread::spawn(move || {
+            for (i, target) in targets.into_iter().enumerate() {
+                let change = |change: &dyn Fn(&mut Job)| {
+                    if let Some(job) = jobs.lock().unwrap_or_else(|e| e.into_inner()).get_mut(i) {
+                        change(job);
+                    }
+                    ctx.request_repaint();
+                };
+                let level = start.then_some(Level::Fast);
+                let result = Runtimes::find()
+                    .and_then(|runtimes| {
+                        build::build(&loaded, target, level, &runtimes, &mut |done, total| {
+                            let fraction = if total == 0 { 1.0 } else { done as f32 / total as f32 };
+                            change(&|job| job.fraction = fraction);
+                        })
+                    })
+                    .map_err(|e| format!("{e:#}"));
+                if let (true, Ok(built)) = (start, &result) {
+                    launch(&built.path);
+                }
+                change(&|job| job.result = Some(result.clone()));
+            }
+        });
+    }
+}
+
+/// Starts an installer like a double click would.
+fn launch(path: &std::path::Path) {
+    use std::process::{Command, Stdio};
+    let mut command = if cfg!(target_os = "macos") {
+        let mut command = Command::new("/usr/bin/open");
+        command.arg(path);
+        command
+    } else {
+        Command::new(path)
+    };
+    let _ = command.stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null()).spawn();
+}
+
+/// Shows a folder in the file manager.
+pub fn show_folder(path: &std::path::Path) {
+    use std::process::{Command, Stdio};
+    let program = match std::env::consts::OS {
+        "windows" => "explorer",
+        "macos" => "/usr/bin/open",
+        _ => "xdg-open",
+    };
+    let _ = Command::new(program).arg(path).stdout(Stdio::null()).stderr(Stdio::null()).spawn();
+}

@@ -7,17 +7,24 @@
 *[Deutsch](README.de.md)*
 
 <p align="center">
-  <img src="docs/images/wizard-light-en.png" width="49%" alt="Choosing the installation folder, light theme">
-  <img src="docs/images/wizard-dark-en.png" width="49%" alt="Choosing components, dark theme">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/images/studio-dark-en.png">
+    <img src="docs/images/studio-light-en.png" alt="Installwerk Studio: settings at the left, the finished installer as live preview at the right">
+  </picture>
 </p>
 
-> **Status: early development.** Installers for Windows and Linux already work; the visual editor and
-> many integrations are still missing, and there is no release to download yet. The
-> [roadmap](ROADMAP.md) shows what is finished and what comes next.
+> **Status: early development.** The Studio and installers for Windows, macOS and Linux already work.
+> More package formats, signing and automatic updates are still missing, and there is no release to
+> download yet. The [roadmap](ROADMAP.md) shows what is finished and what comes next.
 
 ## How it works
 
-A complete project:
+Open the Studio and choose the folder with your finished program. Name, version, main program and icon
+are filled in as far as possible, and the preview at the right is the real installer: click through it,
+change the colours, switch to another language or system. Then press *Build*.
+
+Everything ends up in one readable file. Whoever prefers an editor writes it by hand; the Studio keeps
+comments and layout as they are. A complete project:
 
 ```toml
 [app]
@@ -30,7 +37,7 @@ main = "notes"
 from = "dist/{os}"
 ```
 
-One command, or one click in the visual editor:
+One command does the same as the button, for example in continuous integration:
 
 ```sh
 installwerk build
@@ -39,9 +46,15 @@ installwerk build
 The result is a finished installer for every system: a modern wizard in light and dark, a clean
 uninstaller, upgrades in place, a silent mode for automation, and a text mode for servers.
 
+<p align="center">
+  <img src="docs/images/wizard-light-en.png" width="49%" alt="Choosing the installation folder, light theme">
+  <img src="docs/images/wizard-dark-en.png" width="49%" alt="Choosing components, dark theme">
+</p>
+
 ## Why another installer tool
 
-- **Made for beginners.** Point it at your program folder and answer four questions.
+- **Made for beginners.** Point it at your program folder; mistakes are explained, and most of them are
+  fixed with one click.
 - **One project, three systems.** Build everything on the computer you already have.
 - **Leaves no mess.** Every change is recorded before it is made. A cancelled installation is rolled
   back completely, and uninstalling removes exactly what was installed.

@@ -170,23 +170,6 @@ impl<H: Host> Wizard<H> {
         host: H,
     ) -> Self {
         let system_fonts = fonts::install(ctx);
-        theme::apply(ctx, theme::parse_color(&manifest.design.accent));
-        ctx.set_theme(match manifest.design.theme {
-            Theme::Auto => ThemePreference::System,
-            Theme::Light => ThemePreference::Light,
-            Theme::Dark => ThemePreference::Dark,
-        });
-        let picture = |name: &str, p: Option<(u32, u32, Vec<u8>)>| {
-            p.and_then(|(width, height, rgba)| Picture::new(name, width, height, &rgba))
-        };
-        let mut sizes = BTreeMap::new();
-        for entry in &manifest.entries {
-            let system = manifest.platform.unwrap_or(Platform::current());
-            if entry.when.only.is_empty() || entry.when.only.iter().any(|p| p.applies_to(system)) {
-                let name = entry.when.component.clone().unwrap_or_default();
-                *sizes.entry(name).or_default() += entry.data.as_ref().map_or(0, |d| d.size);
-            }
-        }
         let page = match &purpose {
             Purpose::Remove => Page::Remove,
             Purpose::Install(Some(i)) if i.version == manifest.app.version => Page::Installed,
@@ -211,15 +194,52 @@ impl<H: Host> Wizard<H> {
             finished: false,
             outcome: None,
             title: None,
-            icon: picture("icon", pictures.icon),
-            banner: picture("banner", pictures.banner),
-            sizes,
+            icon: None,
+            banner: None,
+            sizes: BTreeMap::new(),
             purpose,
             manifest,
         };
-        let code = wizard.choices.language.clone();
-        wizard.set_language(&code);
+        wizard.prepare(ctx, pictures);
         wizard
+    }
+
+    /// Takes over a changed project without starting again; the preview in the Studio needs this.
+    pub fn replace(&mut self, ctx: &Context, manifest: Arc<Manifest>, pictures: Pictures, choices: Choices) {
+        self.manifest = manifest;
+        self.folder = choices.folder.display().to_string();
+        self.choices = choices;
+        self.prepare(ctx, pictures);
+        // The page may have lost its purpose, for example when the licence was removed.
+        if !self.pages().contains(&self.page) {
+            self.page = self.pages()[0];
+        }
+    }
+
+    /// Everything that depends on the project.
+    fn prepare(&mut self, ctx: &Context, pictures: Pictures) {
+        let manifest = &self.manifest;
+        theme::apply(ctx, theme::parse_color(&manifest.design.accent));
+        ctx.set_theme(match manifest.design.theme {
+            Theme::Auto => ThemePreference::System,
+            Theme::Light => ThemePreference::Light,
+            Theme::Dark => ThemePreference::Dark,
+        });
+        let picture = |name: &str, p: Option<(u32, u32, Vec<u8>)>| {
+            p.and_then(|(width, height, rgba)| Picture::new(name, width, height, &rgba))
+        };
+        self.icon = picture("icon", pictures.icon);
+        self.banner = picture("banner", pictures.banner);
+        self.sizes.clear();
+        for entry in &manifest.entries {
+            let system = manifest.platform.unwrap_or(Platform::current());
+            if entry.when.only.is_empty() || entry.when.only.iter().any(|p| p.applies_to(system)) {
+                let name = entry.when.component.clone().unwrap_or_default();
+                *self.sizes.entry(name).or_default() += entry.data.as_ref().map_or(0, |d| d.size);
+            }
+        }
+        let code = self.choices.language.clone();
+        self.set_language(&code);
     }
 
     pub fn set_language(&mut self, code: &str) {

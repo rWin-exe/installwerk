@@ -104,6 +104,9 @@ pub struct Diagnostic {
     pub field: String,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub help: Option<Phrase>,
+    /// What to write into the file. Only interesting for people who see the text of the project.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub notation: Option<Phrase>,
     /// Can be applied automatically.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub fix: Option<Fix>,
@@ -131,7 +134,15 @@ pub struct Fix {
 
 impl Diagnostic {
     pub fn new(severity: Severity, field: impl Into<String>, message: Phrase) -> Self {
-        Diagnostic { severity, message, field: field.into(), help: None, fix: None, place: None }
+        Diagnostic {
+            severity,
+            message,
+            field: field.into(),
+            help: None,
+            notation: None,
+            fix: None,
+            place: None,
+        }
     }
 
     pub fn error(field: impl Into<String>, message: Phrase) -> Self {
@@ -148,6 +159,11 @@ impl Diagnostic {
 
     pub fn help(mut self, help: Phrase) -> Self {
         self.help = Some(help);
+        self
+    }
+
+    pub fn notation(mut self, notation: Phrase) -> Self {
+        self.notation = Some(notation);
         self
     }
 
@@ -168,7 +184,7 @@ impl Diagnostic {
             let marker = "^".repeat(place.length.clamp(1, left));
             let _ = writeln!(out, "{gutter} | {}{marker}", " ".repeat(place.column - 1));
         }
-        if let Some(help) = &self.help {
+        for help in self.help.iter().chain(&self.notation) {
             let _ = writeln!(out, "  help: {help}");
         }
         out

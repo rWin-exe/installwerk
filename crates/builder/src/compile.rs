@@ -56,18 +56,50 @@ pub fn complete(target: Platform) -> Platform {
     Platform::new(target.os, arch)
 }
 
+/// Messages that end with the system they are about.
+const FOR_SYSTEM: [&str; 2] =
+    ["\"{}\" is not among the files for {}", "\"{}\" does not exist (needed for {})"];
+
 /// Checks a project for all its targets. The list is sorted by position and free of repetitions.
 pub fn check(loaded: &Loaded) -> Vec<Diagnostic> {
-    let mut all = Vec::new();
-    for target in targets(loaded) {
-        all.extend(compile(loaded, target).1);
+    let targets = targets(loaded);
+    let mut all: Vec<(Diagnostic, usize)> = Vec::new();
+    for target in &targets {
+        for new in compile(loaded, *target).1 {
+            let same = |old: &Diagnostic| {
+                let (old_values, values) = (&old.message.values, &new.message.values);
+                let count = values.len() - usize::from(FOR_SYSTEM.contains(&new.message.text));
+                old.field == new.field
+                    && old.message.text == new.message.text
+                    && old_values[..count] == values[..count]
+            };
+            let Some((old, count)) = all.iter_mut().find(|(old, _)| same(old)) else {
+                all.push((new, 1));
+                continue;
+            };
+            *count += 1;
+            if let (Some(systems), Some(system)) = (old.message.values.last_mut(), new.message.values.last())
+                && FOR_SYSTEM.contains(&new.message.text)
+                && !systems.split(", ").any(|s| s == system)
+            {
+                *systems = format!("{systems}, {system}");
+            }
+            if old.fix != new.fix {
+                old.fix = None;
+            }
+        }
     }
-    tidy(loaded, all)
+    // Where the old value is right, a new one would be wrong.
+    let fix = |(mut d, count): (Diagnostic, usize)| {
+        if FOR_SYSTEM.contains(&d.message.text) && count < targets.len() {
+            d.fix = None;
+        }
+        d
+    };
+    tidy(loaded, all.into_iter().map(fix).collect())
 }
 
-pub(crate) fn tidy(loaded: &Loaded, mut list: Vec<Diagnostic>) -> Vec<Diagnostic> {
-    let mut seen = BTreeSet::new();
-    list.retain(|d| seen.insert((d.field.clone(), d.message.clone())));
+fn tidy(loaded: &Loaded, mut list: Vec<Diagnostic>) -> Vec<Diagnostic> {
     loaded.locate(&mut list);
     list.sort_by_key(|d| (d.severity, d.place.map_or(usize::MAX, |p| p.line)));
     list
@@ -171,16 +203,13 @@ impl Compiler<'_> {
             }
             None if suggestion.is_empty() => self.messages.push(
                 Diagnostic::error("app.id", say!("please give the program an ID"))
-                    .help(say!("for example id = \"com.example.notes\"")),
+                    .help(say!("for example \"com.example.notes\"")),
             ),
             None => {
                 self.messages.push(
                     Diagnostic::hint("app.id", say!("the project has no permanent ID yet"))
-                        .help(say!(
-                            "add id = \"{}\" to [app], so that updates still find the program after \
-                             you rename it",
-                            suggestion
-                        ))
+                        .help(say!("with an ID, updates find the program even after you rename it"))
+                        .notation(say!("add id = \"{}\" to [app]", suggestion))
                         .fix(say!("Add an ID"), format!("{suggestion:?}")),
                 );
                 self.id = suggestion;
@@ -189,9 +218,8 @@ impl Compiler<'_> {
         if app.publisher.trim().is_empty() {
             self.messages.push(
                 Diagnostic::hint("app.publisher", say!("the project does not say who publishes the program"))
-                    .help(say!(
-                        "add publisher = \"…\" to [app]; it is shown in the list of installed programs"
-                    )),
+                    .help(say!("the name is shown in the list of installed programs"))
+                    .notation(say!("add publisher = \"…\" to [app]")),
             );
         }
         for (field, url) in [("app.website", &app.website), ("app.support", &app.support)] {
@@ -425,7 +453,7 @@ impl Compiler<'_> {
                 Some(best) => d
                     .help(say!("did you mean \"{}\"?", best))
                     .fix(say!("Use \"{}\"", best), format!("{best:?}")),
-                None => d.help(say!("add a section [[{}s]] with id = \"{}\"", kind, name)),
+                None => d.notation(say!("add a section [[{}s]] with id = \"{}\"", kind, name)),
             });
         }
     }
@@ -434,8 +462,9 @@ impl Compiler<'_> {
         let project = &self.loaded.project;
         if project.files.is_empty() {
             self.messages.push(
-                Diagnostic::error("app", say!("the project does not contain any files"))
-                    .help(say!("add a section [[files]] with a line such as from = \"dist\"")),
+                Diagnostic::error("files", say!("the project does not contain any files"))
+                    .help(say!("add the folder with your finished program"))
+                    .notation(say!("write a section [[files]] with a line such as from = \"dist\"")),
             );
         }
         // A later section wins over an earlier one, so a single file can get special treatment.
@@ -514,7 +543,8 @@ impl Compiler<'_> {
                         format!("{field}.from"),
                         say!("Windows does not allow the name \"{}\"", part),
                     )
-                    .help(say!("rename the file or leave it out with \"exclude\"")),
+                    .help(say!("rename the file or leave it out"))
+                    .notation(say!("files are left out with exclude = [\"…\"]")),
                 );
             }
         }
@@ -589,34 +619,31 @@ impl Compiler<'_> {
         if m.entries.is_empty() {
             return None; // There is already a message about the missing files.
         }
-        let mut programs = programs(m);
+        // Endings are found automatically, so the short name is the best suggestion.
+        let short = |p: &String| {
+            let endings = [".exe", ".bat", ".cmd", ".app"];
+            endings.iter().find_map(|e| p.strip_suffix(e)).unwrap_or(p).to_owned()
+        };
+        let mut programs: Vec<String> = programs(m).iter().map(short).collect();
+        programs.dedup();
         let d = Diagnostic::error(field, say!("\"{}\" is not among the files for {}", wanted, os.label()));
-        let stem = |p: &str| p.trim_end_matches(".exe").trim_end_matches(".app").replace([' ', '_'], "-");
-        let stems: Vec<String> = programs.iter().map(|p| stem(p)).collect();
-        let best = similar(&stem(clean), stems.iter().map(String::as_str))
-            .and_then(|best| programs.iter().zip(&stems).find(|(_, s)| *s == best))
+        let simple = |p: &str| p.replace([' ', '_'], "-");
+        let simple_names: Vec<String> = programs.iter().map(|p| simple(p)).collect();
+        let best = similar(&simple(&short(&clean.to_owned())), simple_names.iter().map(String::as_str))
+            .and_then(|best| programs.iter().zip(&simple_names).find(|(_, s)| *s == best))
             .map(|(program, _)| program.clone());
+        let each = |name: &str| say!("write one name for each system: { {} = \"{}\" }", os.key(), name);
         self.messages.push(match best {
-            Some(best) if matches!(name, PerSystem::Same(_)) && targets(self.loaded).len() == 1 => {
-                d.help(say!("did you mean \"{}\"?", best)).fix(say!("Use \"{}\"", best), format!("{best:?}"))
-            }
-            Some(best) => d.help(say!(
-                "did you mean \"{}\"? Each system can have its own name: { {} = \"{}\" }",
-                best,
-                os.key(),
-                best
-            )),
-            None if programs.is_empty() => {
-                d.help(say!("none of the files is a program; check the [[files]] sections"))
-            }
+            Some(best) if matches!(name, PerSystem::Same(_)) => d
+                .help(say!("did you mean \"{}\"?", best))
+                .notation(each(&best))
+                .fix(say!("Use \"{}\"", best), format!("{best:?}")),
+            Some(best) => d.help(say!("did you mean \"{}\"?", best)),
+            None if programs.is_empty() => d.help(say!("none of the files is a program")),
             None => {
                 programs.truncate(6);
-                d.help(say!(
-                    "programs found: {}. Each system can have its own name: { {} = \"{}\" }",
-                    programs.join(", "),
-                    os.key(),
-                    programs[0]
-                ))
+                d.help(say!("programs found: {}. Each system can have its own name", programs.join(", ")))
+                    .notation(each(&programs[0]))
             }
         });
         None
@@ -668,7 +695,8 @@ impl Compiler<'_> {
         } else if project.app.main.is_none() && *main != project::Shortcuts::default() {
             self.messages.push(
                 Diagnostic::warning("shortcuts", say!("shortcuts need a program to open"))
-                    .help(say!("add main = \"…\" to [app]")),
+                    .help(say!("choose the main program of the app"))
+                    .notation(say!("add main = \"…\" to [app]")),
             );
         }
         for (i, s) in main.extra.iter().enumerate() {
@@ -811,7 +839,8 @@ impl Compiler<'_> {
             if name.eq_ignore_ascii_case("PATH") {
                 self.messages.push(
                     Diagnostic::error(&field, say!("PATH must not be replaced"))
-                        .help(say!("list your programs in environment.commands instead")),
+                        .help(say!("add your programs to the terminal commands instead"))
+                        .notation(say!("list them in environment.commands")),
                 );
             }
             let value = self.fill(value, &field);
@@ -833,7 +862,10 @@ impl Compiler<'_> {
                 if root == "HKLM" && project.install.scope != project::Scope::Machine {
                     self.messages.push(
                         Diagnostic::error(format!("{field}.key"), say!("HKLM needs administrator rights"))
-                            .help(say!("leave the beginning out, so that the key fits whoever the program is installed for, or set scope = \"machine\"")),
+                            .help(say!(
+                                "leave the beginning out, so that the key fits whoever the program is installed for, or install for everyone"
+                            ))
+                            .notation(say!("set scope = \"machine\" in the section [install]")),
                     );
                 }
                 let data = match &r.value {
@@ -864,7 +896,8 @@ impl Compiler<'_> {
                         &field,
                         say!("Windows allows background services only with administrator rights"),
                     )
-                    .help(say!("set scope = \"machine\" in the section [install]")),
+                    .help(say!("install the program for everyone"))
+                    .notation(say!("set scope = \"machine\" in the section [install]")),
                 );
             }
             let Some(target) = self.program(m, &s.program, &format!("{field}.program")) else { continue };
@@ -889,7 +922,7 @@ impl Compiler<'_> {
                         format!("{field}.moment"),
                         say!("your own programs do not exist before the files are copied"),
                     )
-                    .help(say!("leave \"moment\" out or use a program of the system")),
+                    .help(say!("run it after the files are copied, or use a program of the system")),
                 );
             }
             let undo =
@@ -914,13 +947,12 @@ impl Compiler<'_> {
 
     fn described_in_bundle(&mut self, field: &str, bundle: bool, message: Phrase) {
         let help = if bundle {
-            say!(
-                "make sure that the Info.plist of your application contains them, or add only = [\"windows\", \"linux\"]"
-            )
+            say!("make sure that the Info.plist of your application contains them")
         } else {
-            say!("only application bundles (.app) can have them there; add only = [\"windows\", \"linux\"]")
+            say!("only application bundles (.app) can have them there")
         };
-        self.messages.push(Diagnostic::hint(field, message).help(help));
+        let notation = say!("add only = [\"windows\", \"linux\"] if they are not meant for macOS");
+        self.messages.push(Diagnostic::hint(field, message).help(help).notation(notation));
     }
 
     /// The program for file types and links.
@@ -937,7 +969,8 @@ impl Compiler<'_> {
         if main.is_none() && self.loaded.project.app.main.is_none() {
             self.messages.push(
                 Diagnostic::error(field, say!("it is not clear which program to open"))
-                    .help(say!("add main = \"…\" to [app] or open_with = \"…\" here")),
+                    .help(say!("choose the main program of the app, or one for this entry"))
+                    .notation(say!("add main = \"…\" to [app] or open_with = \"…\" here")),
             );
         }
         main.clone()
@@ -1006,7 +1039,8 @@ impl Compiler<'_> {
                         format!("components[{i}]"),
                         say!("the component \"{}\" has no files", c.id),
                     )
-                    .help(say!("add component = \"{}\" to a [[files]] section", c.id)),
+                    .help(say!("choose the component at the files that belong to it"))
+                    .notation(say!("add component = \"{}\" to a [[files]] section", c.id)),
                 );
             }
         }
@@ -1122,7 +1156,8 @@ mod tests {
             .iter()
             .filter(|d| d.severity == Severity::Error)
             .map(|d| {
-                let help = d.help.as_ref().map(ToString::to_string).unwrap_or_default();
+                let help =
+                    d.help.iter().chain(&d.notation).map(ToString::to_string).collect::<Vec<_>>().join("; ");
                 format!("{}: {} | {help}\n", d.field, d.message)
             })
             .collect()
@@ -1192,7 +1227,7 @@ mod tests {
                 "did you mean \"acme-notes\"?",
             ),
             (format!("{APP}main = \"editor\"\n[[files]]\nfrom = \"dist\"\n"), "programs found: acme-notes"),
-            (APP.to_string(), "add a section [[files]]"),
+            (APP.to_string(), "write a section [[files]]"),
             (format!("{APP}[[files]]\nfrom = \"dist\"\nto = \"bin\"\n"), "write \"{app}/bin\""),
             (format!("{APP}[[files]]\nfrom = \"dist\"\nto = \"{{ap}}/bin\"\n"), "did you mean {app}?"),
             (format!("{APP}[[files]]\nfrom = \"dist\"\nto = \"{{app}}/../x\"\n"), "must not contain \"..\""),
@@ -1261,10 +1296,10 @@ mod tests {
             ("[[file_types]]\nextension = \"my file\"\nname = \"x\"\n", "not a file ending"),
             (
                 "[[file_types]]\nextension = \"x\"\nname = \"x\"\nopen_with = \"note\"\n",
-                "did you mean \"notes.exe\"?",
+                "did you mean \"notes\"?",
             ),
             ("[[links]]\nscheme = \"https\"\n", "belongs to other programs"),
-            ("[environment]\nvariables = { Path = \"x\" }\n", "environment.commands instead"),
+            ("[environment]\nvariables = { Path = \"x\" }\n", "list them in environment.commands"),
             ("[environment]\nvariables = { A = \"{ap}\" }\n", "unknown placeholder {ap}"),
             ("[[registry]]\nkey = \"HKLM\\\\Software\"\nvalue = 1\n", "needs administrator rights"),
             ("[[registry]]\nkey = \"HKCR\\\\x\"\nvalue = 1\n", "\"HKCR\" is not possible here"),
@@ -1300,6 +1335,31 @@ mod tests {
         let (compiled, messages) = run(&["dist/a"], toml, "linux");
         assert_eq!(compiled.unwrap().manifest.app.id, "acme-gmbh.notizen-fuer-aerzte");
         assert_eq!(messages[0].fix.as_ref().unwrap().value, "\"acme-gmbh.notizen-fuer-aerzte\"");
+    }
+
+    #[test]
+    fn the_same_mistake_on_several_systems_is_one_message() {
+        let dir = tempfile::tempdir().unwrap();
+        for (file, contents) in
+            [("dist/windows/notes.exe", "MZ"), ("dist/linux/notes", "#!"), ("dist/linux/note", "#!")]
+        {
+            let path = dir.path().join(file);
+            fs::create_dir_all(path.parent().unwrap()).unwrap();
+            fs::write(path, contents).unwrap();
+        }
+        let messages = |main: &str| {
+            let text = format!(
+                "{APP}main = \"{main}\"\n[[files]]\nfrom = \"dist/{{os}}\"\n[build]\ntargets = [\"windows\", \"linux\"]\n"
+            );
+            check(&Loaded::from_text(&dir.path().join("installwerk.toml"), text).unwrap())
+        };
+        let found = messages("notess");
+        assert_eq!(found.len(), 1);
+        assert_eq!(found[0].message.to_string(), "\"notess\" is not among the files for Windows, Linux");
+        assert_eq!(found[0].fix.as_ref().unwrap().value, "\"notes\"");
+        let found = messages("note");
+        assert_eq!(found[0].message.to_string(), "\"note\" is not among the files for Windows");
+        assert_eq!(found[0].fix, None, "the name is right for Linux");
     }
 
     #[test]

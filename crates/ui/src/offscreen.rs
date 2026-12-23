@@ -67,6 +67,10 @@ impl Offscreen {
         self.size
     }
 
+    pub fn scale(&self) -> f32 {
+        self.scale
+    }
+
     /// Changes size or resolution.
     pub fn resize(&mut self, size: Vec2, scale: f32) {
         self.size = size;

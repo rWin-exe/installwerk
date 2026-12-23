@@ -118,7 +118,7 @@
       }
     },
     "texts": {
-      "description": "Replaces texts of the wizard, per language: `[texts.en]`.",
+      "description": "Replaces texts of the installer.\n\nPer language: `[texts.en]`. The command `installwerk texts` lists all of them.",
       "type": "object",
       "additionalProperties": {
         "type": "object",
@@ -184,7 +184,7 @@
           "default": ""
         },
         "main": {
-          "description": "The program that is started from the menu, relative to the installation folder. Endings such as\n`.exe` or `.app` are found automatically.",
+          "description": "The program that is started from the menu. Endings such as `.exe` or `.app` are found automatically.\n\nThe path is relative to the installation folder.",
           "anyOf": [
             {
               "$ref": "#/$defs/PerSystem"
@@ -202,7 +202,7 @@
           ]
         },
         "license": {
-          "description": "Text file with licence terms that have to be accepted. One file or one per language.",
+          "description": "Text file with licence terms that have to be accepted.\n\nOne file or one per language: `{ en = \"license.en.txt\", de = \"license.de.txt\" }`.",
           "anyOf": [
             {
               "$ref": "#/$defs/TextSchema"
@@ -333,14 +333,14 @@
           "default": "{app}"
         },
         "exclude": {
-          "description": "Files to leave out, for example `[\"*.pdb\", \"logs/**\"]`.",
+          "description": "Files to leave out, for example `*.pdb` or `logs/**`.\n\nA list: `[\"*.pdb\", \"logs/**\"]`.",
           "type": "array",
           "items": {
             "type": "string"
           }
         },
         "rename": {
-          "description": "New name; possible only when `from` is a single file.",
+          "description": "Installs the file under another name.\n\nPossible only when `from` is a single file.",
           "type": [
             "string",
             "null"
@@ -359,7 +359,7 @@
           ]
         },
         "only": {
-          "description": "Only on these systems, for example `\"windows\"` or `[\"macos\", \"linux-x64\"]`.",
+          "description": "The systems this is meant for.\n\nFor example `\"windows\"` or `[\"macos\", \"linux-x64\"]`. Default: all.",
           "$ref": "#/$defs/Systems"
         },
         "component": {
@@ -414,7 +414,7 @@
       "type": "object",
       "properties": {
         "id": {
-          "description": "Short name used elsewhere in this file, for example `docs`.",
+          "description": "Short name for the project file, for example `docs`.",
           "type": "string"
         },
         "name": {
@@ -452,7 +452,7 @@
       "type": "object",
       "properties": {
         "id": {
-          "description": "Short name used elsewhere in this file, for example `examples`.",
+          "description": "Short name for the project file, for example `examples`.",
           "type": "string"
         },
         "label": {
@@ -551,7 +551,7 @@
           "default": false
         },
         "only": {
-          "description": "Only on these systems, for example `\"windows\"` or `[\"macos\", \"linux-x64\"]`.",
+          "description": "The systems this is meant for.\n\nFor example `\"windows\"` or `[\"macos\", \"linux-x64\"]`. Default: all.",
           "$ref": "#/$defs/Systems"
         },
         "component": {
@@ -605,7 +605,7 @@
           ]
         },
         "only": {
-          "description": "Only on these systems, for example `\"windows\"` or `[\"macos\", \"linux-x64\"]`.",
+          "description": "The systems this is meant for.\n\nFor example `\"windows\"` or `[\"macos\", \"linux-x64\"]`. Default: all.",
           "$ref": "#/$defs/Systems"
         },
         "component": {
@@ -648,7 +648,7 @@
           ]
         },
         "only": {
-          "description": "Only on these systems, for example `\"windows\"` or `[\"macos\", \"linux-x64\"]`.",
+          "description": "The systems this is meant for.\n\nFor example `\"windows\"` or `[\"macos\", \"linux-x64\"]`. Default: all.",
           "$ref": "#/$defs/Systems"
         },
         "component": {
@@ -675,14 +675,14 @@
       "type": "object",
       "properties": {
         "commands": {
-          "description": "Programs that people can start in the terminal by their name, for example `[\"notes\"]`.",
+          "description": "Programs that people can start in the terminal by their name.\n\nFor example `[\"notes\"]`.",
           "type": "array",
           "items": {
             "$ref": "#/$defs/PerSystem"
           }
         },
         "variables": {
-          "description": "Variables with their values, for example `{ ACME_HOME = \"{app}\" }`.",
+          "description": "Variables of the system that other programs can read.\n\nFor example `{ ACME_HOME = \"{app}\" }`.",
           "type": "object",
           "additionalProperties": {
             "type": "string"
@@ -699,7 +699,7 @@
           "type": "string"
         },
         "name": {
-          "description": "Name of the value; leave it out for the default value.",
+          "description": "Name of the value. Without a name, it is the default value of the key.",
           "type": "string",
           "default": ""
         },
@@ -780,7 +780,7 @@
           "default": "automatic"
         },
         "only": {
-          "description": "Only on these systems, for example `\"windows\"` or `[\"macos\", \"linux-x64\"]`.",
+          "description": "The systems this is meant for.\n\nFor example `\"windows\"` or `[\"macos\", \"linux-x64\"]`. Default: all.",
           "$ref": "#/$defs/Systems"
         },
         "component": {
@@ -843,7 +843,7 @@
           "default": false
         },
         "undo": {
-          "description": "Takes the effect back when uninstalling: `{ run = \"notes\", args = [\"--cleanup\"] }`.",
+          "description": "Takes the effect back when uninstalling.\n\nFor example `{ run = \"notes\", args = [\"--cleanup\"] }`.",
           "anyOf": [
             {
               "$ref": "#/$defs/Undo"
@@ -854,7 +854,7 @@
           ]
         },
         "only": {
-          "description": "Only on these systems, for example `\"windows\"` or `[\"macos\", \"linux-x64\"]`.",
+          "description": "The systems this is meant for.\n\nFor example `\"windows\"` or `[\"macos\", \"linux-x64\"]`. Default: all.",
           "$ref": "#/$defs/Systems"
         },
         "component": {
@@ -895,6 +895,7 @@
       "type": "object",
       "properties": {
         "run": {
+          "description": "One of your programs, or a program of the system.",
           "$ref": "#/$defs/PerSystem"
         },
         "args": {
@@ -914,12 +915,12 @@
       "type": "object",
       "properties": {
         "theme": {
-          "description": "Light or dark; `auto` follows the setting of the computer.",
+          "description": "Whether the installer appears light or dark.",
           "$ref": "#/$defs/ThemeSchema",
           "default": "auto"
         },
         "style": {
-          "description": "`guided` leads through several pages, `express` needs a single click.",
+          "description": "How people get through the installation.",
           "$ref": "#/$defs/StyleSchema",
           "default": "guided"
         },
@@ -940,7 +941,7 @@
           "default": null
         },
         "languages": {
-          "description": "Languages offered, for example `[\"en\", \"de\"]`. Default: all that Installwerk knows.",
+          "description": "Languages that people can choose from. The one of their computer is suggested.\n\nFor example `[\"en\", \"de\"]`. Default: all that Installwerk knows.",
           "type": "array",
           "items": {
             "type": "string"
@@ -951,18 +952,36 @@
       "additionalProperties": false
     },
     "ThemeSchema": {
-      "type": "string",
-      "enum": [
-        "auto",
-        "light",
-        "dark"
+      "oneOf": [
+        {
+          "description": "Follows the setting of the computer.",
+          "type": "string",
+          "const": "auto"
+        },
+        {
+          "description": "Always light.",
+          "type": "string",
+          "const": "light"
+        },
+        {
+          "description": "Always dark.",
+          "type": "string",
+          "const": "dark"
+        }
       ]
     },
     "StyleSchema": {
-      "type": "string",
-      "enum": [
-        "guided",
-        "express"
+      "oneOf": [
+        {
+          "description": "Leads through several pages and explains every step.",
+          "type": "string",
+          "const": "guided"
+        },
+        {
+          "description": "A single click is enough. Whoever wants to know more can open the details.",
+          "type": "string",
+          "const": "express"
+        }
       ]
     },
     "Build": {
@@ -979,7 +998,7 @@
           "default": "{name}-Setup-{version}-{target}"
         },
         "targets": {
-          "description": "Systems to build for, for example `[\"windows-x64\", \"macos\", \"linux-x64\"]`. Default: the system you\nare using.",
+          "description": "Systems to build for. Without a choice, it is the system you are using.\n\nFor example `[\"windows-x64\", \"macos\", \"linux-x64\"]`.",
           "type": "array",
           "items": {
             "$ref": "#/$defs/PlatformSchema"
@@ -987,7 +1006,7 @@
           "default": []
         },
         "compression": {
-          "description": "`small` for publishing, `fast` for trying things out.",
+          "description": "How thoroughly the files are compressed.",
           "$ref": "#/$defs/Compression",
           "default": "small"
         }
@@ -995,10 +1014,17 @@
       "additionalProperties": false
     },
     "Compression": {
-      "type": "string",
-      "enum": [
-        "small",
-        "fast"
+      "oneOf": [
+        {
+          "description": "Small files for publishing. Takes a little longer.",
+          "type": "string",
+          "const": "small"
+        },
+        {
+          "description": "Larger files, but finished sooner. Good for trying things out.",
+          "type": "string",
+          "const": "fast"
+        }
       ]
     }
   }

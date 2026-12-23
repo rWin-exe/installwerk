@@ -1,0 +1,170 @@
+//! Draws the Studio without a window and compares it with the pictures in `tests/images`.
+//!
+//! After an intended change, look at the pictures that `UPDATE_IMAGES=1 cargo test -p installwerk-studio
+//! --test pictures` creates.
+
+use installwerk_studio::{
+    Studio,
+    catalog::Area,
+    preferences::{Look, Preferences},
+};
+use installwerk_testing::{Person, compare};
+use installwerk_ui::{
+    egui::{Key, Modifiers, Theme, vec2},
+    offscreen::Offscreen,
+    picture::Picture,
+    shell::View,
+};
+use std::{
+    fs,
+    path::{Path, PathBuf},
+};
+
+/// A copy of the example, so that nothing in the source folder changes.
+fn example(dir: &Path) -> PathBuf {
+    let from = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples/notes");
+    let to = dir.join("notes");
+    let mut folders = vec![from.clone()];
+    while let Some(folder) = folders.pop() {
+        let target = to.join(folder.strip_prefix(&from).unwrap());
+        fs::create_dir_all(&target).unwrap();
+        for entry in fs::read_dir(folder).unwrap().map(|e| e.unwrap()) {
+            if entry.path().is_dir() {
+                folders.push(entry.path());
+            } else {
+                fs::copy(entry.path(), target.join(entry.file_name())).unwrap();
+            }
+        }
+    }
+    to.join("installwerk.toml")
+}
+
+fn studio(theme: Theme, language: &str, project: Option<&Path>) -> Person<Studio> {
+    sharp_studio(theme, language, project, 1.0)
+}
+
+fn sharp_studio(theme: Theme, language: &str, project: Option<&Path>, scale: f32) -> Person<Studio> {
+    let screen = Offscreen::new(vec2(1320.0, 840.0), scale, theme);
+    let look = if theme == Theme::Dark { Look::Dark } else { Look::Light };
+    let mut preferences = Preferences::default();
+    (preferences.language, preferences.look) = (Some(language.into()), look);
+    let icon = image::load_from_memory(include_bytes!("../assets/icon.png")).unwrap().into_rgba8();
+    let logo = Picture::new("logo", icon.width(), icon.height(), icon.as_raw());
+    let studio = Studio::new(&screen.ctx, preferences, logo, project);
+    let mut person = Person::new(screen, studio);
+    if let Some(editor) = person.view.editor() {
+        editor.wait();
+    }
+    settle(&mut person);
+    person
+}
+
+fn settle(person: &mut Person<Studio>) {
+    for _ in 0..20 {
+        person.frame(Vec::new());
+    }
+}
+
+fn check(person: &mut Person<Studio>, name: &str) {
+    person.look();
+    if let Some(editor) = person.view.editor() {
+        editor.wait();
+    }
+    settle(person);
+    compare(&person.screen, &Path::new(env!("CARGO_MANIFEST_DIR")).join(format!("tests/images/{name}.png")));
+}
+
+/// The pictures in the readme are made here too, so they always show the current state.
+#[test]
+fn pictures_for_the_documentation() {
+    let dir = tempfile::tempdir().unwrap();
+    let project = example(dir.path());
+    for (theme, look) in [(Theme::Light, "light"), (Theme::Dark, "dark")] {
+        for (language, names) in [
+            ("en", ["Files", "Page of the preview", "Components"]),
+            ("de", ["Dateien", "Seite der Vorschau", "Komponenten"]),
+        ] {
+            let mut person = sharp_studio(theme, language, Some(&project), 1.5);
+            for name in names {
+                person.click(name);
+            }
+            check(&mut person, &format!("../../../../docs/images/studio-{look}-{language}"));
+        }
+    }
+}
+
+#[test]
+fn the_start_page() {
+    check(&mut studio(Theme::Light, "en", None), "start-light-en");
+    check(&mut studio(Theme::Dark, "de", None), "start-dark-de");
+}
+
+/// The example with some typical mistakes.
+fn with_mistakes(dir: &Path) -> PathBuf {
+    let project = example(dir);
+    let text = fs::read_to_string(&project).unwrap();
+    let text = text
+        .replace("main = \"notes\"", "main = \"note\"")
+        .replace("id = \"example.acme-notes\"\n", "")
+        .replace("\"https://acme.example\"", "\"acme.example\"")
+        .replace("from = \"shared/templates\"", "from = \"shared/templats\"");
+    fs::write(&project, text).unwrap();
+    project
+}
+
+#[test]
+fn mistakes_are_shown_where_they_are() {
+    let dir = tempfile::tempdir().unwrap();
+    let project = with_mistakes(dir.path());
+    let mut person = studio(Theme::Light, "de", Some(&project));
+    person.click("Dateien");
+    person.click("3 Fehler, 1 Hinweis");
+    check(&mut person, "problems-light-de");
+    person.click("Text");
+    check(&mut person, "text-light-de");
+    person.click("Formular");
+    person.click("Programm");
+    person.view.close_requested();
+    check(&mut person, "app-problems-light-de");
+    let mut person = studio(Theme::Dark, "en", Some(&project));
+    person.click("Text");
+    check(&mut person, "text-dark-en");
+}
+
+#[test]
+fn questions_in_between() {
+    let dir = tempfile::tempdir().unwrap();
+    let project = example(dir.path());
+    let mut person = studio(Theme::Light, "en", Some(&project));
+    person.press_with(Modifiers::COMMAND, Key::F);
+    person.type_text("start");
+    check(&mut person, "search-light-en");
+    person.press(Key::Escape);
+    person.click("Preferences");
+    check(&mut person, "preferences-light-en");
+    person.click("Done");
+    person.fill("Name", "Other Notes");
+    assert!(!person.view.close_requested());
+    check(&mut person, "unsaved-light-en");
+}
+
+#[test]
+fn all_areas() {
+    let dir = tempfile::tempdir().unwrap();
+    let project = example(dir.path());
+    for (theme, language) in [(Theme::Light, "en"), (Theme::Dark, "de")] {
+        let mut person = studio(theme, language, Some(&project));
+        for (area, name) in [
+            (Area::App, "app"),
+            (Area::Files, "files"),
+            (Area::Installation, "installation"),
+            (Area::Integration, "integration"),
+            (Area::Appearance, "appearance"),
+            (Area::Build, "build"),
+        ] {
+            person.view.editor().unwrap().show_area(area);
+            let theme = if theme == Theme::Dark { "dark" } else { "light" };
+            check(&mut person, &format!("{name}-{theme}-{language}"));
+        }
+    }
+}

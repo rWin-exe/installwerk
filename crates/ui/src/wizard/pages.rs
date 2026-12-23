@@ -5,22 +5,11 @@ use crate::{
     fonts::{bold, regular},
     icons::{self, Icon},
     theme::palette,
-    widgets::{self, Check, Kind},
+    widgets::{self, Check, Field, Kind},
 };
 use egui::{Align, Key, Label, Layout, Margin, ScrollArea, Sense, Stroke, Ui, Vec2, vec2};
 use installwerk_core::{lang::Msg, manifest::Scope, record::Stage};
 use std::path::Path;
-
-/// `12.3 MB`
-pub fn size(bytes: u64) -> String {
-    let mb = bytes as f64 / 1e6;
-    match mb {
-        _ if mb < 0.95 => format!("{} KB", bytes.div_ceil(1000)),
-        _ if mb < 9.95 => format!("{mb:.1} MB"),
-        _ if mb < 999.5 => format!("{mb:.0} MB"),
-        _ => format!("{:.1} GB", mb / 1e3),
-    }
-}
 
 impl<H: Host> Wizard<H> {
     pub(super) fn body(&mut self, ui: &mut Ui) {
@@ -291,21 +280,18 @@ impl<H: Host> Wizard<H> {
                 let button = self.text(Msg::Browse).to_owned();
                 let room =
                     if browse { widgets::button_width(ui, Kind::Secondary, &button) + 10.0 } else { 0.0 };
-                widgets::text_field(
-                    ui,
-                    &mut self.folder,
-                    &label,
-                    ui.available_width() - room,
-                    problem.is_some(),
-                );
+                let width = ui.available_width() - room;
+                let field = Field { label: &label, width, wrong: problem.is_some(), ..Default::default() };
+                widgets::text_field(ui, &mut self.folder, field);
                 if browse && widgets::button(ui, Kind::Secondary, &button).clicked() {
                     self.host.browse(Path::new(self.folder.trim()), ui.ctx());
                 }
             });
         }
-        let needed = self.language.fill(Msg::SpaceNeeded, &[("size", &size(self.needed_space()))]);
+        let needed =
+            self.language.fill(Msg::SpaceNeeded, &[("size", &self.language.size(self.needed_space()))]);
         let free = self.host.free_space(Path::new(self.folder.trim()));
-        let free = free.map(|f| self.language.fill(Msg::SpaceFree, &[("size", &size(f))]));
+        let free = free.map(|f| self.language.fill(Msg::SpaceFree, &[("size", &self.language.size(f))]));
         match problem {
             Some(problem) => widgets::small(ui, &problem, p.danger),
             None => widgets::small(
@@ -326,7 +312,8 @@ impl<H: Host> Wizard<H> {
                 let manifest = wizard.manifest.clone();
                 for component in &manifest.components {
                     let mut on = component.required || wizard.choices.components.contains(&component.id);
-                    let mut note = size(wizard.sizes.get(&component.id).copied().unwrap_or(0));
+                    let mut note =
+                        wizard.language.size(wizard.sizes.get(&component.id).copied().unwrap_or(0));
                     if component.required {
                         note = format!("{} · {note}", wizard.text(Msg::Required));
                     }
@@ -347,7 +334,8 @@ impl<H: Host> Wizard<H> {
             });
         });
         let p = palette(ui.ctx());
-        let total = self.language.fill(Msg::SpaceNeeded, &[("size", &size(self.needed_space()))]);
+        let total =
+            self.language.fill(Msg::SpaceNeeded, &[("size", &self.language.size(self.needed_space()))]);
         ui.with_layout(Layout::bottom_up(Align::LEFT), |ui| widgets::small(ui, &total, hint(&p)));
     }
 

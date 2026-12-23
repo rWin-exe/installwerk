@@ -15,8 +15,8 @@ finished only when everything under "Done when" has been checked on real systems
 | 3 | Setup wizard | done |
 | 4 | Build anywhere | done |
 | 5 | System integration | done |
-| 6 | Studio, the visual editor | in progress |
-| 7 | Requirements and custom pages | open |
+| 6 | Studio, the visual editor | done |
+| 7 | Requirements and custom pages | in progress |
 | 8 | More package formats | open |
 | 9 | Signing and updates | open |
 | 10 | Version 1.0 | open |
@@ -149,14 +149,14 @@ wizard can be completed without a mouse.
 
 ### 6 · Studio
 
-- [ ] Start page: new from folder, open, recent projects, examples
-- [ ] Six areas: App, Files, Integration, Appearance, Updates and signing, Build
-- [ ] Live preview with the real wizard; switch system, language, light and dark
-- [ ] Text view of the same file, comments and layout stay untouched
-- [ ] Problem list with jump to the field and one-click fixes
-- [ ] Build, test run without changes, test installation
-- [ ] Undo and redo, search across all settings
-- [ ] English and German
+- [x] Start page: new from folder, open, recent projects, example
+- [x] Six areas: App, Files, Installation, Integration, Appearance, Build
+- [x] Live preview with the real wizard; switch system, language, light and dark
+- [x] Text view of the same file, comments and layout stay untouched
+- [x] Problem list with jump to the field and one-click fixes
+- [x] Build, test run without changes, test installation
+- [x] Undo and redo, search across all settings
+- [x] English and German
 
 **Done when** a newcomer gets from a program folder to a working installer without documentation.
 

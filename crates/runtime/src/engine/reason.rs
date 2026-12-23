@@ -1,6 +1,7 @@
 //! Failures that people can do something about. The wizard shows them in their language.
 
 use crate::sys;
+use installwerk_core::lang::size;
 use std::{
     fmt, io,
     path::{Path, PathBuf},
@@ -32,7 +33,7 @@ impl fmt::Display for Reason {
             Reason::Cancelled => f.write_str("cancelled"),
             Reason::Newer(version) => write!(f, "a newer version ({version}) is already installed"),
             Reason::Space { needed, free } => {
-                write!(f, "not enough space: {} needed, {} available", size(*needed), size(*free))
+                write!(f, "not enough space: {} needed, {} available", size(*needed, "en"), size(*free, "en"))
             }
             Reason::Access(path) => write!(f, "access denied: {}", path.display()),
             Reason::InUse(path) => write!(f, "{} is used by another program", path.display()),
@@ -62,38 +63,5 @@ pub fn explain(error: io::Error, action: &str, path: &Path) -> anyhow::Error {
             Reason::Space { needed: 0, free: 0 }.into()
         }
         _ => anyhow::Error::new(error).context(format!("cannot {action} {}", path.display())),
-    }
-}
-
-/// `12.3 MB`
-pub fn size(bytes: u64) -> String {
-    const UNITS: [&str; 4] = ["KB", "MB", "GB", "TB"];
-    let mut value = bytes as f64 / 1000.0;
-    let mut unit = 0;
-    while value >= 999.5 && unit < UNITS.len() - 1 {
-        value /= 1000.0;
-        unit += 1;
-    }
-    if value < 9.95 && unit > 0 {
-        format!("{value:.1} {}", UNITS[unit])
-    } else {
-        format!("{:.0} {}", value.ceil(), UNITS[unit])
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    #[test]
-    fn sizes_are_short() {
-        for (bytes, text) in [
-            (0, "0 KB"),
-            (1, "1 KB"),
-            (999_000, "999 KB"),
-            (1_500_000, "1.5 MB"),
-            (52_300_000, "53 MB"),
-            (4_200_000_000, "4.2 GB"),
-        ] {
-            assert_eq!(super::size(bytes), text);
-        }
     }
 }

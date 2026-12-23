@@ -7,10 +7,11 @@ use installwerk_core::{
     manifest::{Choice, Component, Scope, Style},
     record::Choices,
 };
+use installwerk_testing::Person;
 use installwerk_ui::{
     egui::{
-        self, Context, Event, Key, Modifiers, PointerButton, Pos2, Theme,
-        accesskit::{Node, Role, Toggled},
+        Context, Key, Theme,
+        accesskit::{Role, Toggled},
     },
     offscreen::Offscreen,
     shell::View,
@@ -89,114 +90,23 @@ fn manifest() -> Manifest {
     m
 }
 
-struct Person {
-    screen: Offscreen,
-    wizard: Wizard<Fake>,
-    nodes: Vec<Node>,
-}
-
-impl Person {
-    fn new(manifest: Manifest, purpose: Purpose) -> Person {
-        let screen = Offscreen::new(window_size(&manifest, &purpose), 1.0, Theme::Light);
-        screen.ctx.enable_accesskit();
-        let mut choices = Choices::suggested(&manifest, None);
-        choices.folder = "/home/notes".into();
-        choices.language = "en".into();
-        let wizard = Wizard::new(
-            &screen.ctx,
-            Arc::new(manifest),
-            Pictures::default(),
-            purpose,
-            choices,
-            Fake::default(),
-        );
-        let mut person = Person { screen, wizard, nodes: Vec::new() };
-        person.look();
-        person
-    }
-
-    fn frame(&mut self, events: Vec<Event>) {
-        let wizard = &mut self.wizard;
-        let output = self.screen.frame(events, &mut |ui| wizard.ui(ui));
-        if let Some(update) = output.accesskit_update {
-            self.nodes = update.nodes.into_iter().map(|(_, node)| node).collect();
-        }
-    }
-
-    fn look(&mut self) {
-        for _ in 0..3 {
-            self.frame(Vec::new());
-        }
-    }
-
-    fn find(&self, text: &str) -> Option<&Node> {
-        let label = |n: &Node| n.label().or(n.value()).map(str::to_owned).unwrap_or_default();
-        self.nodes
-            .iter()
-            .find(|n| label(n) == text)
-            .or_else(|| self.nodes.iter().find(|n| label(n).starts_with(text)))
-    }
-
-    fn sees(&self, text: &str) -> bool {
-        self.find(text).is_some()
-    }
-
-    fn click(&mut self, text: &str) {
-        let Some(node) = self.find(text) else {
-            let all: Vec<_> = self.nodes.iter().filter_map(|n| n.label().or(n.value())).collect();
-            panic!("nobody can see \"{text}\", only {all:?}");
-        };
-        let b = node.bounds().expect("visible things have a place");
-        let pos = Pos2::new((b.x0 + b.x1) as f32 / 2.0, (b.y0 + b.y1) as f32 / 2.0);
-        self.frame(vec![Event::PointerMoved(pos)]);
-        for pressed in [true, false] {
-            let modifiers = Modifiers::NONE;
-            self.frame(vec![Event::PointerButton {
-                pos,
-                button: PointerButton::Primary,
-                pressed,
-                modifiers,
-            }]);
-        }
-        self.look();
-    }
-
-    fn press(&mut self, key: Key) {
-        for pressed in [true, false] {
-            let modifiers = Modifiers::NONE;
-            self.frame(vec![Event::Key { key, physical_key: None, pressed, repeat: false, modifiers }]);
-        }
-        self.look();
-    }
-
-    fn focused(&self) -> String {
-        let id = self.screen.ctx.memory(|m| m.focused());
-        id.and_then(|id| self.screen.ctx.read_response(id)).map_or(String::new(), |r| {
-            let center = r.rect.center();
-            let inside = |n: &&Node| {
-                n.bounds().is_some_and(|b| {
-                    (b.x0..=b.x1).contains(&f64::from(center.x))
-                        && (b.y0..=b.y1).contains(&f64::from(center.y))
-                })
-            };
-            self.nodes
-                .iter()
-                .filter(inside)
-                .filter_map(|n| n.label())
-                .next_back()
-                .unwrap_or_default()
-                .to_owned()
-        })
-    }
+fn person(manifest: Manifest, purpose: Purpose) -> Person<Wizard<Fake>> {
+    let screen = Offscreen::new(window_size(&manifest, &purpose), 1.0, Theme::Light);
+    let mut choices = Choices::suggested(&manifest, None);
+    choices.folder = "/home/notes".into();
+    choices.language = "en".into();
+    let (manifest, pictures) = (Arc::new(manifest), Pictures::default());
+    let wizard = Wizard::new(&screen.ctx, manifest, pictures, purpose, choices, Fake::default());
+    Person::new(screen, wizard)
 }
 
 #[test]
 fn a_person_with_a_mouse() {
-    let mut p = Person::new(manifest(), Purpose::Install(None));
+    let mut p = person(manifest(), Purpose::Install(None));
     assert!(p.sees("Welcome to Notes"));
     p.click("Next");
     p.click("Next");
-    assert_eq!(p.wizard.page(), Page::License, "the terms have to be accepted first");
+    assert_eq!(p.view.page(), Page::License, "the terms have to be accepted first");
     p.click("I accept the terms");
     p.click("Next");
     p.click("For everyone");
@@ -205,26 +115,26 @@ fn a_person_with_a_mouse() {
     p.click("Program");
     p.click("Next");
     p.click("Desktop icon");
-    assert_eq!(p.wizard.host.jobs, [], "nothing happens before the last click");
+    assert_eq!(p.view.host.jobs, [], "nothing happens before the last click");
     p.click("Install");
-    let Job::Install(choices) = p.wizard.host.jobs[0].clone() else { panic!("not an installation") };
+    let Job::Install(choices) = p.view.host.jobs[0].clone() else { panic!("not an installation") };
     assert_eq!(choices.scope, Scope::Machine);
     assert_eq!(choices.folder, Path::new("/opt/notes"), "the suggestion follows the scope");
     assert_eq!(choices.components.into_iter().collect::<Vec<_>>(), ["core"]);
     assert_eq!(choices.options.into_iter().collect::<Vec<_>>(), ["desktop"]);
 
-    p.wizard.host.work.result = Some(Outcome::Done { restart: false });
+    p.view.host.work.result = Some(Outcome::Done { restart: false });
     p.look();
     assert!(p.sees("Notes is ready"));
     p.click("Finish");
-    assert!(p.wizard.host.launched && p.wizard.finished());
+    assert!(p.view.host.launched && p.view.finished());
 }
 
 #[test]
 fn a_person_without_a_mouse() {
-    let mut p = Person::new(manifest(), Purpose::Install(None));
+    let mut p = person(manifest(), Purpose::Install(None));
     p.press(Key::Enter);
-    assert_eq!(p.wizard.page(), Page::License);
+    assert_eq!(p.view.page(), Page::License);
     for _ in 0..20 {
         if p.focused() == "I accept the terms" {
             break;
@@ -242,16 +152,16 @@ fn a_person_without_a_mouse() {
     }
     p.press(Key::Enter);
     for page in [Page::Folder, Page::Components, Page::Options] {
-        assert_eq!(p.wizard.page(), page);
+        assert_eq!(p.view.page(), page);
         p.press(Key::Enter);
     }
-    assert_eq!(p.wizard.page(), Page::Progress);
-    assert_eq!(p.wizard.host.jobs.len(), 1);
+    assert_eq!(p.view.page(), Page::Progress);
+    assert_eq!(p.view.host.jobs.len(), 1);
 }
 
 #[test]
 fn going_back_keeps_decisions() {
-    let mut p = Person::new(manifest(), Purpose::Install(None));
+    let mut p = person(manifest(), Purpose::Install(None));
     p.click("Next");
     p.click("I accept the terms");
     p.click("Next");
@@ -265,117 +175,103 @@ fn going_back_keeps_decisions() {
 
 #[test]
 fn stopping_needs_a_confirmation() {
-    let mut p = Person::new(manifest(), Purpose::Install(None));
-    p.wizard.show(Page::Progress);
+    let mut p = person(manifest(), Purpose::Install(None));
+    p.view.show(Page::Progress);
     p.look();
-    assert!(!p.wizard.close_requested(), "the window stays open while something is being done");
+    assert!(!p.view.close_requested(), "the window stays open while something is being done");
     p.look();
     p.click("No");
-    assert!(!p.wizard.host.cancelled);
+    assert!(!p.view.host.cancelled);
     p.click("Cancel");
     p.click("Yes");
-    assert!(p.wizard.host.cancelled);
+    assert!(p.view.host.cancelled);
 }
 
 #[test]
 fn open_programs_are_closed_only_after_asking() {
     let installed =
         || Purpose::Install(Some(Installed { version: "1.0".into(), choices: Choices::default() }));
-    let mut p = Person::new(manifest(), installed());
-    p.wizard.host.open = vec!["notes".into()];
+    let mut p = person(manifest(), installed());
+    p.view.host.open = vec!["notes".into()];
     p.click("Update");
     assert!(p.sees("Notes is still open"));
-    assert!(p.wizard.host.jobs.is_empty() && !p.wizard.host.closed);
+    assert!(p.view.host.jobs.is_empty() && !p.view.host.closed);
     p.click("Close it for me");
-    assert!(p.wizard.host.closed);
-    assert_eq!(p.wizard.host.jobs.len(), 1, "continues by itself afterwards");
+    assert!(p.view.host.closed);
+    assert_eq!(p.view.host.jobs.len(), 1, "continues by itself afterwards");
 
-    let mut p = Person::new(manifest(), installed());
-    p.wizard.host.open = vec!["notes".into()];
+    let mut p = person(manifest(), installed());
+    p.view.host.open = vec!["notes".into()];
     p.click("Update");
     p.click("Cancel");
-    assert!(p.sees("Update Notes") && p.wizard.host.jobs.is_empty());
+    assert!(p.sees("Update Notes") && p.view.host.jobs.is_empty());
 }
 
 #[test]
 fn the_language_can_be_changed_at_any_time() {
-    let mut p = Person::new(manifest(), Purpose::Install(None));
+    let mut p = person(manifest(), Purpose::Install(None));
     p.click("English");
     p.click("Deutsch");
     assert!(p.sees("Willkommen bei Notes"));
-    assert_eq!(p.wizard.title().as_deref(), Some("Notes – Setup"));
+    assert_eq!(p.view.title().as_deref(), Some("Notes – Setup"));
 }
 
 #[test]
 fn updating_takes_one_click() {
     let installed = Installed { version: "1.0".into(), choices: Choices::default() };
-    let mut p = Person::new(manifest(), Purpose::Install(Some(installed)));
+    let mut p = person(manifest(), Purpose::Install(Some(installed)));
     p.click("Update");
-    assert_eq!(p.wizard.host.jobs.len(), 1);
+    assert_eq!(p.view.host.jobs.len(), 1);
 }
 
 #[test]
 fn an_express_installation_takes_one_click_too() {
     let mut m = manifest();
     m.design.style = Style::Express;
-    let mut p = Person::new(m.clone(), Purpose::Install(None));
+    let mut p = person(m.clone(), Purpose::Install(None));
     assert!(p.sees("By installing you accept the licence terms."));
     p.click("Install");
-    assert_eq!(p.wizard.host.jobs.len(), 1);
+    assert_eq!(p.view.host.jobs.len(), 1);
 
-    let mut p = Person::new(m, Purpose::Install(None));
+    let mut p = person(m, Purpose::Install(None));
     p.click("Customize");
-    assert_eq!(p.wizard.page(), Page::Folder);
+    assert_eq!(p.view.page(), Page::Folder);
 }
 
 #[test]
 fn an_installed_program_can_be_repaired_or_removed() {
     let same = || Purpose::Install(Some(Installed { version: "2.0".into(), choices: Choices::default() }));
-    let mut p = Person::new(manifest(), same());
+    let mut p = person(manifest(), same());
     p.click("Repair");
-    assert!(matches!(p.wizard.host.jobs[..], [Job::Install(_)]));
-    let mut p = Person::new(manifest(), same());
+    assert!(matches!(p.view.host.jobs[..], [Job::Install(_)]));
+    let mut p = person(manifest(), same());
     p.click("Remove");
-    assert_eq!(p.wizard.host.jobs, [Job::Remove { delete_settings: false }]);
+    assert_eq!(p.view.host.jobs, [Job::Remove { delete_settings: false }]);
 }
 
 #[test]
 fn uninstalling_asks_about_settings() {
-    let mut p = Person::new(manifest(), Purpose::Remove);
+    let mut p = person(manifest(), Purpose::Remove);
     p.click("Also delete my settings");
     p.click("Remove");
-    assert_eq!(p.wizard.host.jobs, [Job::Remove { delete_settings: true }]);
+    assert_eq!(p.view.host.jobs, [Job::Remove { delete_settings: true }]);
 }
 
 #[test]
 fn a_newer_version_is_not_replaced() {
     let installed = Installed { version: "3.0".into(), choices: Choices::default() };
-    let mut p = Person::new(manifest(), Purpose::Install(Some(installed)));
+    let mut p = person(manifest(), Purpose::Install(Some(installed)));
     assert!(!p.sees("Update") || !p.sees("Next"));
     p.click("Close");
-    assert!(p.wizard.finished() && p.wizard.host.jobs.is_empty());
+    assert!(p.view.finished() && p.view.host.jobs.is_empty());
 }
 
 #[test]
 fn everything_that_can_be_operated_has_a_name() {
     for page in [Page::Welcome, Page::License, Page::Folder, Page::Components, Page::Options] {
-        let mut p = Person::new(manifest(), Purpose::Install(None));
-        p.wizard.show(page);
+        let mut p = person(manifest(), Purpose::Install(None));
+        p.view.show(page);
         p.look();
-        for node in &p.nodes {
-            let operable = matches!(
-                node.role(),
-                Role::Button
-                    | Role::CheckBox
-                    | Role::RadioButton
-                    | Role::TextInput
-                    | Role::Link
-                    | Role::ComboBox
-            );
-            if operable {
-                assert!(node.label().is_some_and(|l| !l.is_empty()), "{page:?}: {node:?}");
-            }
-        }
+        p.assert_everything_has_a_name();
     }
-    let _ = egui::Id::NULL;
 }

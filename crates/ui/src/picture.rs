@@ -25,7 +25,7 @@ impl Picture {
         let pixels =
             rgba.as_chunks::<4>().0.iter().map(|&[r, g, b, a]| Color32::from_rgba_unmultiplied(r, g, b, a));
         Some(Picture {
-            id: Id::unique((name, width, height, rgba.len())),
+            id: Id::unique((name, width, height, egui::util::hash(rgba))),
             size,
             pixels: Arc::new(pixels.collect()),
         })

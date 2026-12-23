@@ -3,7 +3,7 @@
 use crate::{
     app::default_folder,
     elevate::{self, Answer, Order},
-    engine::{self, Failed, Installer, Observer, reason::Reason, reason::size},
+    engine::{self, Failed, Installer, Observer, reason::Reason},
     folders::Folders,
     log::Log,
     sys,
@@ -399,9 +399,8 @@ fn message(reason: &Reason, manifest: &Manifest, language: &Language) -> String 
     match reason {
         Reason::Cancelled => language.get(Msg::CancelledText).to_owned(),
         Reason::Newer(old) => language.fill(Msg::ErrorNewer, &[("old", old), ("version", version)]),
-        Reason::Space { needed, free } => {
-            language.fill(Msg::ErrorSpace, &[("needed", &size(*needed)), ("free", &size(*free))])
-        }
+        Reason::Space { needed, free } => language
+            .fill(Msg::ErrorSpace, &[("needed", &language.size(*needed)), ("free", &language.size(*free))]),
         Reason::Access(p) => language.fill(Msg::ErrorAccess, &[("path", &path(p))]),
         Reason::InUse(p) => language.fill(Msg::ErrorInUse, &[("path", &path(p))]),
         Reason::Occupied(p) => language.fill(Msg::ErrorOccupied, &[("path", &path(p))]),

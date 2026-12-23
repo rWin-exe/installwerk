@@ -101,12 +101,12 @@ pub fn collect(
     }
     if section.rename.is_some() && (found.len() != 1 || !folder.join(from).is_file()) {
         return Err(Diagnostic::error(format!("{field}.rename"), say!("only a single file can be renamed"))
-            .help(say!("name exactly one file in \"from\"")));
+            .help(say!("the source has to be exactly one file")));
     }
     drop_empty_folders(&mut found);
     if found.is_empty() {
         return Err(Diagnostic::error(from_field, say!("\"{}\" contains no files", from))
-            .help(say!("build your program first, or check the pattern and \"exclude\"")));
+            .help(say!("build your program first, or check the pattern and what is left out")));
     }
     if let Some(value) = section.executable {
         for f in &mut found {

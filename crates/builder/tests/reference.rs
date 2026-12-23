@@ -1,6 +1,7 @@
 //! The schema and the reference are generated from the comments in `project.rs`. This test keeps them up to
 //! date. After a change, run `UPDATE_DOCS=1 cargo test -p installwerk-builder --test reference`.
 
+use installwerk_builder::project::Setting;
 use serde_json::Value;
 use std::{fmt::Write, path::PathBuf};
 
@@ -21,34 +22,24 @@ fn schema_is_up_to_date() {
 
 #[test]
 fn reference_is_up_to_date() {
-    let schema = installwerk_builder::project::schema();
     let mut out = String::from(
         "# Project file reference\n\n\
          *Generated from the source code; changes belong into `crates/builder/src/project.rs`.*\n\n\
          A project is a file called `installwerk.toml`. Only `[app]` with a name and a version and one\n\
          `[[files]]` section are required.\n",
     );
-    let required =
-        |table: &Value, key: &str| table["required"].as_array().is_some_and(|r| r.iter().any(|v| v == key));
-    for (name, property) in schema["properties"].as_object().unwrap() {
-        let (item, list) = resolve(&schema, property);
-        let title = if list { format!("[[{name}]]") } else { format!("[{name}]") };
-        let _ = write!(out, "\n## `{title}`\n\n{}\n", text(property).unwrap_or_default());
-        let Some(settings) = item["properties"].as_object() else { continue };
-        out.push_str("\n| Setting | Meaning | Default |\n|---|---|---|\n");
-        for (key, setting) in settings {
-            if key == "extra" {
-                continue;
+    for setting in installwerk_builder::project::settings() {
+        let path = &setting.path;
+        let depth = path.matches('.').count();
+        if depth == 0 || path == "shortcuts.extra" {
+            let title = if setting.list { format!("[[{path}]]") } else { format!("[{path}]") };
+            let _ =
+                write!(out, "\n{} `{title}`\n\n{help}\n", "#".repeat(depth + 2), help = meaning(&setting));
+            if path != "texts" {
+                out.push_str("\n| Setting | Meaning | Default |\n|---|---|---|\n");
             }
-            row(&mut out, &schema, key, setting, required(item, key));
-        }
-        if let Some(extra) = settings.get("extra") {
-            let (item, _) = resolve(&schema, extra);
-            let _ = write!(out, "\n### `[[{name}.extra]]`\n\n{}\n", text(extra).unwrap_or_default());
-            out.push_str("\n| Setting | Meaning | Default |\n|---|---|---|\n");
-            for (key, setting) in item["properties"].as_object().unwrap() {
-                row(&mut out, &schema, key, setting, required(item, key));
-            }
+        } else {
+            row(&mut out, &setting);
         }
     }
     out.push_str("\n## Folders\n\nPaths on the target computer start with one of these:\n\n| Placeholder | Stands for |\n|---|---|\n");
@@ -62,43 +53,23 @@ fn reference_is_up_to_date() {
     compare("docs/reference.md", &out);
 }
 
-fn row(out: &mut String, schema: &Value, key: &str, setting: &Value, required: bool) {
-    let mut meaning = text(setting).or_else(|| text(resolve(schema, setting).0)).unwrap_or_default();
-    // Lists of fixed words explain themselves.
-    if let Some(values) = resolve(schema, setting).0["oneOf"].as_array() {
-        for value in values.iter().filter(|v| v["const"].is_string()) {
-            let _ = write!(
-                meaning,
-                "<br>`{}`: {}",
-                value["const"].as_str().unwrap(),
-                text(value).unwrap_or_default()
-            );
-        }
+fn meaning(setting: &Setting) -> String {
+    format!("{} {}", setting.help, setting.notation).trim_end().to_owned()
+}
+
+fn row(out: &mut String, setting: &Setting) {
+    let name = setting.path.trim_start_matches("shortcuts.extra.");
+    let name = if name == setting.path { setting.path.split_once('.').unwrap().1 } else { name };
+    let mut meaning = meaning(setting).replace('|', "\\|");
+    for (word, help) in &setting.values {
+        let _ = write!(meaning, "<br>`{word}`: {help}");
     }
-    let default = match &setting["default"] {
-        _ if required => "**required**".into(),
+    let default = match &setting.default {
+        _ if setting.required => "**required**".into(),
         Value::Null => String::new(),
         Value::String(s) if s.is_empty() => String::new(),
         Value::Array(a) if a.is_empty() => String::new(),
         value => format!("`{value}`"),
     };
-    let _ = writeln!(out, "| `{key}` | {meaning} | {default} |");
-}
-
-/// Follows references; the flag says whether it is a list.
-fn resolve<'a>(schema: &'a Value, item: &'a Value) -> (&'a Value, bool) {
-    if let Some(reference) = item["$ref"].as_str() {
-        return (&schema["$defs"][reference.rsplit('/').next().unwrap()], false);
-    }
-    if item["items"].is_object() {
-        return (resolve(schema, &item["items"]).0, true);
-    }
-    if let Some(first) = item["anyOf"].as_array().and_then(|a| a.first()).filter(|f| f["$ref"].is_string()) {
-        return resolve(schema, first);
-    }
-    (item, false)
-}
-
-fn text(item: &Value) -> Option<String> {
-    Some(item["description"].as_str()?.replace('\n', " ").replace('|', "\\|"))
+    let _ = writeln!(out, "| `{name}` | {meaning} | {default} |");
 }

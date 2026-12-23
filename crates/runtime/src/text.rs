@@ -1,13 +1,9 @@
 //! The wizard in the terminal, for servers and everybody who prefers it.
 
-use crate::{
-    app::default_folder,
-    engine::{Observer, reason::size},
-    gui::Session,
-};
+use crate::{app::default_folder, engine::Observer, gui::Session};
 use anyhow::{Result, bail};
 use installwerk_core::{
-    lang::{Language, Msg},
+    lang::{self, Language, Msg},
     manifest::Scope,
     record::{Choices, Stage},
 };
@@ -194,23 +190,18 @@ fn tick(language: &Language, items: &[(&str, &str, bool)], chosen: &mut BTreeSet
 /// A progress line that is rewritten in place.
 pub struct Line {
     percent: AtomicI32,
+    language: String,
 }
 
 impl Line {
-    pub fn new() -> Self {
-        Line { percent: AtomicI32::new(-1) }
+    pub fn new(language: &str) -> Self {
+        Line { percent: AtomicI32::new(-1), language: language.to_owned() }
     }
 
     pub fn end(&self) {
         if self.percent.load(Ordering::Relaxed) >= 0 {
             println!();
         }
-    }
-}
-
-impl Default for Line {
-    fn default() -> Self {
-        Self::new()
     }
 }
 
@@ -221,7 +212,8 @@ impl Observer for Line {
         let percent = (done * 100).checked_div(total).unwrap_or(100) as i32;
         if self.percent.swap(percent, Ordering::Relaxed) != percent {
             let filled = percent as usize * 40 / 100;
-            print!("\r[{}{}] {percent:3} %  {} ", "█".repeat(filled), "░".repeat(40 - filled), size(done));
+            let (full, empty) = ("█".repeat(filled), "░".repeat(40 - filled));
+            print!("\r[{full}{empty}] {percent:3} %  {} ", lang::size(done, &self.language));
             let _ = std::io::stdout().flush();
         }
     }

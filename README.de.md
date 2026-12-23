@@ -8,17 +8,25 @@ Systeme.**
 *[English](README.md)*
 
 <p align="center">
-  <img src="docs/images/wizard-light-de.png" width="49%" alt="Auswahl des Installationsordners, helle Darstellung">
-  <img src="docs/images/wizard-dark-de.png" width="49%" alt="Auswahl der Komponenten, dunkle Darstellung">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/images/studio-dark-de.png">
+    <img src="docs/images/studio-light-de.png" alt="Installwerk Studio: links die Einstellungen, rechts der fertige Installer als Live-Vorschau">
+  </picture>
 </p>
 
-> **Stand: frühe Entwicklung.** Installer für Windows und Linux funktionieren bereits. Der visuelle
-> Editor und viele Funktionen fehlen noch, und es gibt noch keine Version zum Herunterladen. Der
-> [Umsetzungsplan](ROADMAP.de.md) zeigt, was fertig ist und was als Nächstes kommt.
+> **Stand: frühe Entwicklung.** Das Studio und Installer für Windows, macOS und Linux funktionieren
+> bereits. Weitere Paketformate, Signaturen und automatische Updates fehlen noch, und es gibt noch keine
+> Version zum Herunterladen. Der [Umsetzungsplan](ROADMAP.de.md) zeigt, was fertig ist und was als
+> Nächstes kommt.
 
 ## So funktioniert es
 
-Ein vollständiges Projekt:
+Öffne das Studio und wähle den Ordner mit deinem fertigen Programm. Name, Version, Hauptprogramm und
+Symbol werden so weit wie möglich ausgefüllt, und die Vorschau rechts ist der echte Installer: Klick
+dich durch, ändere Farben, wechsle Sprache oder System. Danach genügt ein Klick auf *Bauen*.
+
+Alles steht in einer einzigen, lesbaren Datei. Wer lieber einen Texteditor benutzt, schreibt sie von
+Hand; das Studio lässt Kommentare und Anordnung, wie sie sind. Ein vollständiges Projekt:
 
 ```toml
 [app]
@@ -31,7 +39,7 @@ main = "notes"
 from = "dist/{os}"
 ```
 
-Ein Befehl oder ein Klick im visuellen Editor:
+Ein Befehl macht dasselbe wie der Knopf, zum Beispiel in der automatischen Erstellung:
 
 ```sh
 installwerk build
@@ -41,9 +49,15 @@ Heraus kommt ein fertiger Installer für jedes System: ein moderner Assistent in
 saubere Deinstallation, Aktualisierung über die alte Version, ein stiller Modus für die Automatisierung
 und ein Textmodus für Server.
 
+<p align="center">
+  <img src="docs/images/wizard-light-de.png" width="49%" alt="Auswahl des Installationsordners, helle Darstellung">
+  <img src="docs/images/wizard-dark-de.png" width="49%" alt="Auswahl der Komponenten, dunkle Darstellung">
+</p>
+
 ## Warum noch ein Installer-Werkzeug
 
-- **Für Einsteiger gemacht.** Programmordner auswählen, vier Fragen beantworten.
+- **Für Einsteiger gemacht.** Programmordner auswählen, fertig. Fehler werden erklärt, und die meisten
+  sind mit einem Klick behoben.
 - **Ein Projekt, drei Systeme.** Alles auf dem Rechner bauen, den du ohnehin hast.
 - **Hinterlässt keine Reste.** Jede Änderung wird notiert, bevor sie passiert. Bricht eine Installation
   ab, wird alles zurückgenommen, und die Deinstallation entfernt genau das, was installiert wurde.

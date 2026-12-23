@@ -3,7 +3,7 @@
 use crate::{
     args::{Action, Args, HELP, Mode},
     elevate,
-    engine::{self, Failed, Installer, Observer, reason::Reason, reason::size},
+    engine::{self, Failed, Installer, Observer, reason::Reason},
     folders::Folders,
     gui::{self, NoWindow, Session},
     log::Log,
@@ -14,7 +14,7 @@ use anyhow::{Context, Error, Result};
 use installwerk_core::{
     Manifest,
     container::Package,
-    lang::{self, Language, Msg},
+    lang::{self, Language, Msg, size},
     manifest::Scope,
     record::{Choices, RECORD_FILE, Record},
 };
@@ -100,7 +100,7 @@ fn run(args: &Args) -> Result<u8> {
         Action::Version => println!("{} {}", manifest.app.name, manifest.app.version),
         Action::List => {
             for entry in &manifest.entries {
-                let size = entry.data.as_ref().map_or(String::new(), |d| size(d.size));
+                let size = entry.data.as_ref().map_or(String::new(), |d| size(d.size, "en"));
                 println!("{size:>9}  {}", entry.path);
             }
         }
@@ -251,7 +251,7 @@ fn install(args: &Args, package: Package, exe: PathBuf) -> Result<u8> {
             );
         }
     }
-    let line = Line::new();
+    let line = Line::new(&session.choices.language);
     let quiet = args.mode == Mode::Silent;
     if !quiet && !args.yes {
         match text::ask(&session)? {
@@ -301,7 +301,7 @@ fn print_plan(session: &Session) -> Result<()> {
     }
     for file in &plan.files {
         let action = if file.backup.is_some() { "replace " } else { "write   " };
-        println!("{action} {} ({})", file.path.display(), size(file.data.size));
+        println!("{action} {} ({})", file.path.display(), size(file.data.size, "en"));
     }
     for link in &plan.links {
         println!("link     {} -> {}", link.path.display(), link.target);
@@ -309,7 +309,7 @@ fn print_plan(session: &Session) -> Result<()> {
     for path in &plan.obsolete {
         println!("delete   {}", path.display());
     }
-    println!("{} to write, {} files unchanged. Nothing was changed.", size(plan.bytes), plan.unchanged);
+    println!("{} to write, {} files unchanged. Nothing was changed.", size(plan.bytes, "en"), plan.unchanged);
     Ok(())
 }
 

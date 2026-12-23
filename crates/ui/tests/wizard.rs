@@ -9,6 +9,7 @@ use installwerk_core::{
     manifest::{Choice, Component, Data, Entry, Scope, Style, When},
     record::{Choices, Stage},
 };
+use installwerk_testing::compare;
 use installwerk_ui::{
     egui::{Context, Theme},
     offscreen::Offscreen,
@@ -17,7 +18,7 @@ use installwerk_ui::{
 };
 use std::{
     fs::File,
-    io::{BufReader, BufWriter},
+    io::BufReader,
     path::{Path, PathBuf},
     sync::Arc,
 };
@@ -177,28 +178,13 @@ impl Scene {
         self.screen.settle(&mut |ui| wizard.ui(ui));
     }
 
-    /// Compares with the stored picture. Tiny differences between processors do not matter.
     fn compare(&mut self, name: &str) {
         self.compare_file(&format!("tests/images/{name}.png"));
     }
 
     fn compare_file(&mut self, name: &str) {
         self.settle();
-        let (width, height, pixels) = self.screen.image();
-        let path = Path::new(env!("CARGO_MANIFEST_DIR")).join(name);
-        if std::env::var_os("UPDATE_IMAGES").is_some() {
-            let mut encoder = png::Encoder::new(BufWriter::new(File::create(&path).unwrap()), width, height);
-            encoder.set_color(png::ColorType::Rgb);
-            encoder.set_compression(png::Compression::High);
-            encoder.write_header().unwrap().write_image_data(&pixels).unwrap();
-            return;
-        }
-        let mut reader = png::Decoder::new(BufReader::new(File::open(&path).unwrap())).read_info().unwrap();
-        let mut expected = vec![0; reader.output_buffer_size().unwrap()];
-        let info = reader.next_frame(&mut expected).unwrap();
-        assert_eq!((info.width, info.height), (width, height), "{name}: size");
-        let different = pixels.iter().zip(&expected).filter(|(a, b)| a.abs_diff(**b) > 24).count();
-        assert!(different <= pixels.len() / 2000, "{name}: {different} colour values differ");
+        compare(&self.screen, &Path::new(env!("CARGO_MANIFEST_DIR")).join(name));
     }
 }
 

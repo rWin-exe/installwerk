@@ -45,7 +45,8 @@ fn keyboard_in_use(ctx: &Context) -> bool {
     ctx.data(|d| d.get_temp(id)).unwrap_or(false)
 }
 
-fn focus_frame(ui: &Ui, response: &Response, rect: Rect, radius: u8) {
+/// Shows which control has the focus, but only to people who use the keyboard.
+pub fn focus_frame(ui: &Ui, response: &Response, rect: Rect, radius: u8) {
     if response.has_focus() && keyboard_in_use(ui.ctx()) {
         let stroke = Stroke::new(2.0, palette(ui.ctx()).accent_text);
         ui.painter().rect_stroke(
@@ -241,12 +242,24 @@ pub fn card(ui: &mut Ui, selected: Option<bool>, icon: Icon, title: &str, text: 
     response.on_hover_cursor(CursorIcon::PointingHand)
 }
 
-/// Single-line text field that fills the width.
-pub fn text_field(ui: &mut Ui, text: &mut String, label: &str, width: f32, wrong: bool) -> Response {
+/// Single-line text field.
+#[derive(Default)]
+pub struct Field<'a> {
+    pub label: &'a str,
+    pub width: f32,
+    /// The contents are not acceptable.
+    pub wrong: bool,
+    /// Shown as long as the field is empty.
+    pub hint: &'a str,
+    /// A name of its own keeps the focus even if other things appear above the field.
+    pub id: Option<Id>,
+}
+
+pub fn text_field(ui: &mut Ui, text: &mut String, field: Field) -> Response {
     let p = palette(ui.ctx());
-    let id = ui.next_auto_id().with("field");
+    let id = field.id.unwrap_or_else(|| ui.next_auto_id().with("field"));
     let focused = ui.memory(|m| m.has_focus(id));
-    let line = if wrong {
+    let line = if field.wrong {
         p.danger
     } else if focused {
         p.accent
@@ -255,12 +268,18 @@ pub fn text_field(ui: &mut Ui, text: &mut String, label: &str, width: f32, wrong
     };
     let frame = egui::Frame::new()
         .fill(p.field)
-        .stroke(Stroke::new(if focused || wrong { 1.5 } else { 1.0 }, line))
+        .stroke(Stroke::new(if focused || field.wrong { 1.5 } else { 1.0 }, line))
         .corner_radius(RADIUS)
         .inner_margin(Margin::symmetric(12, 9));
-    let edit = TextEdit::singleline(text).id(id).font(regular(14.0)).frame(frame).desired_width(width);
+    let hint = RichText::new(field.hint).font(regular(14.0)).color(p.muted);
+    let edit = TextEdit::singleline(text)
+        .id(id)
+        .font(regular(14.0))
+        .hint_text(hint)
+        .frame(frame)
+        .desired_width(field.width);
     let response = ui.add(edit);
-    response.widget_info(|| WidgetInfo::labeled(Role::TextInput, true, label));
+    response.widget_info(|| WidgetInfo::labeled(Role::TextInput, true, field.label));
     response
 }
 

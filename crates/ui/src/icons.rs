@@ -34,6 +34,7 @@ pub enum Icon {
     Play,
     Home,
     More,
+    Install,
 }
 
 /// Draws an icon into a square. The coordinates below refer to a grid of 24 × 24.
@@ -200,6 +201,11 @@ pub fn paint(painter: &Painter, icon: Icon, rect: Rect, color: Color32) {
         Icon::Home => {
             line(&[(3.0, 11.5), (12.0, 4.0), (21.0, 11.5)]);
             line(&[(6.0, 9.5), (6.0, 20.0), (18.0, 20.0), (18.0, 9.5)]);
+        }
+        Icon::Install => {
+            line(&[(12.0, 3.5), (12.0, 15.0)]);
+            line(&[(7.0, 10.5), (12.0, 15.5), (17.0, 10.5)]);
+            line(&[(4.0, 15.5), (4.0, 20.5), (20.0, 20.5), (20.0, 15.5)]);
         }
         Icon::More => {
             dot(6.0, 12.0);

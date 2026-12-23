@@ -11,7 +11,7 @@ use std::{
 };
 use winit::{
     application::ApplicationHandler,
-    dpi::{LogicalSize, PhysicalPosition},
+    dpi::{LogicalSize, PhysicalPosition, PhysicalSize},
     event::WindowEvent,
     event_loop::{ActiveEventLoop, ControlFlow, EventLoop, EventLoopProxy},
     window::{Icon, Window, WindowId},
@@ -174,7 +174,9 @@ impl ApplicationHandler<Event> for App {
 
     fn window_event(&mut self, events: &ActiveEventLoop, _: WindowId, event: WindowEvent) {
         let Some(open) = &mut self.window else { return };
-        if open.input.on_window_event(&open.window, &event).repaint {
+        // Drawing is reported as a reason for drawing as well; without the exception it would never end.
+        let response = open.input.on_window_event(&open.window, &event);
+        if response.repaint && event != WindowEvent::RedrawRequested {
             open.window.request_redraw();
         }
         match event {
@@ -236,9 +238,20 @@ impl ApplicationHandler<Event> for App {
     }
 }
 
+/// Puts the window into the middle of the screen. If it can be resized, it never gets larger than that.
 fn center(window: &Window) {
     let Some(monitor) = window.current_monitor().or_else(|| window.primary_monitor()) else { return };
-    let (area, size, origin) = (monitor.size(), window.outer_size(), monitor.position());
+    let (area, mut size, origin) = (monitor.size(), window.outer_size(), monitor.position());
+    if window.is_resizable() {
+        // Task bars and title bars need some space as well.
+        let most = PhysicalSize::new(area.width * 95 / 100, area.height * 88 / 100);
+        let inner = window.inner_size();
+        let wanted = PhysicalSize::new(inner.width.min(most.width), inner.height.min(most.height));
+        if wanted != inner {
+            let _ = window.request_inner_size(wanted);
+            size = wanted;
+        }
+    }
     if area.width > size.width && area.height > size.height {
         let x = origin.x + (area.width - size.width) as i32 / 2;
         let y = origin.y + (area.height - size.height) as i32 / 2;
