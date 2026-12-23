@@ -4,13 +4,14 @@ use super::{
     journal::Change,
     reason::{Reason, explain},
 };
-use crate::{
-    folders::Folders,
-    record::{Choices, Item, Record},
-    sys,
-};
+use crate::{folders::Folders, sys};
 use anyhow::{Result, ensure};
-use installwerk_core::{Manifest, Platform, container::file_hash, manifest::Data};
+use installwerk_core::{
+    Manifest, Platform,
+    container::file_hash,
+    manifest::Data,
+    record::{Choices, Item, Record},
+};
 use std::{
     collections::{BTreeMap, BTreeSet},
     fs, io,

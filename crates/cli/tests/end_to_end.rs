@@ -171,16 +171,12 @@ fn from_folder_to_installer_and_back() {
     assert!(!app.exists(), "the program folder is gone");
     assert!(wait_until_gone(&t.state()), "the uninstaller is gone");
     assert_eq!(fs::read_dir(t.path("home")).unwrap().count(), 0, "nothing is left in the home folder");
-    let left: Vec<_> = fs::read_dir(env::temp_dir())
-        .unwrap()
-        .flatten()
-        .filter(|e| {
-            let name = e.file_name().to_string_lossy().into_owned();
-            name.starts_with("installwerk-old") || name.starts_with("installwerk-cleanup")
-        })
-        .filter(|e| !wait_until_gone(&e.path()))
-        .collect();
-    assert!(left.is_empty(), "left behind: {left:?}");
+    // Windows needs a moment to let go of the uninstaller, which was moved to the shared folder.
+    let shared = t.state().parent().unwrap().to_owned();
+    let left = || fs::read_dir(&shared).into_iter().flatten().flatten().map(|e| e.path()).collect::<Vec<_>>();
+    for path in left().iter().filter(|p| p.extension().is_some()) {
+        assert!(wait_until_gone(path), "left behind: {}", path.display());
+    }
 }
 
 #[test]

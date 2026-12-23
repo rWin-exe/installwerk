@@ -52,6 +52,9 @@ impl Journal {
             state.ancestors().skip(1).take_while(|p| !p.exists()).map(Path::to_owned).collect();
         new_folders.reverse();
         fs::create_dir_all(state).with_context(|| format!("cannot create {}", state.display()))?;
+        if let Some(shared) = state.parent() {
+            sys::clean_discarded(shared);
+        }
         let path = state.join(NAME);
         let mut file = File::options()
             .create(true)

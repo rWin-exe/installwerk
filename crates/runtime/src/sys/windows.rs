@@ -181,52 +181,53 @@ pub fn attach_console() {
 
 /// Removes a program that is still running, for example the uninstaller itself.
 ///
-/// Windows does not delete running programs but allows renaming them. So the program moves to the folder for
-/// temporary files, and a copy of it waits there until it can be deleted. The copy is opened in a way that
-/// makes Windows delete it by itself as soon as it ends. Nothing is left, and no command line tricks that
-/// alarm virus scanners are needed.
+/// Windows does not delete running programs but allows renaming them. So the program leaves its folder at
+/// once, and the command interpreter deletes it as soon as this process has ended. It notices that because
+/// its input, a pipe from this process, comes to an end. All names are our own, so nothing has to be quoted.
 pub fn discard_program(path: &Path) -> io::Result<()> {
-    use std::os::windows::{fs::OpenOptionsExt, io::AsRawHandle, process::CommandExt};
-    use windows_sys::Win32::{
-        Foundation::{GENERIC_READ, HANDLE_FLAG_INHERIT, SetHandleInformation},
-        Storage::FileSystem::{DELETE, FILE_FLAG_DELETE_ON_CLOSE, FILE_SHARE_DELETE, FILE_SHARE_READ},
-        System::Threading::CREATE_NO_WINDOW,
+    use std::{os::windows::process::CommandExt, process::Stdio};
+    use windows_sys::Win32::System::{SystemInformation::GetSystemDirectoryW, Threading::CREATE_NO_WINDOW};
+
+    // `path` is `…\Installwerk\<id>\uninstall.exe`.
+    let shared = path.parent().and_then(Path::parent).ok_or(io::ErrorKind::NotFound)?;
+    let (Some(base), Some(folder)) = (shared.parent(), shared.file_name().and_then(|n| n.to_str())) else {
+        return Err(io::ErrorKind::NotFound.into());
     };
-    let temp = std::env::temp_dir();
-    let name = |what: &str| temp.join(format!("installwerk-{what}-{}.exe", std::process::id()));
-    let (old, helper) = (name("old"), name("cleanup"));
-    std::fs::copy(path, &helper)?;
-    let renamed = std::fs::rename(path, &old).is_ok();
-    let open = std::fs::File::options()
-        .access_mode(GENERIC_READ | DELETE)
-        .share_mode(FILE_SHARE_READ | FILE_SHARE_DELETE)
-        .custom_flags(FILE_FLAG_DELETE_ON_CLOSE)
-        .open(&helper)?;
-    // SAFETY: the handle is valid; the helper inherits it and keeps the file alive until it ends.
-    unsafe { SetHandleInformation(open.as_raw_handle(), HANDLE_FLAG_INHERIT, HANDLE_FLAG_INHERIT) };
-    // On another drive the program could not be moved; then the helper deletes it where it is.
-    let victim = if renamed { &old } else { path };
-    std::process::Command::new(&helper)
-        .arg("--discard")
-        .arg(victim)
+    let name = format!("{DISCARDED}{}.exe", std::process::id());
+    std::fs::rename(path, shared.join(&name))?;
+
+    let mut buffer = [0u16; 260];
+    // SAFETY: the buffer has the given size.
+    let len = unsafe { GetSystemDirectoryW(buffer.as_mut_ptr(), buffer.len() as u32) } as usize;
+    let system = PathBuf::from(OsString::from_wide(&buffer[..len.min(buffer.len())]));
+    let file = format!("{folder}\\{name}");
+    let mut helper = std::process::Command::new(system.join("cmd.exe"))
+        .raw_arg(format!(
+            "/d /q /c \"set /p _=& (for /l %i in (1,1,20000) do if exist {file} del /f /q {file})& rd {folder}\""
+        ))
+        .current_dir(base)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
         .creation_flags(CREATE_NO_WINDOW)
         .spawn()?;
+    // Stays open until this process ends.
+    std::mem::forget(helper.stdin.take());
     Ok(())
 }
 
-/// What the helper of [`discard_program`] does: waiting for the program to end and deleting it.
-pub fn finish_discarding(path: &Path) {
-    for _ in 0..600 {
-        match std::fs::remove_file(path) {
-            Err(e) if e.kind() != io::ErrorKind::NotFound => {
-                std::thread::sleep(std::time::Duration::from_millis(100));
-            }
-            _ => break,
+const DISCARDED: &str = "old-";
+
+/// Deletes discarded programs that are still there, for example because the computer was switched off.
+pub fn clean_discarded(shared: &Path) {
+    for entry in std::fs::read_dir(shared).into_iter().flatten().flatten() {
+        let name = entry.file_name().to_string_lossy().into_owned();
+        if name
+            .strip_prefix(DISCARDED)
+            .and_then(|n| n.strip_suffix(".exe"))
+            .is_some_and(|n| n.parse::<u32>().is_ok())
+        {
+            let _ = std::fs::remove_file(entry.path());
         }
-    }
-    // Only relevant when the program could not be moved: its folder was not empty until now.
-    if let Some(state) = path.parent().filter(|p| !p.starts_with(std::env::temp_dir())) {
-        let _ = std::fs::remove_dir(state);
-        let _ = state.parent().map(std::fs::remove_dir);
     }
 }

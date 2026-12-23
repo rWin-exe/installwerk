@@ -7,12 +7,12 @@ pub mod reason;
 use crate::{
     folders::Folders,
     log::{Log, timestamp},
-    record::{Choices, Item, RECORD_FILE, Record},
 };
 use anyhow::{Context, Error, Result, ensure};
 use installwerk_core::{
     Manifest,
     container::{Damaged, Package},
+    record::{Choices, Item, RECORD_FILE, Record},
     version,
 };
 use journal::{Journal, remove_file, retry};

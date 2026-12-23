@@ -4,12 +4,12 @@ use installwerk_core::{
     Manifest,
     container::{Content, Level, Package, Source, Writer},
     manifest::{Entry, When},
+    record::{Choices, Record},
 };
 use installwerk_runtime::{
     engine::{self, Installer, Observer, reason::Reason},
     folders::{Folders, TEST_STATE},
     log::Log,
-    record::{Choices, Record},
 };
 use std::{
     collections::BTreeMap,

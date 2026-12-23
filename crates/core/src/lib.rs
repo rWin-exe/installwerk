@@ -6,6 +6,7 @@ pub mod lang;
 pub mod manifest;
 pub mod placeholder;
 pub mod platform;
+pub mod record;
 pub mod text;
 pub mod version;
 

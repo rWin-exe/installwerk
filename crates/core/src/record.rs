@@ -3,11 +3,11 @@
 //! Newer installers have to understand the records of older ones: fields may be added with a default, but
 //! never renamed or removed.
 
-use anyhow::{Context, Result};
-use installwerk_core::{
+use crate::{
     Manifest,
     manifest::{App, Scope},
 };
+use anyhow::{Context, Result};
 use serde::{Deserialize, Serialize};
 use std::{
     collections::BTreeSet,
@@ -106,7 +106,7 @@ impl Record {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use installwerk_core::manifest::{Choice, Component};
+    use crate::manifest::{Choice, Component};
 
     #[test]
     fn upgrades_remember_decisions_and_suggest_new_parts() {

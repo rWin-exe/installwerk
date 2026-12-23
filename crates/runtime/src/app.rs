@@ -5,11 +5,16 @@ use crate::{
     engine::{self, Failed, Installer, Observer, reason::Reason, reason::size},
     folders::Folders,
     log::Log,
-    record::{Choices, RECORD_FILE, Record},
     sys,
 };
 use anyhow::{Context, Error, Result};
-use installwerk_core::{Manifest, container::Package, lang, manifest::Scope};
+use installwerk_core::{
+    Manifest,
+    container::Package,
+    lang,
+    manifest::Scope,
+    record::{Choices, RECORD_FILE, Record},
+};
 use std::path::{Path, PathBuf};
 
 /// Exit codes; they are documented and must not change.
@@ -26,14 +31,6 @@ pub mod code {
 
 pub fn main() -> u8 {
     sys::prepare_process();
-    // Internal, see `sys::discard_program`.
-    let mut raw = std::env::args_os().skip(1);
-    if raw.next().is_some_and(|a| a == "--discard") {
-        if let Some(path) = raw.next() {
-            sys::finish_discarding(Path::new(&path));
-        }
-        return code::OK;
-    }
     let args = match Args::parse(std::env::args_os().skip(1)) {
         Ok(args) => args,
         Err(message) => {

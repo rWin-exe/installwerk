@@ -77,4 +77,4 @@ pub fn discard_program(path: &Path) -> io::Result<()> {
     std::fs::remove_file(path)
 }
 
-pub fn finish_discarding(_: &Path) {}
+pub fn clean_discarded(_: &Path) {}
