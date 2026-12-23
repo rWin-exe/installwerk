@@ -70,6 +70,8 @@ pub enum Action {
         path: PathBuf,
         bytes: Vec<u8>,
         executable: bool,
+        /// Nobody else may read it, because it contains a password.
+        private: bool,
         /// Belongs to the user as soon as it exists.
         keep: bool,
     },
@@ -145,10 +147,12 @@ impl Action {
             return Ok(());
         }
         match self {
-            Action::File { path, bytes, executable, .. } => {
+            Action::File { path, bytes, executable, private, .. } => {
                 make_room(journal, path)?;
-                retry(|| fs::write(path, bytes)).map_err(|e| explain(e, "write", path))?;
-                sys::set_executable(path, *executable).map_err(|e| explain(e, "change", path))?;
+                retry(|| sys::write_file(path, bytes, *private)).map_err(|e| explain(e, "write", path))?;
+                if !private {
+                    sys::set_executable(path, *executable).map_err(|e| explain(e, "change", path))?;
+                }
             }
             #[cfg(unix)]
             Action::Link { path, target } => {

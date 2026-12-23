@@ -52,6 +52,20 @@ pub fn free_space(folder: &Path) -> Option<u64> {
     }
 }
 
+/// Whatever root creates can only be changed by root.
+pub fn create_folder(path: &Path, _: bool) -> io::Result<()> {
+    std::fs::create_dir(path)
+}
+
+/// Writes a file; a `private` one can only be read by its owner, from the first moment on.
+pub fn write_file(path: &Path, bytes: &[u8], private: bool) -> io::Result<()> {
+    use std::{io::Write, os::unix::fs::OpenOptionsExt};
+    let mode = if private { 0o600 } else { 0o666 };
+    let mut file =
+        std::fs::OpenOptions::new().write(true).create(true).truncate(true).mode(mode).open(path)?;
+    file.write_all(bytes)
+}
+
 pub fn set_executable(path: &Path, executable: bool) -> io::Result<()> {
     std::fs::set_permissions(path, PermissionsExt::from_mode(if executable { 0o755 } else { 0o644 }))
 }

@@ -33,6 +33,8 @@ const FORMAT: u32 = 1;
 const TRAILER: usize = 64;
 /// Upper limit for the index, so that a damaged file cannot exhaust the memory.
 const MAX_INDEX: u64 = 512 << 20;
+/// Blocks are never larger than this, packed or not.
+const MAX_BLOCK: u64 = 64 << 20;
 
 /// The file was changed or not transferred completely.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -108,8 +110,10 @@ impl Package {
         let mut start = 0;
         let (mut needed, mut starts) = (Vec::new(), VecDeque::new());
         for block in blocks {
+            ensure!(block.size <= MAX_BLOCK && block.unpacked <= MAX_BLOCK, Damaged);
             let end = start + block.unpacked;
-            if wanted.iter().any(|d| d.size > 0 && d.offset < end && d.offset + d.size > start) {
+            if wanted.iter().any(|d| d.size > 0 && d.offset < end && d.offset.saturating_add(d.size) > start)
+            {
                 needed.push(*block);
                 starts.push_back(start);
             }
@@ -121,7 +125,7 @@ impl Package {
 
     /// Reads a single small item such as the icon.
     pub fn read(&self, data: &Data) -> Result<Vec<u8>> {
-        let mut out = Vec::with_capacity(data.size as usize);
+        let mut out = Vec::with_capacity(data.size.min(MAX_BLOCK) as usize);
         self.read_group(data.group, &[data])?.read(data, &mut |bytes| {
             out.extend_from_slice(bytes);
             Ok(())
@@ -141,7 +145,7 @@ pub struct GroupReader {
 impl GroupReader {
     /// Hands the contents of a file to `sink` piece by piece and verifies its checksum.
     pub fn read(&mut self, data: &Data, sink: &mut dyn FnMut(&[u8]) -> Result<()>) -> Result<()> {
-        let (mut position, end) = (data.offset, data.offset + data.size);
+        let (mut position, end) = (data.offset, data.offset.checked_add(data.size).context(Damaged)?);
         let mut hash = Sha256::new();
         while position < end {
             while position >= self.start + self.current.len() as u64 {
@@ -221,19 +225,21 @@ fn unpack(packed: &[u8], expected: Option<u64>) -> Result<Vec<u8>> {
 }
 
 /// Finds the trailer at the end of the file or, for signed Windows programs, in front of the signature.
+///
+/// In a signed program, no other place counts. A signature covers the whole file except for itself, so it
+/// stays valid when somebody adds another package to its end.
 fn find_trailer(file: &mut File) -> Result<Option<(u64, [u8; TRAILER])>> {
-    let len = file.seek(SeekFrom::End(0))?;
-    let mut ends = vec![len];
-    if let Some(signature) = signature_position(file).filter(|s| *s < len) {
-        // The signature starts at a multiple of eight, so a few padding bytes may precede it.
-        ends.extend((0..8).filter_map(|padding| signature.checked_sub(padding)));
-    }
+    let ends: Vec<u64> = match signature_position(file) {
+        // It starts at a multiple of eight, so a few padding bytes may precede it.
+        Some(signature) => (0..8).filter_map(|padding| signature.checked_sub(padding)).collect(),
+        None => vec![file.seek(SeekFrom::End(0))?],
+    };
     for end in ends {
         let Some(position) = end.checked_sub(TRAILER as u64) else { continue };
         let mut trailer = [0; TRAILER];
         file.seek(SeekFrom::Start(position))?;
-        file.read_exact(&mut trailer)?;
-        if trailer[..8] == MAGIC {
+        // Of an incomplete download, the end may be missing.
+        if file.read_exact(&mut trailer).is_ok() && trailer[..8] == MAGIC {
             return Ok(Some((position, trailer)));
         }
     }

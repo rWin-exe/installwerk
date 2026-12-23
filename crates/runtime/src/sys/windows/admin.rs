@@ -1,6 +1,6 @@
 //! The engine with administrator rights and the connection to it.
 
-use super::wide;
+use super::{Rules, wide};
 use crate::{
     elevate::{Reader, Writer},
     engine::reason::Reason,
@@ -12,7 +12,6 @@ use std::{
     io,
     os::windows::io::{FromRawHandle, RawHandle},
     path::Path,
-    ptr::null,
     time::{Duration, Instant},
 };
 use windows_sys::Win32::{
@@ -36,7 +35,9 @@ pub struct Listener {
 }
 
 fn pipe(name: &str, direction: u32) -> io::Result<File> {
-    // SAFETY: the text ends with zero; the file takes over the handle.
+    // Answers may contain passwords. Without rules of their own, everybody could read from pipes.
+    let rules = Rules::new("D:P(A;;GA;;;OW)(A;;GA;;;BA)(A;;GA;;;SY)")?;
+    // SAFETY: the text ends with zero; the rules live until the end; the file takes over the handle.
     unsafe {
         let handle = CreateNamedPipeW(
             wide(name).as_ptr(),
@@ -46,7 +47,7 @@ fn pipe(name: &str, direction: u32) -> io::Result<File> {
             1 << 16,
             1 << 16,
             0,
-            null(),
+            &rules.attributes(),
         );
         if handle == INVALID_HANDLE_VALUE {
             return Err(io::Error::last_os_error());

@@ -109,12 +109,19 @@ pub fn integrate(setting: &Setting, read: &mut dyn FnMut(&Data) -> Result<Vec<u8
         path,
         bytes: text.into_bytes(),
         executable: false,
+        private: false,
         keep: false,
     };
 
     if let Some(data) = &m.icon_file {
         let path = share.join(format!("icons/hicolor/256x256/apps/{id}.png"));
-        actions.push(Action::File { path, bytes: read(data)?, executable: false, keep: false });
+        actions.push(Action::File {
+            path,
+            bytes: read(data)?,
+            executable: false,
+            private: false,
+            keep: false,
+        });
     }
 
     let desktop = match (user, invoking_user()) {
@@ -138,7 +145,7 @@ pub fn integrate(setting: &Setting, read: &mut dyn FnMut(&Data) -> Result<Vec<u8
     };
     for TextFile { path, text, executable } in layout.files()? {
         let bytes = text.into_bytes();
-        actions.push(Action::File { path: path.into(), bytes, executable, keep: false });
+        actions.push(Action::File { path: path.into(), bytes, executable, private: false, keep: false });
     }
 
     let profile = home().join(".profile");

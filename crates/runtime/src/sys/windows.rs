@@ -10,6 +10,8 @@ mod integration;
 mod process;
 #[path = "windows/registry.rs"]
 mod registry;
+#[path = "windows/rules.rs"]
+mod rules;
 #[path = "windows/service.rs"]
 mod service;
 
@@ -18,6 +20,7 @@ pub use computer::*;
 pub use integration::*;
 pub use process::*;
 pub use registry::*;
+pub use rules::*;
 pub use service::*;
 
 use installwerk_core::manifest::Scope;
@@ -135,6 +138,11 @@ pub fn free_space(folder: &Path) -> Option<u64> {
 /// The program inside of a loaded installer.
 pub fn unpack_installer(file: &Path) -> anyhow::Result<PathBuf> {
     Ok(file.to_owned())
+}
+
+/// Files of one person are private because of the folder they are in.
+pub fn write_file(path: &Path, bytes: &[u8], _: bool) -> io::Result<()> {
+    std::fs::write(path, bytes)
 }
 
 pub fn set_executable(_: &Path, _: bool) -> io::Result<()> {

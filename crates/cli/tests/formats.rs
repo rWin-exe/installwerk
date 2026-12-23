@@ -305,7 +305,8 @@ fn package_managers_get_their_descriptions() {
     app.write(
         "installwerk.toml",
         format!(
-            "{text}[requirements]\nmacos = \"13.1\"\n[build]\ntargets = [\"macos\"]\nformats = [\"dmg\"]\n\
+            "{text}[requirements]\nmacos = \"13.1\"\n[build]\ntargets = [\"macos\"]\n\
+             formats = [\"dmg\", \"portable\"]\n\
              [publish]\nurl = \"https://acme.example\"\nmanagers = [\"homebrew\"]\n"
         )
         .as_bytes(),
@@ -320,4 +321,13 @@ fn package_managers_get_their_descriptions() {
     ] {
         assert!(cask.contains(part), "{part:?} is missing:\n{cask}");
     }
+
+    // A command for the terminal is linked as well.
+    let text = fs::read_to_string(app.path("installwerk.toml")).unwrap();
+    let command = "[environment]\ncommands = [\"Acme Notes.app/Contents/MacOS/notes\"]\n";
+    app.write("installwerk.toml", format!("{text}{command}").as_bytes());
+    run(env!("CARGO_BIN_EXE_installwerk"), &["build", ".", "--fast", "--format", "portable"], app.0.path());
+    let cask = fs::read_to_string(app.path("out/homebrew/acme-notes.rb")).unwrap();
+    let line = "\n  binary \"#{appdir}/Acme Notes.app/Contents/MacOS/notes\", target: \"notes\"\n";
+    assert!(cask.contains(line), "{cask}");
 }

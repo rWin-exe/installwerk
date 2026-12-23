@@ -287,6 +287,9 @@ fn install(args: &Args, package: Package, exe: PathBuf) -> Result<u8> {
     let at_once = args.action == Action::Update;
     let mut session =
         Session { package, exe, previous, choices, log, removing: false, at_once, save_answers };
+    // The same file is started again with administrator rights later. Windows makes sure that nobody
+    // exchanges it until then.
+    let _guard = sys::protect(&session.exe);
     if args.action == Action::DryRun {
         session.save_answers(&session.choices)?;
         print_plan(&session)?;

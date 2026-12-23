@@ -487,6 +487,12 @@ fn answers_end_up_in_files_but_passwords_nowhere_else() {
     assert_eq!((json["port"].as_u64(), json["key"].as_str()), (Some(80), Some("very \"secret\"")));
     assert_eq!(json["home"].as_str(), f.app.to_str(), "paths with backslashes do not break the file");
     assert_eq!(f.record().unwrap().choices.answers.keys().collect::<Vec<_>>(), ["port"]);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let mode = |name: &str| f.app.join(name).metadata().unwrap().permissions().mode() & 0o777;
+        assert_eq!((mode("server.json"), mode("own.ini")), (0o600, 0o644), "nobody else reads the password");
+    }
 
     install("81");
     assert!(f.read("server.json").contains("81"));

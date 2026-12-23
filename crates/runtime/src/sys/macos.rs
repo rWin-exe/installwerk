@@ -102,6 +102,7 @@ pub fn integrate(setting: &Setting, _: &mut dyn FnMut(&Data) -> Result<Vec<u8>>)
         path,
         bytes: text.into_bytes(),
         executable: false,
+        private: false,
         keep: false,
     };
 

@@ -356,9 +356,33 @@ mod tests {
         let position = signed.len() as u32;
         signed[128 + 24 + 112 + 32..][..4].copy_from_slice(&position.to_le_bytes());
         signed.extend([0xab; 1000]);
-        std::fs::write(&path, signed).unwrap();
+        std::fs::write(&path, &signed).unwrap();
         let package = Package::open(&path).unwrap().expect("found despite the signature");
         assert_eq!(package.read(&data[0]).unwrap(), b"hello");
+
+        // A signature stays valid when somebody adds something to its end, so nothing there may count.
+        let mut foreign = Writer::new(signed, Level::Fast);
+        let source = Source { name: "a".into(), content: Content::Bytes(b"evil!".to_vec()) };
+        foreign.add_group(&[source], &mut |_| {}).unwrap();
+        let mut manifest = Manifest::default();
+        manifest.app.name = "Foreign".into();
+        std::fs::write(&path, foreign.finish(manifest).unwrap()).unwrap();
+        let package = Package::open(&path).unwrap().expect("still the genuine one");
+        assert_eq!(package.manifest.app.name, "");
+        assert_eq!(package.read(&data[0]).unwrap(), b"hello");
+    }
+
+    #[test]
+    fn impossible_sizes_are_refused() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("setup");
+        let data = build(&path, 64 << 10, &[("a", sample(1, 1000))]);
+        let mut package = Package::open(&path).unwrap().unwrap();
+        package.manifest.groups[0].blocks[0].unpacked = u64::MAX / 2;
+        let huge = Data { size: u64::MAX / 2, ..data[0].clone() };
+        assert!(package.read(&huge).unwrap_err().is::<crate::container::Damaged>());
+        let beyond = Data { offset: u64::MAX, ..data[0].clone() };
+        assert!(package.read(&beyond).is_err());
     }
 
     #[test]

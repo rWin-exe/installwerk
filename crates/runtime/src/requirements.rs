@@ -24,6 +24,9 @@ use std::{
     time::Duration,
 };
 
+/// No installer of other software is larger. A broken or hostile server must not fill the disk.
+const LARGEST: u64 = 8 << 30;
+
 /// Something this computer does not offer.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Lack {
@@ -102,6 +105,7 @@ pub fn provide(setting: &Setting, package: &Package, observer: &dyn Observer, lo
                 observer.stage(Stage::Download);
                 log.write(format!("downloading {}", software.url));
                 let step = &mut |done, total| {
+                    ensure!(done < LARGEST, "the file is too large");
                     observer.progress(done, total);
                     ensure!(!observer.cancelled(), Reason::Cancelled);
                     Ok(())

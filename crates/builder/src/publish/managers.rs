@@ -190,6 +190,12 @@ fn homebrew(files: &[Published]) -> Option<(String, String)> {
     let file = files.first()?;
     if let Some(bundle) = bundle(file).filter(|_| file.built.format == Format::Portable || drag(file)) {
         line(format!("  app {}", text(&bundle)));
+        for command in &m.terminal {
+            if let Some(path) = command.target.strip_prefix("{app}/").filter(|p| p.starts_with(&bundle)) {
+                let (path, name) = (text(path), text(&command.name));
+                line(format!("  binary \"#{{appdir}}/{}, target: {name}", path.trim_start_matches('"')));
+            }
+        }
     } else {
         let user = m.install.scopes.contains(&Scope::User);
         let (scope, state, sudo) = if user {

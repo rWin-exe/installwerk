@@ -52,6 +52,8 @@ pub fn search(manifest: &Manifest, record: &Record) -> Result<Option<Release>> {
 pub struct Loaded {
     folder: PrivateFolder,
     program: PathBuf,
+    /// Keeps the file from being changed until it has been started.
+    _guard: Box<dyn std::any::Any + Send>,
 }
 
 /// Loads the installer for this computer.
@@ -67,11 +69,13 @@ pub fn load(manifest: &Manifest, release: &Release, observer: &dyn Observer, log
         observer.progress(done, file.size);
         if observer.cancelled() { Err(Reason::Cancelled.into()) } else { Ok(()) }
     })?;
+    // From here on nobody can replace the file any more.
+    let guard = sys::protect(&path)?;
     let hash = file_hash(&path)?;
     ensure!(hash == file.sha256.to_lowercase(), "the loaded file was changed on its way ({hash})");
     log.write("the file is complete and genuine");
     let program = sys::unpack_installer(&path)?;
-    Ok(Loaded { folder, program })
+    Ok(Loaded { folder, program, _guard: Box::new(guard) })
 }
 
 /// The last part of the address, if it is harmless.

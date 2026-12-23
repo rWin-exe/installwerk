@@ -15,7 +15,7 @@ use anyhow::{Context, Error, Result, ensure};
 use installwerk_core::{
     Manifest,
     container::{Damaged, Package, signed_fields},
-    manifest::Scope,
+    manifest::{Kind, Scope},
     placeholder,
     record::{Choices, Item, RECORD_FILE, Record, Stage},
     version,
@@ -132,13 +132,20 @@ impl Installer<'_> {
                 let text =
                     String::from_utf8(self.package.read(data)?).context("only texts can be filled in")?;
                 let ending = entry.path.rsplit('.').next().unwrap_or_default().to_lowercase();
+                let mut secret = false;
                 let text = placeholder::expand_known(&text, |name| {
+                    let id = name.strip_prefix("answer:");
+                    let question = self.manifest().questions().find(|q| Some(q.id.as_str()) == id);
+                    secret |= question.is_some_and(|q| q.kind == Kind::Password);
                     Some(placeholder::escape_for(&ending, &setting.folders.value(name)?))
                 });
+                // A program for everyone is started by everyone, so everyone has to be able to read it.
+                let private = secret && !setting.everyone();
                 Ok(Action::File {
                     path: setting.folders.resolve(&entry.path)?,
                     bytes: text.into_bytes(),
                     executable: entry.executable,
+                    private,
                     keep: entry.keep,
                 })
             })
@@ -230,7 +237,8 @@ impl Installer<'_> {
 
         self.observer.stage(Stage::Files);
         for folder in &plan.folders {
-            fs::create_dir(folder).map_err(|e| explain(e, "create", folder))?;
+            let programs = choices.scope == Scope::Machine && choices.folder.starts_with(folder);
+            crate::sys::create_folder(folder, programs).map_err(|e| explain(e, "create", folder))?;
             self.checkpoint()?;
         }
         self.write_files(&plan)?;

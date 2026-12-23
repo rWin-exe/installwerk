@@ -747,6 +747,27 @@ impl Compiler<'_> {
         }
     }
 
+    /// Whether a text contains the answer to a question for a password.
+    fn mentions_password(&self, text: &str) -> bool {
+        let secret = |name: &String| {
+            let mut fields = self.loaded.project.pages.iter().flat_map(|p| &p.fields);
+            let id = name.strip_prefix("answer:");
+            fields.any(|f| Some(f.id.as_str()) == id && f.kind == manifest::Kind::Password)
+        };
+        placeholder::names(text).is_ok_and(|names| names.iter().any(secret))
+    }
+
+    /// Some places can be read by everybody on the computer, for as long as the program is installed.
+    fn refuse_passwords<'a>(&mut self, field: &str, texts: impl IntoIterator<Item = &'a String>) {
+        if texts.into_iter().any(|t| self.mentions_password(t)) {
+            self.messages.push(
+                Diagnostic::error(field, say!("others on the computer could read this password"))
+                    .help(say!("the program could read it from a file in which placeholders are filled in"))
+                    .notation(say!("use a section [[files]] with fill = true")),
+            );
+        }
+    }
+
     /// Installed programs look for new versions themselves.
     fn updates(&mut self, m: &mut Manifest) {
         let publish = &self.loaded.project.publish;
@@ -902,6 +923,7 @@ impl Compiler<'_> {
                         .notation(say!("list them in environment.commands")),
                 );
             }
+            self.refuse_passwords(&field, [value]);
             let value = self.fill(value, &field);
             m.variables.push(manifest::Variable { name: name.clone(), value, when: When::default() });
         }
@@ -926,6 +948,15 @@ impl Compiler<'_> {
                             ))
                             .notation(say!("set scope = \"machine\" in the section [install]")),
                     );
+                }
+                // Only what belongs to one person is hidden from the others.
+                if root != "HKCU" && project.install.scope != project::Scope::User {
+                    let texts: Vec<&String> = match &r.value {
+                        RegistryData::Text(text) => vec![text],
+                        RegistryData::List(list) => list.iter().collect(),
+                        RegistryData::Number(_) => Vec::new(),
+                    };
+                    self.refuse_passwords(&format!("{field}.value"), texts);
                 }
                 let data = match &r.value {
                     RegistryData::Text(t) => RegistryData::Text(self.fill(t, &format!("{field}.value"))),
@@ -959,6 +990,7 @@ impl Compiler<'_> {
                     .notation(say!("set scope = \"machine\" in the section [install]")),
                 );
             }
+            self.refuse_passwords(&format!("{field}.args"), &s.args);
             let Some(target) = self.program(m, &s.program, &format!("{field}.program")) else { continue };
             m.services.push(manifest::Service {
                 name: s.name.clone(),
@@ -984,12 +1016,17 @@ impl Compiler<'_> {
                     .help(say!("run it after the files are copied, or use a program of the system")),
                 );
             }
-            let secret = |id: &str| {
-                let mut fields = self.loaded.project.pages.iter().flat_map(|p| &p.fields);
-                fields.any(|f| f.id == id && f.kind == manifest::Kind::Password)
-            };
-            let undo_args = c.undo.iter().flat_map(|u| &u.args).filter_map(|a| placeholder::names(a).ok());
-            if undo_args.flatten().any(|n| n.strip_prefix("answer:").is_some_and(secret)) {
+            if c.args.iter().any(|a| self.mentions_password(a)) {
+                self.messages.push(
+                    Diagnostic::warning(
+                        format!("{field}.args"),
+                        say!("others on the computer can see this password while the program runs"),
+                    )
+                    .help(say!("the program could read it from a file in which placeholders are filled in"))
+                    .notation(say!("use a section [[files]] with fill = true")),
+                );
+            }
+            if c.undo.iter().flat_map(|u| &u.args).any(|a| self.mentions_password(a)) {
                 self.messages.push(
                     Diagnostic::error(
                         format!("{field}.undo"),
@@ -1488,6 +1525,18 @@ mod tests {
                     "{page}type = \"password\"\n[[commands]]\nrun = \"notes\"\nundo = {{ run = \"notes\", args = [\"{{answer:port}}\"] }}\n"
                 ),
                 "a password is not known when uninstalling",
+            ),
+            (
+                format!(
+                    "{page}type = \"password\"\n[environment]\nvariables = {{ SECRET = \"{{answer:port}}\" }}\n"
+                ),
+                "others on the computer could read this password",
+            ),
+            (
+                format!(
+                    "{page}type = \"password\"\n[install]\nscope = \"machine\"\n[[services]]\nname = \"s\"\nprogram = \"notes\"\nargs = [\"{{answer:port}}\"]\n"
+                ),
+                "others on the computer could read this password",
             ),
         ] {
             let found = errors(&files, &format!("{base}{extra}"), "windows");
