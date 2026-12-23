@@ -45,7 +45,10 @@ impl<'a> Setting<'a> {
 
     pub fn new(manifest: &'a Manifest, choices: &'a Choices, state: PathBuf) -> Self {
         let platform = Platform::new(Os::current(), Some(sys::native_arch()));
-        Setting { manifest, choices, folders: Folders::of(choices), state, platform }
+        let updater = manifest.updates.is_some().then(|| state.join(crate::engine::UNINSTALLER));
+        let mut folders = Folders::of(choices);
+        folders.updater = updater;
+        Setting { manifest, choices, folders, state, platform }
     }
 
     /// Program and arguments with real paths. Names without folder mean programs of the system.

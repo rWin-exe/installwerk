@@ -179,8 +179,8 @@ wizard can be completed without a mouse.
 
 - [x] Signing command for every tool, covering installer and uninstaller
 - [x] macOS signing from every system, applications and disk images
-- [ ] Update feed as static files, signed; check, download and install from the installed program
-- [ ] Key handling that beginners cannot get wrong
+- [x] Update feed as static files, signed; check, download and install from the installed program
+- [x] Key handling that beginners cannot get wrong
 
 ### 10 · Version 1.0
 

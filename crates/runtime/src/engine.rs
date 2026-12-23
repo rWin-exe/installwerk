@@ -15,6 +15,7 @@ use anyhow::{Context, Error, Result, ensure};
 use installwerk_core::{
     Manifest,
     container::{Damaged, Package, signed_fields},
+    manifest::Scope,
     placeholder,
     record::{Choices, Item, RECORD_FILE, Record, Stage},
     version,
@@ -514,6 +515,14 @@ pub fn uninstall(
         log.write(format!("cannot delete {}: {e}", uninstaller.display()));
     }
     let _ = remove_file(&state.join(UNINSTALLER_LOOKS));
+    // What this person was told about updates.
+    let personal = Folders::new(Scope::User, PathBuf::new()).state(&record.app.id);
+    for folder in [state, &personal] {
+        let _ = remove_file(&folder.join(crate::update::MEMORY_FILE));
+    }
+    if personal != state {
+        let _ = fs::remove_dir(&personal);
+    }
     remove_file(&state.join(RECORD_FILE)).map_err(|e| explain(e, "delete", state))?;
     journal.remove()?;
     crate::sys::refresh(&record.items);

@@ -6,7 +6,7 @@ use crate::{
     diagnostic::{Diagnostic, Phrase, Severity, mistake, say, similar},
     files::{self, Kind},
     load::Loaded,
-    project::{self, Asked, Offer, PerSystem},
+    project::{self, Asked, Offer, PerSystem, Updating},
 };
 use image::{ImageReader, RgbaImage, imageops::FilterType};
 use installwerk_core::{
@@ -15,6 +15,7 @@ use installwerk_core::{
     lang::{self, Msg},
     manifest::{self, Entry, Place, RegistryData, Scope, Shortcut, When},
     placeholder,
+    update::Updates,
 };
 use std::{
     collections::{BTreeMap, BTreeSet},
@@ -29,6 +30,8 @@ pub struct Compiled {
     pub banner: Option<RgbaImage>,
     /// Behind the icons of a disk image.
     pub background: Option<RgbaImage>,
+    /// What is new in this version.
+    pub news: Option<Text>,
     /// Files that are installed under the same condition: position in `manifest.entries` and contents.
     pub groups: Vec<Vec<(usize, Source)>>,
     /// Installers of other software: position in `manifest.requirements.software` and file.
@@ -172,12 +175,14 @@ impl Compiler<'_> {
         let icon = project.app.icon.as_ref().and_then(|name| self.picture(name, "app.icon", 1024, 1024));
         let banner =
             project.design.banner.as_ref().and_then(|name| self.picture(name, "design.banner", 960, 2400));
+        self.updates(&mut m);
+        let news = project.publish.news.as_ref().and_then(|n| self.long_text(n, "publish.news"));
         let background = project
             .design
             .background
             .as_ref()
             .and_then(|name| self.picture(name, "design.background", 1280, 1280));
-        Compiled { manifest: m, icon, banner, background, groups, software }
+        Compiled { manifest: m, icon, banner, background, news, groups, software }
     }
 
     fn app(&mut self, m: &mut Manifest) {
@@ -260,13 +265,14 @@ impl Compiler<'_> {
             copyright: app.copyright.clone(),
             main: None,
         };
-        m.license = app.license.as_ref().and_then(|l| self.license(l));
+        m.license = app.license.as_ref().and_then(|l| self.long_text(l, "app.license"));
         if let Some(icon) = &app.icon {
             self.png(icon, "app.icon", true);
         }
     }
 
-    fn license(&mut self, files: &Text) -> Option<Text> {
+    /// Reads a text that is a file of its own, maybe one for each language.
+    pub(crate) fn long_text(&mut self, files: &Text, field: &str) -> Option<Text> {
         let folder = &self.loaded.folder;
         let mut read = |name: &str| match std::fs::read(folder.join(name)) {
             Err(e) => {
@@ -275,12 +281,12 @@ impl Compiler<'_> {
                 } else {
                     say!("\"{}\" cannot be read", name)
                 };
-                self.messages.push(Diagnostic::error("app.license", reason));
+                self.messages.push(Diagnostic::error(field, reason));
                 None
             }
             Ok(bytes) if bytes.starts_with(b"{\\rtf") => {
                 self.messages.push(
-                    Diagnostic::error("app.license", say!("\"{}\" is a formatted document", name))
+                    Diagnostic::error(field, say!("\"{}\" is a formatted document", name))
                         .help(say!("save it as plain text (.txt)")),
                 );
                 None
@@ -289,7 +295,7 @@ impl Compiler<'_> {
                 Ok(text) => Some(reflow(text.trim_start_matches('\u{feff}'))),
                 Err(_) => {
                     self.messages.push(
-                        Diagnostic::error("app.license", say!("\"{}\" contains unreadable characters", name))
+                        Diagnostic::error(field, say!("\"{}\" contains unreadable characters", name))
                             .help(say!("save the file with the encoding UTF-8")),
                     );
                     None
@@ -574,7 +580,7 @@ impl Compiler<'_> {
 
     /// Fills in what is known while building and makes sure that a path starts in a known folder.
     fn path(&mut self, path: &str, field: &str) -> String {
-        let folder = |name: &str| placeholder::FOLDERS.iter().any(|(n, _)| *n == name);
+        let folder = |name: &str| self.is_place(name);
         let clean = path.trim().replace('\\', "/");
         let clean = clean.trim_end_matches('/');
         let filled = placeholder::expand(clean, |name| match name {
@@ -739,6 +745,33 @@ impl Compiler<'_> {
                 self.shortcut(m, place, offer, s.name.clone(), &target, &s.args, &self.narrow(&when));
             }
         }
+    }
+
+    /// Installed programs look for new versions themselves.
+    fn updates(&mut self, m: &mut Manifest) {
+        let publish = &self.loaded.project.publish;
+        let feed = crate::publish::feed(self.loaded).filter(|_| publish.updates != Updating::Off);
+        // What is missing is reported once for all systems.
+        let (Some(feed), Some(key)) = (feed, publish.key.clone()) else { return };
+        m.updates = Some(Updates { feed, key });
+        if publish.updates == Updating::Daily {
+            let id = "update-check";
+            let label = lang::everywhere(Msg::NewsOption, &m.languages);
+            m.options.push(manifest::Choice { id: id.into(), label, selected: true });
+            m.shortcuts.push(Shortcut {
+                place: Place::Autostart,
+                name: Text::from(format!("{} Updates", m.app.name).as_str()),
+                target: format!("{{{}}}", placeholder::UPDATER),
+                args: vec!["--offer-update".into()],
+                when: When { option: Some(id.into()), ..Default::default() },
+            });
+        }
+    }
+
+    /// Whether a placeholder becomes a path on the computer.
+    fn is_place(&self, name: &str) -> bool {
+        let updates = self.loaded.project.publish.updates != Updating::Off;
+        placeholder::FOLDERS.iter().any(|(n, _)| *n == name) || (name == placeholder::UPDATER && updates)
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -1042,7 +1075,7 @@ impl Compiler<'_> {
 
     /// Fills in what is known while building and checks the rest.
     fn fill(&mut self, text: &str, field: &str) -> String {
-        let folder = |name: &str| placeholder::FOLDERS.iter().any(|(n, _)| *n == name);
+        let folder = |name: &str| self.is_place(name);
         let app = &self.loaded.project.app;
         let filled = placeholder::expand(text, |name| match name {
             "name" => Some(placeholder::escape(&app.name)),

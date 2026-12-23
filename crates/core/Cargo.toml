@@ -13,6 +13,7 @@ write = ["lzma-rust2/encoder"]
 
 [dependencies]
 anyhow.workspace = true
+ed25519-compact = { version = "2.6", default-features = false }
 lzma-rust2.workspace = true
 serde.workspace = true
 serde_json.workspace = true

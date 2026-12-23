@@ -9,6 +9,7 @@ pub mod placeholder;
 pub mod platform;
 pub mod record;
 pub mod text;
+pub mod update;
 pub mod version;
 
 pub use anyhow::{Context, Error, Result, anyhow, bail, ensure};

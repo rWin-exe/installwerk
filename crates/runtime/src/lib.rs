@@ -10,3 +10,4 @@ pub mod log;
 pub mod requirements;
 pub mod sys;
 pub mod text;
+pub mod update;

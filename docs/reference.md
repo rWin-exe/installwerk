@@ -268,6 +268,10 @@ How the finished files get to people.
 |---|---|---|
 | `url` | Address of the folder on the web into which you upload the finished files. For example `https://acme.example/downloads`. `{version}` is replaced, which suits download pages with a folder for each version. |  |
 | `managers` | Package managers that get a description of your program. It only has to be handed in there. For example `["winget", "homebrew"]`. The files are in folders of the same name next to the installers.<br>`winget`: Comes with Windows. Needs the installer.<br>`homebrew`: The usual one on macOS. Needs a disk image, a portable archive or the installer.<br>`scoop`: For Windows, without administrator rights. Needs the portable archive. |  |
+| `updates` | Whether installed programs can update themselves. `"off"`, `"manual"` or `"daily"`. A file ending in `.update.json` is written next to the installers; upload it together with them.<br>`off`: New versions have to be installed by hand.<br>`manual`: Your program or the people themselves start the search.<br>`daily`: Once a day after logging in. People are only bothered if there is something new, and can switch it off. | `"off"` |
+| `news` | Text file that tells what is new. People see it before they update. One file or one per language: `{ en = "news.en.txt", de = "news.de.txt" }`. |  |
+| `feed` | Address of the file that tells about updates. Usually it is in the folder with the downloads. Only needed if the address for downloads contains `{version}`. It is found automatically for download pages of GitHub. |  |
+| `key` | Public half of the key that protects updates. The other half stays on your computer. The command `installwerk key` creates it. |  |
 
 ## `[signing]`
 

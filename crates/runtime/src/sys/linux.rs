@@ -336,6 +336,12 @@ const CACHES: [&str; 14] = [
     "XMLnamespaces",
 ];
 
+/// The program inside of a loaded installer.
+pub fn unpack_installer(file: &Path) -> Result<PathBuf> {
+    set_executable(file, true)?;
+    Ok(file.to_owned())
+}
+
 /// Only needed on macOS.
 pub fn console_user() -> Option<u32> {
     None

@@ -21,6 +21,7 @@ use std::{
     cmp::Ordering,
     fs,
     path::{Path, PathBuf},
+    time::Duration,
 };
 
 /// Something this computer does not offer.
@@ -152,15 +153,31 @@ pub struct PrivateFolder(pub PathBuf);
 
 impl PrivateFolder {
     pub fn new() -> Result<Self> {
+        Self::named("work")
+    }
+
+    /// `kind` is a part of the name, so that folders that were left behind can be found again.
+    pub fn named(kind: &str) -> Result<Self> {
         let base = sys::private_base();
         fs::create_dir_all(&base)?;
         for i in 0..100 {
-            let path = base.join(format!("installwerk-{}-{i}", std::process::id()));
+            let path = base.join(format!("installwerk-{kind}-{}-{i}", std::process::id()));
             if sys::create_private(&path).is_ok() {
                 return Ok(PrivateFolder(path));
             }
         }
         anyhow::bail!("no free name in {}", base.display())
+    }
+
+    /// Removes folders that nobody has touched for a while. Those of other people stay, as they are protected.
+    pub fn remove_old(kind: &str, age: Duration) {
+        for entry in fs::read_dir(sys::private_base()).into_iter().flatten().flatten() {
+            let ours = entry.file_name().to_string_lossy().starts_with(&format!("installwerk-{kind}-"));
+            let changed = entry.metadata().and_then(|m| m.modified());
+            if ours && changed.is_ok_and(|c| c.elapsed().is_ok_and(|e| e > age)) {
+                let _ = fs::remove_dir_all(entry.path());
+            }
+        }
     }
 }
 

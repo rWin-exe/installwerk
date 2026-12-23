@@ -169,6 +169,11 @@ pub fn ask_to_remove(session: &Session) -> Result<Option<bool>> {
     Ok(yes_no(&language, language.get(Msg::Remove), true)?.then_some(settings))
 }
 
+/// The question before an update, after everything has been explained.
+pub fn confirm(language: &Language) -> Result<bool> {
+    yes_no(language, language.get(Msg::Update), true)
+}
+
 fn heading(text: &str) {
     println!("\n{text}\n{}", "─".repeat(text.chars().count()));
 }

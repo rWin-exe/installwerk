@@ -12,6 +12,7 @@ use crate::{
     log::Log,
     requirements::{self, Lack},
     sys,
+    update::Memory,
 };
 use anyhow::{Context as _, Error};
 use installwerk_core::{
@@ -20,11 +21,13 @@ use installwerk_core::{
     lang::{Language, Msg},
     manifest::{Image, Scope},
     record::{Choices, Record, Stage},
+    update::Release,
 };
 use installwerk_ui::{
     dialogs::{self, Pick},
     egui::Context,
     shell::{self, Options, View},
+    update::{self, News, State, Updater},
     wizard::{Browse, Host, Installed, Job, Outcome, Pictures, Purpose, Wizard, Work, window_size},
 };
 use std::{
@@ -49,6 +52,8 @@ pub struct Session {
     pub log: Log,
     /// This is the uninstaller.
     pub removing: bool,
+    /// Start without questions; people have agreed to the update already.
+    pub at_once: bool,
     /// Where to write all answers, so that they can be used again.
     pub save_answers: Option<PathBuf>,
 }
@@ -97,11 +102,13 @@ pub fn run(session: Session) -> Result<Option<Outcome>, NoWindow> {
     let session = Arc::new(session);
     let (window, shared) = (Rc::clone(&result), Arc::clone(&session));
     let shown = shell::run(options, move |ctx| {
+        let at_once = shared.at_once;
         let host = Real::new(shared);
-        Box::new(Window {
-            wizard: Wizard::new(ctx, manifest, pictures, purpose, choices, host),
-            result: window,
-        })
+        let mut wizard = Wizard::new(ctx, manifest, pictures, purpose, choices, host);
+        if at_once {
+            wizard.begin(ctx);
+        }
+        Box::new(Window { wizard, result: window })
     });
     match shown {
         Ok(()) => Ok(result.take()),
@@ -109,6 +116,138 @@ pub fn run(session: Session) -> Result<Option<Outcome>, NoWindow> {
             Ok(session) => Err(NoWindow { error, session: Box::new(session) }),
             Err(_) => unreachable!("without a window nobody else uses the session"),
         },
+    }
+}
+
+/// Shows the window for updates. Returns whether the installer of the new version has taken over.
+pub fn run_update(
+    package: Package,
+    record: Record,
+    language: &str,
+    log: Log,
+    memory: Memory,
+    found: Option<Release>,
+) -> anyhow::Result<bool> {
+    let manifest = Arc::new(package.manifest.clone());
+    let icon = manifest.design.icon.as_ref();
+    let icon = icon.and_then(|i| Some((i.width, i.height, package.read(&i.data).ok()?)));
+    let options =
+        Options { title: manifest.app.name.clone(), size: update::SIZE, min_size: None, icon: icon.clone() };
+    let state = found.as_ref().map(found_state).unwrap_or_default();
+    let shared = Arc::new(Search {
+        manifest: Arc::clone(&manifest),
+        installed: record.app.version.clone(),
+        record,
+        log,
+        state: Mutex::new(state),
+        release: Mutex::new(found),
+        memory: Mutex::new(memory),
+        cancel: AtomicBool::new(false),
+        ctx: Mutex::default(),
+    });
+    let (host, language) = (Arc::clone(&shared), language.to_owned());
+    shell::run(options, move |ctx| {
+        let installed = host.installed.clone();
+        let pictures = Pictures { icon, banner: None };
+        Box::new(Updater::new(ctx, manifest, pictures, &language, &installed, SearchHost(host)))
+    })?;
+    Ok(shared.state() == State::Started)
+}
+
+fn found_state(release: &Release) -> State {
+    State::Found(News { version: release.version.clone(), text: release.notes.clone() })
+}
+
+/// Everything about the search for updates that the window and the threads behind it share.
+struct Search {
+    manifest: Arc<Manifest>,
+    record: Record,
+    installed: String,
+    log: Log,
+    state: Mutex<State>,
+    release: Mutex<Option<Release>>,
+    memory: Mutex<Memory>,
+    cancel: AtomicBool,
+    ctx: Mutex<Option<Context>>,
+}
+
+impl Search {
+    fn state(&self) -> State {
+        self.state.lock().unwrap_or_else(|e| e.into_inner()).clone()
+    }
+
+    fn change(&self, state: State) {
+        *self.state.lock().unwrap_or_else(|e| e.into_inner()) = state;
+        if let Some(ctx) = &*self.ctx.lock().unwrap_or_else(|e| e.into_inner()) {
+            ctx.request_repaint();
+        }
+    }
+
+    fn fail(&self, error: &Error) {
+        self.log.write(format!("no update: {error:#}"));
+        let language = Language::new(&self.record.choices.language, &self.manifest.texts);
+        self.change(State::Failed(language.get(Msg::ErrorDownload).to_owned()));
+    }
+
+    fn release(&self) -> Option<Release> {
+        self.release.lock().unwrap_or_else(|e| e.into_inner()).clone()
+    }
+}
+
+impl Observer for Search {
+    fn progress(&self, done: u64, total: u64) {
+        self.change(State::Loading(done as f32 / total.max(1) as f32));
+    }
+
+    fn cancelled(&self) -> bool {
+        self.cancel.load(Ordering::Relaxed)
+    }
+}
+
+struct SearchHost(Arc<Search>);
+
+impl update::Host for SearchHost {
+    fn state(&self) -> State {
+        self.0.state()
+    }
+
+    fn search(&mut self, ctx: &Context) {
+        *self.0.ctx.lock().unwrap_or_else(|e| e.into_inner()) = Some(ctx.clone());
+        self.0.change(State::Searching);
+        let shared = Arc::clone(&self.0);
+        thread::spawn(move || match crate::update::search(&shared.manifest, &shared.record) {
+            Ok(Some(release)) => {
+                let state = found_state(&release);
+                *shared.release.lock().unwrap_or_else(|e| e.into_inner()) = Some(release);
+                shared.change(state);
+            }
+            Ok(None) => shared.change(State::Latest),
+            Err(e) => shared.fail(&e),
+        });
+    }
+
+    fn load(&mut self, ctx: &Context) {
+        let Some(release) = self.0.release() else { return };
+        *self.0.ctx.lock().unwrap_or_else(|e| e.into_inner()) = Some(ctx.clone());
+        self.0.change(State::Loading(0.0));
+        let shared = Arc::clone(&self.0);
+        thread::spawn(move || {
+            let loaded = crate::update::load(&shared.manifest, &release, &*shared, &shared.log);
+            match loaded.and_then(crate::update::Loaded::start) {
+                Ok(()) => shared.change(State::Started),
+                Err(e) => shared.fail(&e),
+            }
+        });
+    }
+
+    fn cancel(&mut self) {
+        self.0.cancel.store(true, Ordering::Relaxed);
+    }
+
+    fn skip(&mut self) {
+        if let Some(release) = self.0.release() {
+            self.0.memory.lock().unwrap_or_else(|e| e.into_inner()).skip(&release.version);
+        }
     }
 }
 

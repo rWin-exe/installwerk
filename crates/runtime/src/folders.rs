@@ -15,13 +15,15 @@ pub struct Folders {
     pub scope: Scope,
     /// Installation folder; unknown until the user has decided.
     pub app: PathBuf,
+    /// The program that looks for updates and uninstalls, as soon as its place is known.
+    pub updater: Option<PathBuf>,
     /// Answers to the questions of the project.
     answers: BTreeMap<String, String>,
 }
 
 impl Folders {
     pub fn new(scope: Scope, app: PathBuf) -> Self {
-        Folders { scope, app, answers: BTreeMap::new() }
+        Folders { scope, app, updater: None, answers: BTreeMap::new() }
     }
 
     pub fn of(choices: &Choices) -> Self {
@@ -33,7 +35,11 @@ impl Folders {
         if let Some(id) = name.strip_prefix("answer:") {
             return self.answers.get(id).cloned();
         }
-        let folder = if name == "app" { Some(self.app.clone()) } else { sys::folder(name, self.scope) };
+        let folder = match name {
+            "app" => Some(self.app.clone()),
+            placeholder::UPDATER => self.updater.clone(),
+            other => sys::folder(other, self.scope),
+        };
         folder.map(|f| f.to_string_lossy().into_owned())
     }
 

@@ -237,7 +237,7 @@ fn disk_images_contain_the_application() {
     let place = mounted.to_str().unwrap();
     let attached = run("hdiutil", &["attach", "-nobrowse", "-mountpoint", place, file], folder);
     let result = std::panic::catch_unwind(|| {
-        let device = attached.split_whitespace().next().unwrap();
+        let device = attached.split_whitespace().find(|w| w.starts_with("/dev/disk")).unwrap();
         run("fsck_hfs", &["-n", "-f", &device.replace("/dev/disk", "/dev/rdisk")], folder);
         run("diff", &["-r", "dist/Acme Notes.app", "mounted/Acme Notes.app"], folder);
         assert_eq!(fs::read_link(mounted.join("Applications")).unwrap(), Path::new("/Applications"));

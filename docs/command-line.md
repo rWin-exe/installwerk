@@ -29,6 +29,18 @@ setup --silent --folder "/opt/notes" --components "+docs,-examples"
 | `--delete-settings` | With `--uninstall`: also delete settings |
 | `--version`, `--help` | Show version or help |
 
+## Updates
+
+If the project offers updates, the uninstaller that stays on the computer also understands:
+
+| Option | Effect |
+|---|---|
+| `--update` | Install the latest version; with `--silent` without a window |
+| `--check-update` | Tell whether there is a newer version |
+| `--offer-update` | Look quietly, at most once a day, and open a window if there is something new |
+
+[Publishing](publishing.md#updates) explains how a program uses them.
+
 ## Exit codes
 
 | Code | Meaning |
@@ -42,6 +54,7 @@ setup --silent --folder "/opt/notes" --components "+docs,-examples"
 | 6 | The file is damaged or incomplete |
 | 7 | The program is still open and did not close when asked to |
 | 10 | Success, but the computer has to be restarted |
+| 11 | Only for `--check-update`: there is a newer version |
 
 ## Files with answers
 

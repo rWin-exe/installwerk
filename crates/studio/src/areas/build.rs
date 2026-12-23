@@ -1,16 +1,19 @@
 use crate::{
     controls,
-    form::Form,
+    form::{Form, TEXTS},
     lang::{self, fill, t},
+    picker::Wish,
     work::{Build, Job, show_folder},
 };
 use installwerk_builder::{
     compile::{TARGETS, complete},
     edit::{self, toml_edit::Array},
+    keys,
     project::{Format, Manager},
 };
 use installwerk_core::{Arch, Os, Platform};
 use installwerk_ui::{
+    dialogs::Pick,
     egui::{Align, Label, Layout, Ui, vec2},
     fonts::bold,
     icons::Icon,
@@ -47,6 +50,16 @@ pub fn show(form: &mut Form, ui: &mut Ui, build: &Build) -> bool {
         form.text(ui, "publish.url");
         let managers = Manager::ALL.map(|m| (m.key(), m.label()));
         chips(form, ui, "publish.managers", &managers, "");
+        let ways = [("off", t("Off")), ("manual", t("When asked")), ("daily", t("Every day"))];
+        form.choice(ui, "publish.updates", &ways, "off");
+        if form.text_of("publish.updates").is_some_and(|u| u != "off") {
+            key(form, ui);
+            form.translated(ui, "publish.news", Some(TEXTS));
+            let changing = form.text_of("publish.url").is_some_and(|u| u.contains("{version}"));
+            if changing || form.exists("publish.feed") {
+                form.text(ui, "publish.feed");
+            }
+        }
     });
     let help = t(
         "Shows that a file really comes from you. Without a signature, the systems warn about unknown software.",
@@ -155,6 +168,40 @@ fn format_name(format: Format) -> &'static str {
         Format::Deb => t("Debian package"),
         Format::Rpm => t("RPM package"),
     }
+}
+
+/// The key for updates: create it, keep a copy, or take it over from another computer.
+fn key(form: &mut Form, ui: &mut Ui) {
+    let path = "publish.key";
+    form.row(ui, path, |form, ui| {
+        let home = form.document.folder().to_owned();
+        if let Some(public) = form.text_of(path) {
+            let known = form.state.knows_key(&public);
+            let (text, button, wish, pick) = if known {
+                let text = t("Your computer has the secret half. Keep a copy in a safe place: without it, installed programs cannot be updated any more.");
+                (text, t("Save a copy…"), Wish::SaveKey, Pick::Folder)
+            } else {
+                let text = t("The secret half is not on this computer, so nothing can be published from here.");
+                (text, t("Load the key…"), Wish::LoadKey, Pick::File(&["txt"]))
+            };
+            controls::explanation(ui, text);
+            if controls::small_button(ui, Some(if known { Icon::Save } else { Icon::Folder }), button).clicked() {
+                form.picker.ask(wish, pick, &home, ui.ctx());
+            }
+        } else if controls::small_button(ui, Some(Icon::Plus), t("Create a key")).clicked() {
+            let name = form.text_of("app.name").unwrap_or_default();
+            match keys::create(&name) {
+                Ok(key) => form.choose(path, key.public, false),
+                Err(e) => form.state.key_result = Some(Err(format!("{e:#}"))),
+            }
+        }
+        let p = palette(ui.ctx());
+        match &form.state.key_result {
+            Some(Ok(text)) => drop(widgets::small(ui, text, p.muted)),
+            Some(Err(text)) => drop(widgets::small(ui, text, p.danger)),
+            None => {}
+        }
+    });
 }
 
 /// Several choices in a list. Without any, `usual` applies.

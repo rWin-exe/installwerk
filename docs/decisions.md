@@ -75,3 +75,18 @@ Answers get into configuration files through placeholders in a file of the proje
 text format, and the result is known beforehand. Changing single values in files that already exist was
 left out on purpose: such files belong to somebody else, and nobody could say what uninstalling should do
 with them.
+
+## 11. Updates are plain files with a signature
+
+There is no service behind updates, only a small file next to the installers on any web space. It is signed
+with a key that belongs to the author, so the web server does not have to be trusted. The uninstaller does the
+work: it is on every computer anyway, and it can replace the program without being in its way. Updates always
+load the complete installer. Loading only the differences would save time for a few large programs, but every
+installer would have to know how to get from each old version to the new one.
+
+## 12. Signing belongs to other programs
+
+Certificates are in files, on USB sticks and in the cloud, and the rules for them change every year. Installwerk
+therefore calls the program that knows them instead of imitating it. What only Installwerk can do is to make
+sure that the signatures survive: the uninstaller for Windows is signed before it is packed, and its signature
+is put back into place while installing.

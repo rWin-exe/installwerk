@@ -132,6 +132,11 @@ pub fn free_space(folder: &Path) -> Option<u64> {
     (ok != 0).then_some(free)
 }
 
+/// The program inside of a loaded installer.
+pub fn unpack_installer(file: &Path) -> anyhow::Result<PathBuf> {
+    Ok(file.to_owned())
+}
+
 pub fn set_executable(_: &Path, _: bool) -> io::Result<()> {
     Ok(())
 }

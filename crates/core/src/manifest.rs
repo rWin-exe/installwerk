@@ -2,7 +2,7 @@
 //!
 //! Paths use `/` and may contain placeholders; the runtime turns them into real paths.
 
-use crate::{Platform, Text, lang::Msg};
+use crate::{Platform, Text, lang::Msg, update::Updates};
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -40,6 +40,9 @@ pub struct Manifest {
     /// Signature of the uninstaller on Windows: its two fields in the head, then what is appended.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub uninstaller_signature: Option<Data>,
+    /// Where to look for new versions.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub updates: Option<Updates>,
     /// Languages offered in the wizard, the first one is used when nothing matches.
     pub languages: Vec<String>,
     /// Texts of the wizard that the project replaces: language, then key.

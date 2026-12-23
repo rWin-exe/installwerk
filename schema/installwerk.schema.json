@@ -149,7 +149,11 @@
       "description": "How the finished files get to people.",
       "$ref": "#/$defs/Publish",
       "default": {
-        "url": null
+        "url": null,
+        "updates": "off",
+        "news": null,
+        "feed": null,
+        "key": null
       }
     },
     "signing": {
@@ -1496,6 +1500,39 @@
           "items": {
             "$ref": "#/$defs/Manager"
           }
+        },
+        "updates": {
+          "description": "Whether installed programs can update themselves.\n\n`\"off\"`, `\"manual\"` or `\"daily\"`. A file ending in `.update.json` is written next to the installers;\nupload it together with them.",
+          "$ref": "#/$defs/Updating",
+          "default": "off"
+        },
+        "news": {
+          "description": "Text file that tells what is new. People see it before they update.\n\nOne file or one per language: `{ en = \"news.en.txt\", de = \"news.de.txt\" }`.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/TextSchema"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "feed": {
+          "description": "Address of the file that tells about updates. Usually it is in the folder with the downloads.\n\nOnly needed if the address for downloads contains `{version}`. It is found automatically for download\npages of GitHub.",
+          "type": [
+            "string",
+            "null"
+          ],
+          "default": null
+        },
+        "key": {
+          "description": "Public half of the key that protects updates. The other half stays on your computer.\n\nThe command `installwerk key` creates it.",
+          "type": [
+            "string",
+            "null"
+          ],
+          "default": null
         }
       },
       "additionalProperties": false
@@ -1516,6 +1553,25 @@
           "description": "For Windows, without administrator rights. Needs the portable archive.",
           "type": "string",
           "const": "scoop"
+        }
+      ]
+    },
+    "Updating": {
+      "oneOf": [
+        {
+          "description": "New versions have to be installed by hand.",
+          "type": "string",
+          "const": "off"
+        },
+        {
+          "description": "Your program or the people themselves start the search.",
+          "type": "string",
+          "const": "manual"
+        },
+        {
+          "description": "Once a day after logging in. People are only bothered if there is something new, and can switch it off.",
+          "type": "string",
+          "const": "daily"
         }
       ]
     },

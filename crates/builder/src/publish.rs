@@ -6,13 +6,18 @@ use crate::{
     build::Built,
     compile::{self, Compiled},
     diagnostic::{Diagnostic, mistake, say},
-    files,
+    files, keys,
     load::Loaded,
-    project::{Format, Manager},
+    project::{Format, Manager, Updating},
 };
 use anyhow::{Context, Result};
-use installwerk_core::{Os, Platform, container::file_hash, placeholder};
-use std::{fs, path::PathBuf};
+use installwerk_core::{
+    Os, Platform,
+    container::file_hash,
+    placeholder,
+    update::{Download, Release, is_protected},
+};
+use std::{collections::BTreeMap, fs, path::PathBuf};
 
 /// Points out what is missing for publishing. It does not depend on the system.
 pub fn check(loaded: &Loaded) -> Vec<Diagnostic> {
@@ -20,7 +25,7 @@ pub fn check(loaded: &Loaded) -> Vec<Diagnostic> {
     let mut messages = Vec::new();
     match &publish.url {
         Some(url) => {
-            if !url.starts_with("https://") || url.contains(char::is_whitespace) {
+            if !is_protected(url) || url.contains(char::is_whitespace) {
                 messages.push(
                     Diagnostic::error("publish.url", say!("\"{}\" is not a protected web address", url))
                         .help(say!("it has to start with https://")),
@@ -33,7 +38,47 @@ pub fn check(loaded: &Loaded) -> Vec<Diagnostic> {
             Diagnostic::error("publish.url", say!("the address for downloads is missing"))
                 .help(say!("package managers load your program from there")),
         ),
+        None if publish.updates != Updating::Off => messages.push(
+            Diagnostic::error("publish.url", say!("the address for downloads is missing"))
+                .help(say!("installed programs look for updates there")),
+        ),
         None => {}
+    }
+    if publish.updates != Updating::Off {
+        if let Some(url) = &publish.url
+            && feed(loaded).is_none()
+        {
+            messages.push(
+                Diagnostic::error("publish.feed", say!("the address for updates is missing")).help(say!(
+                    "\"{}\" changes with every version, but installed programs need one that stays",
+                    url
+                )),
+            );
+        }
+        if let Some(address) = publish.feed.as_ref().filter(|f| !is_protected(f)) {
+            messages.push(
+                Diagnostic::error("publish.feed", say!("\"{}\" is not a protected web address", address))
+                    .help(say!("it has to start with https://")),
+            );
+        }
+        match &publish.key {
+            None => messages.push(
+                Diagnostic::error("publish.key", say!("updates need a key"))
+                    .help(say!("it makes sure that updates can only come from you"))
+                    .notation(say!("the command \"installwerk key\" creates it")),
+            ),
+            Some(key) if keys::place(key).is_err() => {
+                messages.push(Diagnostic::error("publish.key", say!("\"{}\" is not a key for updates", key)));
+            }
+            Some(_) => {}
+        }
+        let formats = &loaded.project.build.formats;
+        if !formats.is_empty() && !formats.contains(&Format::Installer) {
+            messages.push(
+                Diagnostic::error("build.formats", say!("updates need the installer"))
+                    .help(say!("archives and packages are updated in other ways")),
+            );
+        }
     }
     let targets = compile::targets(loaded);
     let builds = |os: Os, format: Format| {
@@ -74,6 +119,29 @@ fn address(loaded: &Loaded, target: Platform, file: &str) -> Result<String, plac
     Ok(format!("{}/{}", folder.trim_end_matches('/'), file.replace(' ', "%20")))
 }
 
+/// Name of the file that tells installed programs about the latest version.
+fn feed_name(loaded: &Loaded) -> String {
+    let app = &loaded.project.app;
+    let name = compile::slug(&app.name);
+    let name = if name.is_empty() { compile::slug(app.id.as_deref().unwrap_or("app")) } else { name };
+    format!("{name}.update.json")
+}
+
+/// Where installed programs find it. The address must stay the same for all versions.
+pub fn feed(loaded: &Loaded) -> Option<String> {
+    let publish = &loaded.project.publish;
+    if let Some(feed) = &publish.feed {
+        return Some(feed.clone());
+    }
+    let (url, name) = (publish.url.as_ref()?, feed_name(loaded));
+    if !url.contains("{version}") {
+        return address(loaded, Platform::current(), &name).ok();
+    }
+    // The download pages of GitHub have a fixed address for the latest version.
+    let (repository, _) = url.strip_prefix("https://github.com/")?.split_once("/releases/download/")?;
+    Some(format!("https://github.com/{repository}/releases/latest/download/{name}"))
+}
+
 /// One finished file with everything that others want to know about it.
 struct Published {
     built: Built,
@@ -82,10 +150,11 @@ struct Published {
     sha256: String,
 }
 
-/// Writes the descriptions for package managers. Returns the files.
+/// Writes the descriptions for installed programs and for package managers. Returns the files.
 pub fn finish(loaded: &Loaded, built: &[Built]) -> Result<Vec<PathBuf>> {
-    let managers = &loaded.project.publish.managers;
-    if managers.is_empty() {
+    let publish = &loaded.project.publish;
+    let managers = &publish.managers;
+    if managers.is_empty() && publish.updates == Updating::Off {
         return Ok(Vec::new());
     }
     let mut files = Vec::new();
@@ -100,6 +169,9 @@ pub fn finish(loaded: &Loaded, built: &[Built]) -> Result<Vec<PathBuf>> {
         });
     }
     let mut written = Vec::new();
+    if publish.updates != Updating::Off {
+        written.extend(describe_update(loaded, &files)?);
+    }
     for manager in managers {
         for (name, text) in managers::describe(*manager, &files) {
             let path = loaded.folder.join(&loaded.project.build.output).join(manager.key()).join(name);
@@ -110,6 +182,34 @@ pub fn finish(loaded: &Loaded, built: &[Built]) -> Result<Vec<PathBuf>> {
         }
     }
     Ok(written)
+}
+
+/// Tells installed programs about this version.
+fn describe_update(loaded: &Loaded, files: &[Published]) -> Result<Option<PathBuf>> {
+    let installers = files.iter().filter(|f| f.built.format == Format::Installer);
+    let Some(first) = installers.clone().next() else { return Ok(None) };
+    let app = &first.compiled.manifest.app;
+    let public = loaded.project.publish.key.as_deref().context("updates need a key")?;
+    let key = keys::find(public)?;
+    let mut release = Release {
+        id: app.id.clone(),
+        version: app.version.clone(),
+        notes: first.compiled.news.clone().unwrap_or_default(),
+        files: BTreeMap::new(),
+    };
+    let path = loaded.folder.join(&loaded.project.build.output).join(feed_name(loaded));
+    // Other systems may have been built before, for example on other computers.
+    let old = fs::read(&path).ok().and_then(|old| Release::verified(&old, public).ok());
+    if let Some(old) = old.filter(|old| old.version == release.version && old.id == release.id) {
+        release.files = old.files;
+    }
+    for file in installers {
+        let download = Download { url: file.url.clone(), size: file.built.size, sha256: file.sha256.clone() };
+        release.files.insert(file.built.target.to_string(), download);
+    }
+    fs::write(&path, release.signed(key.seed())?)
+        .with_context(|| format!("cannot write {}", path.display()))?;
+    Ok(Some(path))
 }
 
 /// Name of common licences in the short form that package managers expect.

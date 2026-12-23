@@ -311,6 +311,7 @@ fn uninstaller(manifest: &Manifest, icon: Option<&RgbaImage>) -> Result<Vec<u8>>
         design: manifest.design.clone(),
         languages: manifest.languages.clone(),
         texts: manifest.texts.clone(),
+        updates: manifest.updates.clone(),
         ..Default::default()
     };
     let mut writer = Writer::new(Vec::new(), Level::Small);

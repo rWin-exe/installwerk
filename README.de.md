@@ -14,10 +14,9 @@ Systeme.**
   </picture>
 </p>
 
-> **Stand: frühe Entwicklung.** Das Studio und Installer für Windows, macOS und Linux funktionieren
-> bereits. Weitere Paketformate, Signaturen und automatische Updates fehlen noch, und es gibt noch keine
-> Version zum Herunterladen. Der [Umsetzungsplan](ROADMAP.de.md) zeigt, was fertig ist und was als
-> Nächstes kommt.
+> **Stand: frühe Entwicklung.** Alles, was für Version 1.0 geplant ist, funktioniert unter Windows, macOS
+> und Linux, aber es gibt noch keine Version zum Herunterladen. Der [Umsetzungsplan](ROADMAP.de.md) zeigt,
+> was fertig ist und was als Nächstes kommt.
 
 ## So funktioniert es
 
@@ -47,7 +46,8 @@ installwerk build
 
 Heraus kommt ein fertiger Installer für jedes System: ein moderner Assistent in Hell und Dunkel, eine
 saubere Deinstallation, Aktualisierung über die alte Version, ein stiller Modus für die Automatisierung
-und ein Textmodus für Server.
+und ein Textmodus für Server. Aus demselben Projekt entstehen auch ein portables Archiv, ein Disk-Image
+für macOS und Pakete im Format `.deb` oder `.rpm`.
 
 <p align="center">
   <img src="docs/images/wizard-light-de.png" width="49%" alt="Auswahl des Installationsordners, helle Darstellung">
@@ -59,6 +59,8 @@ und ein Textmodus für Server.
 - **Für Einsteiger gemacht.** Programmordner auswählen, fertig. Fehler werden erklärt, und die meisten
   sind mit einem Klick behoben.
 - **Ein Projekt, drei Systeme.** Alles auf dem Rechner bauen, den du ohnehin hast.
+- **Bis zum fertigen Download.** Signaturen mit jedem Zertifikat, Beschreibungen für Paketverwaltungen und
+  Updates, die installierte Programme selbst laden, alles mit gewöhnlichem Webspace.
 - **Hinterlässt keine Reste.** Jede Änderung wird notiert, bevor sie passiert. Bricht eine Installation
   ab, wird alles zurückgenommen, und die Deinstallation entfernt genau das, was installiert wurde.
 - **Klein.** Ein eigenständiges Programm; auf dem Zielrechner muss nichts vorinstalliert sein.
@@ -68,6 +70,7 @@ und ein Textmodus für Server.
 
 - [Umsetzungsplan](ROADMAP.de.md) – Ziele, Aufbau und Meilensteine
 - [Referenz der Projektdatei](docs/reference.md) (englisch) – jede Einstellung
+- [Veröffentlichen](docs/publishing.md) (englisch) – Formen, Signaturen, Paketverwaltungen und Updates
 - [Befehlszeile fertiger Installer](docs/command-line.md) (englisch) – stille Installation und Rückgabewerte
 - [Entwurfsentscheidungen](docs/decisions.md) (englisch) – warum die Dinge so sind, wie sie sind
 - [Mitmachen](CONTRIBUTING.md) · [Sicherheit](SECURITY.md) · [Änderungen](CHANGELOG.md) (englisch)

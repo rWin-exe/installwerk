@@ -5,6 +5,7 @@ pub mod compile;
 pub mod diagnostic;
 pub mod edit;
 pub mod files;
+pub mod keys;
 pub mod load;
 pub mod macos;
 pub mod packages;

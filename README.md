@@ -13,9 +13,9 @@
   </picture>
 </p>
 
-> **Status: early development.** The Studio and installers for Windows, macOS and Linux already work.
-> More package formats, signing and automatic updates are still missing, and there is no release to
-> download yet. The [roadmap](ROADMAP.md) shows what is finished and what comes next.
+> **Status: early development.** All features planned for version 1.0 work on Windows, macOS and Linux,
+> but there is no release to download yet. The [roadmap](ROADMAP.md) shows what is finished and what comes
+> next.
 
 ## How it works
 
@@ -44,7 +44,8 @@ installwerk build
 ```
 
 The result is a finished installer for every system: a modern wizard in light and dark, a clean
-uninstaller, upgrades in place, a silent mode for automation, and a text mode for servers.
+uninstaller, upgrades in place, a silent mode for automation, and a text mode for servers. The same
+project also becomes a portable archive, a disk image for macOS, and a `.deb` or `.rpm` package.
 
 <p align="center">
   <img src="docs/images/wizard-light-en.png" width="49%" alt="Choosing the installation folder, light theme">
@@ -56,6 +57,8 @@ uninstaller, upgrades in place, a silent mode for automation, and a text mode fo
 - **Made for beginners.** Point it at your program folder; mistakes are explained, and most of them are
   fixed with one click.
 - **One project, three systems.** Build everything on the computer you already have.
+- **Up to the finished download.** Signatures with any certificate, descriptions for package managers, and
+  updates that installed programs load themselves, all with nothing but ordinary web space.
 - **Leaves no mess.** Every change is recorded before it is made. A cancelled installation is rolled
   back completely, and uninstalling removes exactly what was installed.
 - **Small.** One self-contained program; nothing has to be installed on the target computer first.
@@ -65,6 +68,7 @@ uninstaller, upgrades in place, a silent mode for automation, and a text mode fo
 
 - [Roadmap](ROADMAP.md) – goals, architecture and milestones
 - [Project file reference](docs/reference.md) – every setting
+- [Publishing](docs/publishing.md) – forms, signatures, package managers and updates
 - [Command line of finished installers](docs/command-line.md) – silent installation and exit codes
 - [Design decisions](docs/decisions.md) – why things are the way they are
 - [Contributing](CONTRIBUTING.md) · [Security](SECURITY.md) · [Changelog](CHANGELOG.md)

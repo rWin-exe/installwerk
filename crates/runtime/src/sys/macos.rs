@@ -162,6 +162,17 @@ pub fn integrate(setting: &Setting, _: &mut dyn FnMut(&Data) -> Result<Vec<u8>>)
     Ok(actions)
 }
 
+/// The program inside of a loaded installer, which is an application in an archive.
+pub fn unpack_installer(file: &Path) -> Result<PathBuf> {
+    let folder = file.with_file_name("unpacked");
+    let status =
+        std::process::Command::new("/usr/bin/ditto").args(["-x", "-k"]).arg(file).arg(&folder).status();
+    ensure!(status.context("cannot unpack the installer")?.success(), "cannot unpack the installer");
+    let bundles = std::fs::read_dir(&folder)?.flatten().map(|e| e.path());
+    let bundle = bundles.into_iter().find(|p| p.extension().is_some_and(|e| e == "app"));
+    Ok(bundle.context("there is no application in the archive")?.join("Contents/MacOS/installer"))
+}
+
 /// The description that macOS wants for programs it starts by itself.
 fn agent(label: &str, command: &[String], automatic: bool, keep_alive: bool) -> String {
     let parts: String = command.iter().map(|c| format!("\t\t<string>{}</string>\n", escape_xml(c))).collect();

@@ -99,12 +99,11 @@ impl<W: Write> Zip<W> {
     }
 }
 
-#[cfg(test)]
+#[cfg(all(test, target_os = "linux"))]
 mod tests {
     use super::*;
 
     /// Other programs have to be able to read it, so one of them is the judge.
-    #[cfg(target_os = "linux")]
     #[test]
     fn other_programs_can_read_it() {
         use std::{fs, os::unix::fs::PermissionsExt, process::Command};

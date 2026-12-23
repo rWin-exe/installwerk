@@ -13,7 +13,7 @@ use crate::{
     text_view::{TextView, color_of},
     work::{Build, Checker, Report, show_folder},
 };
-use installwerk_builder::{Diagnostic, Loaded, Severity, compile, edit, project::Format};
+use installwerk_builder::{Diagnostic, Loaded, Severity, compile, edit, keys, project::Format};
 use installwerk_core::Platform;
 use installwerk_ui::{
     egui::{
@@ -130,6 +130,33 @@ impl Editor {
     pub fn choose_path(&mut self, setting: &str, path: &Path) {
         let text = relative(self.document.folder(), path);
         self.document.edit(setting, |d| edit::set(d, setting, text));
+    }
+
+    /// Puts a copy of the key for updates into a folder.
+    pub fn save_key(&mut self, folder: &Path) {
+        let text = |path: &str| edit::text(&self.document.toml, path).unwrap_or_default();
+        let (name, public) = (text("app.name"), text("publish.key"));
+        let file = folder.join(format!("{} key.txt", name.replace(['/', '\\', ':'], "-")));
+        let result = keys::find(&public).and_then(|key| keys::export(&key, &name, &file));
+        self.form.key_result = Some(match result {
+            Ok(()) => Ok(fill(t("The copy is in {}"), &[&file.display().to_string()])),
+            Err(e) => Err(format!("{e:#}")),
+        });
+    }
+
+    /// Takes over the key from a copy.
+    pub fn load_key(&mut self, file: &Path) {
+        let public = edit::text(&self.document.toml, "publish.key");
+        let load = || -> Result<(), String> {
+            let text = std::fs::read_to_string(file).map_err(|e| e.to_string())?;
+            let key = keys::Key::parse(&text).map_err(|e| e.to_string())?;
+            if public.is_some_and(|p| p != key.public) {
+                return Err(t("This key belongs to another project").to_owned());
+            }
+            keys::store(&key, "").map(|_| ()).map_err(|e| format!("{e:#}"))
+        };
+        self.form.key_result = Some(load().map(|()| t("The key is on this computer now").to_owned()));
+        self.form.forget_key();
     }
 
     pub fn jump(&mut self, message: &Diagnostic) {

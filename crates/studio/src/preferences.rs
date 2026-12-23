@@ -1,5 +1,6 @@
 //! What the Studio remembers between two starts.
 
+use installwerk_builder::keys::personal_folder;
 use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
 
@@ -35,15 +36,7 @@ impl Preferences {
     }
 
     fn place() -> Option<PathBuf> {
-        let variable = |name: &str| std::env::var_os(name).map(PathBuf::from).filter(|p| p.is_absolute());
-        let folder = if cfg!(windows) {
-            variable("APPDATA")?
-        } else if cfg!(target_os = "macos") {
-            variable("HOME")?.join("Library/Application Support")
-        } else {
-            variable("XDG_CONFIG_HOME").or_else(|| Some(variable("HOME")?.join(".config")))?
-        };
-        Some(folder.join("Installwerk").join("studio.json"))
+        Some(personal_folder()?.join("studio.json"))
     }
 
     pub fn save(&self) {

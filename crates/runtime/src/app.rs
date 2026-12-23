@@ -10,6 +10,7 @@ use crate::{
     requirements::{self, PrivateFolder},
     sys,
     text::{self, Line},
+    update::{self, Memory},
 };
 use anyhow::{Context, Error, Result};
 use installwerk_core::{
@@ -36,6 +37,8 @@ pub mod code {
     pub const DAMAGED: u8 = 6;
     pub const RUNNING: u8 = 7;
     pub const RESTART: u8 = 10;
+    /// Only an answer to the question whether there is a new version.
+    pub const UPDATE: u8 = 11;
 }
 
 pub fn main() -> u8 {
@@ -65,7 +68,7 @@ pub fn main() -> u8 {
 
 /// The command line asks for something that does not exist.
 #[derive(Debug)]
-struct Usage(String);
+pub struct Usage(pub String);
 
 impl std::fmt::Display for Usage {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
@@ -107,6 +110,7 @@ fn run(args: &Args) -> Result<u8> {
                 println!("{} {}", package.manifest.app.name, package.manifest.app.version);
                 Ok(code::OK)
             }
+            Action::Update | Action::CheckUpdate | Action::OfferUpdate => update(args, package, &state),
             _ => uninstall(args, package, exe, &state),
         };
     }
@@ -130,7 +134,10 @@ fn run(args: &Args) -> Result<u8> {
             let state = Folders::new(record.choices.scope, PathBuf::new()).state(&manifest.app.id);
             return uninstall(args, package, exe, &state);
         }
-        Action::DryRun | Action::Install => return install(args, package, exe),
+        Action::CheckUpdate | Action::OfferUpdate => {
+            anyhow::bail!(Usage("only the uninstaller on the computer looks for updates".into()))
+        }
+        Action::DryRun | Action::Install | Action::Update => return install(args, package, exe),
     }
     Ok(code::OK)
 }
@@ -272,7 +279,9 @@ fn install(args: &Args, package: Package, exe: PathBuf) -> Result<u8> {
     let choices = choices(args, manifest, previous.as_ref())?;
     let log = Log::create(args.log.clone().unwrap_or_else(|| Log::default_path(&manifest.app.id)));
     let save_answers = args.save_answers.clone();
-    let mut session = Session { package, exe, previous, choices, log, removing: false, save_answers };
+    let at_once = args.action == Action::Update;
+    let mut session =
+        Session { package, exe, previous, choices, log, removing: false, at_once, save_answers };
     if args.action == Action::DryRun {
         session.save_answers(&session.choices)?;
         print_plan(&session)?;
@@ -375,8 +384,16 @@ fn uninstall(args: &Args, package: Package, exe: PathBuf, state: &Path) -> Resul
         ..record.choices.clone()
     };
     let log = Log::create(args.log.clone().unwrap_or_else(|| Log::default_path(&record.app.id)));
-    let mut session =
-        Session { package, exe, previous: Some(record), choices, log, removing: true, save_answers: None };
+    let mut session = Session {
+        package,
+        exe,
+        previous: Some(record),
+        choices,
+        log,
+        removing: true,
+        at_once: false,
+        save_answers: None,
+    };
     if args.mode == Mode::Auto {
         if has_screen() {
             match gui::run(session) {
@@ -417,6 +434,70 @@ fn uninstall(args: &Args, package: Package, exe: PathBuf, state: &Path) -> Resul
         println!("{}", language.fill(Msg::UninstallDone, &[("name", &record.app.name)]));
     }
     Ok(if left.is_empty() { code::OK } else { code::FAILED })
+}
+
+/// Looks for a new version of the program in `state` and installs it.
+fn update(args: &Args, package: Package, state: &Path) -> Result<u8> {
+    let record = Record::load(state)?.context("the program is not installed")?;
+    let language = language(args, &package.manifest.languages, Some(&record));
+    let log = Log::create(args.log.clone().unwrap_or_else(|| Log::default_path(&record.app.id)));
+    let personal = Folders::new(Scope::User, PathBuf::new()).state(&record.app.id);
+    let mut memory = Memory::load(&personal);
+    let mut found = None;
+    match args.action {
+        Action::CheckUpdate => {
+            let release = update::search(&package.manifest, &record)?;
+            if let Some(release) = &release {
+                println!("{}", update::describe(release, &language)?);
+            }
+            return Ok(if release.is_some() { code::UPDATE } else { code::OK });
+        }
+        Action::OfferUpdate => {
+            // Nobody has asked for this search, so nobody hears about its problems either.
+            if !has_screen() || !memory.is_due() {
+                return Ok(code::OK);
+            }
+            match update::search(&package.manifest, &record) {
+                Ok(Some(release)) if !memory.is_skipped(&release.version) => found = Some(release),
+                Ok(_) => return Ok(code::OK),
+                Err(e) => {
+                    log.write(format!("no answer about updates: {e:#}"));
+                    return Ok(code::OK);
+                }
+            }
+        }
+        _ => {}
+    }
+    if args.mode == Mode::Auto && has_screen() {
+        let error = match gui::run_update(package, record, &language, log, memory, found) {
+            Ok(started) => return Ok(if started { code::OK } else { code::CANCELLED }),
+            Err(error) if has_terminal() => error,
+            Err(error) => return Err(error),
+        };
+        eprintln!("no window: {error:#}");
+        anyhow::bail!("use --text or --silent to update without a window");
+    }
+    let quiet = args.mode == Mode::Silent;
+    let texts = Language::new(&language, &package.manifest.texts);
+    let app = &record.app;
+    let Some(release) = update::search(&package.manifest, &record)? else {
+        if !quiet {
+            println!("{}", texts.fill(Msg::NewsLatestText, &[("name", &app.name), ("old", &app.version)]));
+        }
+        return Ok(code::OK);
+    };
+    let line = Line::new(&language);
+    if !quiet {
+        let values = [("name", app.name.as_str()), ("version", &release.version)];
+        println!("{}\n\n{}\n", texts.fill(Msg::NewsTitle, &values), release.notes.get(&language));
+        if !args.yes && !text::confirm(&texts)? {
+            return Ok(code::CANCELLED);
+        }
+    }
+    let observer: &dyn Observer = if quiet { &Quiet } else { &line };
+    let loaded = update::load(&package.manifest, &release, observer, &log)?;
+    line.end();
+    loaded.install(if quiet { &["--silent"] } else { &["--text", "--yes"] })
 }
 
 /// Without a window, open programs are only asked to close. Whoever has unsaved work keeps it.

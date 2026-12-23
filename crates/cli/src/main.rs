@@ -1,11 +1,13 @@
 //! The `installwerk` command.
 
-use anyhow::{Result, bail};
+use anyhow::{Context, Result, bail};
 use clap::{Parser, Subcommand};
 use installwerk_builder::{
     Diagnostic, Loaded, Severity,
     build::{self, Runtimes},
-    compile, load,
+    compile,
+    edit::{self, toml_edit::DocumentMut},
+    keys, load,
     project::{self, Format},
     publish, scaffold,
 };
@@ -69,6 +71,18 @@ enum Command {
         #[arg(long)]
         unsigned: bool,
     },
+    /// Create the key that protects updates, or copy it from and to other computers
+    Key {
+        /// Project file or folder
+        #[arg(default_value = ".")]
+        project: PathBuf,
+        /// Write a copy into this file, for a safe place or another computer
+        #[arg(long, value_name = "FILE")]
+        export: Option<PathBuf>,
+        /// Take over the key from such a file
+        #[arg(long, value_name = "FILE", conflicts_with = "export")]
+        import: Option<PathBuf>,
+    },
     /// Print the JSON Schema of project files, for completion in editors
     Schema,
     /// Print all texts of the installer, ready to be changed in the project file
@@ -98,6 +112,7 @@ fn run(args: Args) -> Result<bool> {
         Command::Build { project, target, format, fast, unsigned } => {
             build(&project, &target, &format, fast, unsigned)
         }
+        Command::Key { project, export, import } => key(&project, export.as_deref(), import.as_deref()),
         Command::Schema => {
             // Written in one go; somebody who only looks at the beginning is no reason to fail.
             let _ = std::io::stdout().write_all(format!("{:#}\n", project::schema()).as_bytes());
@@ -224,6 +239,60 @@ fn build(path: &Path, only: &[Platform], formats: &[Format], fast: bool, unsigne
         println!("{}", file.strip_prefix(".").unwrap_or(&file).display());
     }
     Ok(true)
+}
+
+/// Creates the key for updates or copies it.
+fn key(path: &Path, export: Option<&Path>, import: Option<&Path>) -> Result<bool> {
+    let loaded = match Loaded::open(path)? {
+        Ok(loaded) => loaded,
+        Err(p) => {
+            report(&p.file, &p.text, &[*p.diagnostic]);
+            return Ok(false);
+        }
+    };
+    let name = &loaded.project.app.name;
+    let known = loaded.project.publish.key.as_deref();
+    if let Some(file) = import {
+        let text =
+            std::fs::read_to_string(file).with_context(|| format!("cannot read {}", file.display()))?;
+        let key = keys::Key::parse(&text).with_context(|| file.display().to_string())?;
+        if known.is_some_and(|k| k != key.public) {
+            bail!("this key belongs to another project");
+        }
+        println!("The secret half is now in {}", keys::store(&key, name)?.display());
+        if known.is_none() {
+            write_key(&loaded, &key.public)?;
+        }
+        return Ok(true);
+    }
+    let key = match known {
+        Some(public) => keys::find(public)?,
+        None => {
+            let key = keys::create(name)?;
+            write_key(&loaded, &key.public)?;
+            println!("A new key protects the updates of {name}. Its public half is in the project.");
+            key
+        }
+    };
+    match export {
+        Some(file) => {
+            keys::export(&key, name, file)?;
+            println!("The copy is in {}. Whoever has it can publish updates.", file.display());
+        }
+        None => {
+            println!("The secret half is in {}", keys::place(&key.public)?.display());
+            println!("Keep a copy in a safe place: installwerk key --export FILE");
+        }
+    }
+    Ok(true)
+}
+
+/// Enters the public half into the project; everything else stays as it is.
+fn write_key(loaded: &Loaded, public: &str) -> Result<()> {
+    let mut document: DocumentMut = loaded.text.parse().context("the project file cannot be read")?;
+    edit::set(&mut document, "publish.key", public);
+    std::fs::write(&loaded.file, document.to_string())
+        .with_context(|| format!("cannot write {}", loaded.file.display()))
 }
 
 /// `12.3 MB`

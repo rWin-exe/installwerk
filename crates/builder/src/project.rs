@@ -815,6 +815,37 @@ pub struct Publish {
     /// For example `["winget", "homebrew"]`. The files are in folders of the same name next to the installers.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub managers: Vec<Manager>,
+    /// Whether installed programs can update themselves.
+    ///
+    /// `"off"`, `"manual"` or `"daily"`. A file ending in `.update.json` is written next to the installers;
+    /// upload it together with them.
+    pub updates: Updating,
+    /// Text file that tells what is new. People see it before they update.
+    ///
+    /// One file or one per language: `{ en = "news.en.txt", de = "news.de.txt" }`.
+    #[schemars(with = "Option<TextSchema>")]
+    pub news: Option<Text>,
+    /// Address of the file that tells about updates. Usually it is in the folder with the downloads.
+    ///
+    /// Only needed if the address for downloads contains `{version}`. It is found automatically for download
+    /// pages of GitHub.
+    pub feed: Option<String>,
+    /// Public half of the key that protects updates. The other half stays on your computer.
+    ///
+    /// The command `installwerk key` creates it.
+    pub key: Option<String>,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "lowercase")]
+pub enum Updating {
+    /// New versions have to be installed by hand.
+    #[default]
+    Off,
+    /// Your program or the people themselves start the search.
+    Manual,
+    /// Once a day after logging in. People are only bothered if there is something new, and can switch it off.
+    Daily,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]

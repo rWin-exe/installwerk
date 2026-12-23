@@ -111,7 +111,9 @@ impl Drop for Internet {
 /// Loads a file over an encrypted connection, with the certificates and the proxy settings of Windows.
 /// `step` receives finished and total bytes; zero means unknown.
 pub fn fetch(url: &str, target: &Path, step: &mut dyn FnMut(u64, u64) -> Result<()>) -> Result<()> {
-    let address = url.strip_prefix("https://").context("only encrypted connections are allowed")?;
+    let local = installwerk_core::update::is_local(url);
+    let address = url.strip_prefix(if local { "http://" } else { "https://" });
+    let address = address.context("only encrypted connections are allowed")?;
     let (host, path) = address.split_at(address.find('/').unwrap_or(address.len()));
     let (host, port) = match host.split_once(':') {
         Some((host, port)) => (host, port.parse().context("the port is not valid")?),
@@ -127,7 +129,7 @@ pub fn fetch(url: &str, target: &Path, step: &mut dyn FnMut(u64, u64) -> Result<
         let proxy = WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY;
         let session = Internet::new(WinHttpOpen(name.as_ptr(), proxy, null(), null(), 0), "open a session")?;
         let connection = Internet::new(WinHttpConnect(session.0, host.as_ptr(), port, 0), "connect")?;
-        let flags = WINHTTP_FLAG_SECURE;
+        let flags = if local { 0 } else { WINHTTP_FLAG_SECURE };
         let request = WinHttpOpenRequest(connection.0, null(), path.as_ptr(), null(), null(), null(), flags);
         let request = Internet::new(request, "ask for the file")?;
         ok(WinHttpSendRequest(request.0, null(), 0, null(), 0, 0, 0))?;

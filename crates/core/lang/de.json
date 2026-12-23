@@ -102,6 +102,17 @@
   "uninstall_done_text": "Danke, dass du {name} benutzt hast.",
   "uninstall_left": "Einige Elemente konnten nicht entfernt werden:",
 
+  "news_search": "Es wird nach einer neuen Version gesucht …",
+  "news_latest": "Alles ist auf dem neuesten Stand",
+  "news_latest_text": "{old} ist die neueste Version von {name}.",
+  "news_title": "{name} {version} ist da",
+  "news_text": "Auf diesem Computer ist Version {old} installiert.",
+  "news_later": "Später",
+  "news_skip": "Diese Version überspringen",
+  "news_load": "Die neue Version wird geladen …",
+  "news_failed": "Das Update hat nicht geklappt",
+  "news_option": "Automatisch nach neuen Versionen suchen",
+
   "error_damaged": "Dieser Installer ist beschädigt. Bitte lade ihn erneut herunter.",
   "error_newer": "Es ist bereits eine neuere Version ({old}) installiert. Entferne sie zuerst, wenn du zu {version} zurückkehren möchtest.",
   "error_space": "Es ist nicht genug Speicherplatz frei. Benötigt werden {needed}, verfügbar sind {free}.",

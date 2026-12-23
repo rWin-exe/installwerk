@@ -153,6 +153,18 @@ messages! {
     UninstallDoneText "uninstall_done_text"
     UninstallLeft "uninstall_left"
 
+    // New versions
+    NewsSearch "news_search"
+    NewsLatest "news_latest"
+    NewsLatestText "news_latest_text"
+    NewsTitle "news_title"
+    NewsText "news_text"
+    NewsLater "news_later"
+    NewsSkip "news_skip"
+    NewsLoad "news_load"
+    NewsFailed "news_failed"
+    NewsOption "news_option"
+
     // Problems
     ErrorDamaged "error_damaged"
     ErrorNewer "error_newer"

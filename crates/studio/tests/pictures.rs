@@ -142,10 +142,11 @@ fn forms_and_publishing() {
     let project = example(dir.path());
     let text = fs::read_to_string(&project).unwrap();
     let text = text.replace("[build]\n", "[build]\nformats = [\"installer\", \"dmg\", \"deb\"]\n")
-        + "\n[publish]\nurl = \"https://acme.example/downloads\"\nmanagers = [\"winget\", \"scoop\"]\n";
+        + "\n[publish]\nurl = \"https://acme.example/downloads\"\nmanagers = [\"winget\", \"scoop\"]\n\
+           updates = \"daily\"\nkey = \"d759793bbc13a2819a827c76adb6fba8a49aee007f49f2d0992d99b825ad2c48\"\n";
     fs::write(&project, text).unwrap();
     let mut person = studio(Theme::Light, "de", Some(&project));
-    person.screen.resize(vec2(1320.0, 1240.0), 1.0);
+    person.screen.resize(vec2(1320.0, 2000.0), 1.0);
     // A click on "Bauen" could also mean the button that starts building.
     person.view.editor().unwrap().show_area(Area::Build);
     check(&mut person, "publish-light-de");

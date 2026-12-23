@@ -237,7 +237,10 @@ pub fn check(compiled: &Compiled, project: &Project) -> Vec<Diagnostic> {
 
 impl LinuxPackage {
     fn new(compiled: &Compiled) -> Result<LinuxPackage> {
-        let m = &compiled.manifest;
+        let mut manifest = compiled.manifest.clone();
+        // The package manager takes care of updates.
+        manifest.shortcuts.retain(|s| !s.target.contains(placeholder::UPDATER));
+        let m = &manifest;
         let suggested = Suggested::new(m);
         let system = |name: &str| {
             Some(match name {

@@ -38,6 +38,8 @@ impl Test {
         if cfg!(unix) {
             command.env("HOME", self.path("home")).env_remove("XDG_DATA_HOME");
         }
+        // Another version of the shell may have started the tests and left its own modules here.
+        command.env_remove("PSModulePath");
         let out = command.output().unwrap_or_else(|e| panic!("{}: {e}", program.display()));
         let text =
             format!("{}{}", String::from_utf8_lossy(&out.stdout), String::from_utf8_lossy(&out.stderr));

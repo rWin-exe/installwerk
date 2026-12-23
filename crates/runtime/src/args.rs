@@ -21,6 +21,12 @@ pub enum Mode {
 pub enum Action {
     Install,
     Uninstall,
+    /// Install the latest version. An installer that is started like this asks nothing that is known already.
+    Update,
+    /// Only tell whether there is a new version.
+    CheckUpdate,
+    /// Look quietly, once a day, and open a window only if there is something new.
+    OfferUpdate,
     DryRun,
     List,
     Verify,
@@ -135,12 +141,18 @@ Options:
   --uninstall            Remove the installed program
   --delete-settings      With --uninstall: also delete settings
 
+The uninstaller that stays on the computer also knows:
+  --update               Install the latest version
+  --check-update         Tell whether there is a newer version
+  --offer-update         Look quietly once a day and open a window if there is something new
+
   --version              Show the version
   --help                 Show this help
 
 Exit codes: 0 success, 1 failed and undone, 2 wrong command line, 3 cancelled,
 4 administrator rights needed, 5 not possible on this computer, 6 file damaged,
-7 the program is still open, 10 success, but the computer has to be restarted
+7 the program is still open, 10 success, but the computer has to be restarted,
+11 there is a newer version
 ";
 
 impl Args {
@@ -208,6 +220,9 @@ impl Args {
                 "--extract" => out.action = Action::Extract(value()?.into()),
                 "--uninstall" => out.action = Action::Uninstall,
                 "--delete-settings" => out.delete_settings = true,
+                "--update" => out.action = Action::Update,
+                "--check-update" => out.action = Action::CheckUpdate,
+                "--offer-update" => out.action = Action::OfferUpdate,
                 "--version" => out.action = Action::Version,
                 "--help" | "-h" | "/?" => out.action = Action::Help,
                 _ => return Err(format!("unknown option {text}; --help shows all of them")),

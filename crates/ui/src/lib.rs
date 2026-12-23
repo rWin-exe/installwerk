@@ -8,6 +8,7 @@ pub mod picture;
 pub mod raster;
 pub mod shell;
 pub mod theme;
+pub mod update;
 pub mod widgets;
 pub mod wizard;
 

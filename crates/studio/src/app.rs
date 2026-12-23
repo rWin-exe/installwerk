@@ -214,6 +214,8 @@ impl Studio {
                 (Wish::Open, _) => self.leave(ctx, After::Open(path)),
                 (Wish::AddFiles, Some(editor)) => editor.add_files(&[&path]),
                 (Wish::Setting(setting), Some(editor)) => editor.choose_path(&setting, &path),
+                (Wish::SaveKey, Some(editor)) => editor.save_key(&path),
+                (Wish::LoadKey, Some(editor)) => editor.load_key(&path),
                 (_, None) => {}
             }
         }
@@ -285,6 +287,8 @@ impl Studio {
             Wish::New => t("Folder with your finished program"),
             Wish::Open => t("Project file"),
             Wish::AddFiles | Wish::Setting(_) => t("Folder or file"),
+            Wish::SaveKey => t("Folder for the copy"),
+            Wish::LoadKey => t("File with the key"),
         };
         let exists = Path::new(text.trim()).exists();
         let (ok, cancel) = widgets::modal(ctx, "typing", |ui| {

@@ -11,6 +11,7 @@ repository.workspace = true
 anyhow.workspace = true
 crc32fast = "1"
 flate2 = "1"
+getrandom = "0.3"
 globset = "0.4"
 image.workspace = true
 installwerk-core = { workspace = true, features = ["write"] }

@@ -20,6 +20,10 @@ pub enum Wish {
     AddFiles,
     /// The value of a setting.
     Setting(String),
+    /// Folder for a copy of the key for updates.
+    SaveKey,
+    /// Such a copy.
+    LoadKey,
 }
 
 #[derive(Clone, Default)]

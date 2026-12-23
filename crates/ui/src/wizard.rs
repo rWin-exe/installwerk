@@ -280,6 +280,13 @@ impl<H: Host> Wizard<H> {
         self.title = Some(self.fill(msg));
     }
 
+    /// Starts right away if nothing has to be asked, because people have agreed to an update already.
+    pub fn begin(&mut self, ctx: &Context) {
+        if matches!(self.pages()[..], [_, Page::Progress, Page::Result]) && !self.is_blocked() {
+            self.go_on(ctx);
+        }
+    }
+
     /// Jumps to a page; the preview in the Studio needs this.
     pub fn show(&mut self, page: Page) {
         self.page = page;

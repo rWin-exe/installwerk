@@ -2,123 +2,14 @@
 //!
 //! Uses the runtimes in the folder `INSTALLWERK_RUNTIMES`, if set. Otherwise the runtime is compiled first.
 
+mod common;
+
+use common::{EXE, Test, runtimes};
 use std::{
     env, fs,
-    path::{Path, PathBuf},
-    process::{Command, Output},
-    sync::OnceLock,
+    path::Path,
     time::{Duration, Instant},
 };
-use tempfile::TempDir;
-
-const EXE: &str = env::consts::EXE_SUFFIX;
-
-fn runtimes() -> &'static Path {
-    static FOLDER: OnceLock<PathBuf> = OnceLock::new();
-    FOLDER.get_or_init(|| {
-        if let Some(folder) = env::var_os("INSTALLWERK_RUNTIMES") {
-            return folder.into();
-        }
-        let status = Command::new(env!("CARGO")).args(["build", "-q", "-p", "installwerk-runtime"]).status();
-        assert!(status.unwrap().success());
-        let built = Path::new(env!("CARGO_BIN_EXE_installwerk")).parent().unwrap();
-        let folder = built.join("test-runtimes");
-        fs::create_dir_all(&folder).unwrap();
-        let name = match env::consts::OS {
-            "macos" => "macos".to_owned(),
-            os => format!("{os}-{}{EXE}", if cfg!(target_arch = "aarch64") { "arm64" } else { "x64" }),
-        };
-        fs::copy(built.join(format!("installwerk-runtime{EXE}")), folder.join(name)).unwrap();
-        folder
-    })
-}
-
-struct Test {
-    dir: TempDir,
-    id: String,
-}
-
-impl Test {
-    fn new(name: &str) -> Test {
-        // The process number keeps parallel runs apart.
-        Test {
-            dir: tempfile::tempdir().unwrap(),
-            id: format!("installwerk-test-{name}-{}", std::process::id()),
-        }
-    }
-
-    fn path(&self, name: &str) -> PathBuf {
-        self.dir.path().join(name)
-    }
-
-    fn write(&self, name: &str, text: &str) {
-        let path = self.path(name);
-        fs::create_dir_all(path.parent().unwrap()).unwrap();
-        fs::write(path, text).unwrap();
-    }
-
-    fn command(&self, program: impl AsRef<Path>, args: &[&str]) -> Output {
-        let mut command = Command::new(program.as_ref());
-        command.args(args).current_dir(self.dir.path()).env("INSTALLWERK_RUNTIMES", runtimes());
-        if cfg!(unix) {
-            command.env("HOME", self.path("home")).env_remove("XDG_DATA_HOME").env_remove("XDG_CONFIG_HOME");
-        }
-        command.output().unwrap_or_else(|e| panic!("cannot start {}: {e}", program.as_ref().display()))
-    }
-
-    fn installwerk(&self, args: &[&str]) -> String {
-        let out = self.command(env!("CARGO_BIN_EXE_installwerk"), args);
-        let text =
-            format!("{}{}", String::from_utf8_lossy(&out.stdout), String::from_utf8_lossy(&out.stderr));
-        assert!(out.status.success(), "installwerk {args:?} failed:\n{text}");
-        text
-    }
-
-    /// Where the record and the uninstaller are.
-    fn state(&self) -> PathBuf {
-        let base = match env::consts::OS {
-            "windows" => PathBuf::from(env::var_os("LOCALAPPDATA").unwrap()).join("Installwerk"),
-            "macos" => self.path("home/Library/Application Support/Installwerk"),
-            _ => self.path("home/.local/share/installwerk"),
-        };
-        base.join(&self.id)
-    }
-
-    fn build(&self, version: &str) -> PathBuf {
-        let project = self.path("installwerk.toml");
-        let text = fs::read_to_string(&project).unwrap();
-        let line = text.lines().find(|l| l.starts_with("version")).unwrap();
-        fs::write(&project, text.replace(line, &format!("version = \"{version}\""))).unwrap();
-        self.installwerk(&["build", "--fast"]);
-        let mut built = fs::read_dir(self.path("out")).unwrap().map(|e| e.unwrap().path());
-        let built = built.find(|p| p.to_string_lossy().contains(&format!("-{version}-")));
-        self.unpack(&built.expect("the installer was built"))
-    }
-
-    /// The program to start. On macOS it is inside of an application bundle in an archive.
-    fn unpack(&self, installer: &Path) -> PathBuf {
-        if installer.extension().is_none_or(|e| e != "zip") {
-            return installer.to_owned();
-        }
-        let folder = self.path("unpacked").join(installer.file_stem().unwrap());
-        fs::create_dir_all(&folder).unwrap();
-        let status = Command::new("unzip").arg("-q").arg(installer).arg("-d").arg(&folder).status().unwrap();
-        assert!(status.success());
-        let bundle = fs::read_dir(&folder).unwrap().next().unwrap().unwrap().path();
-        assert!(bundle.to_string_lossy().ends_with(".app"));
-        bundle.join("Contents/MacOS/installer")
-    }
-
-    fn run(&self, program: &Path, args: &[&str]) -> i32 {
-        let log = self.path("setup.log");
-        let out = self.command(program, &[args, &["--log", log.to_str().unwrap()]].concat());
-        let text = String::from_utf8_lossy(&out.stderr);
-        if !text.is_empty() {
-            println!("{}: {text}", program.display());
-        }
-        out.status.code().unwrap()
-    }
-}
 
 #[test]
 fn questions_can_be_answered_beforehand() {

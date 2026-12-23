@@ -15,7 +15,7 @@ use installwerk_builder::{
         self,
         toml_edit::{Array, Value},
     },
-    signing,
+    keys, signing,
 };
 use installwerk_core::{lang::LANGUAGES, placeholder::FOLDERS};
 use installwerk_ui::{
@@ -48,9 +48,25 @@ pub struct FormState {
     flash: Option<(String, f64)>,
     /// Entries whose rarely needed settings are visible.
     expanded: BTreeSet<String>,
+    /// Whether the secret half of a key is on this computer; the disk is not asked for every frame.
+    known_key: Option<(String, bool)>,
+    /// What came of the last action with the key.
+    pub key_result: Option<Result<String, String>>,
 }
 
 impl FormState {
+    pub fn knows_key(&mut self, public: &str) -> bool {
+        if self.known_key.as_ref().is_none_or(|(key, _)| key != public) {
+            self.known_key = Some((public.to_owned(), keys::find(public).is_ok()));
+        }
+        self.known_key.as_ref().is_some_and(|(_, known)| *known)
+    }
+
+    /// The key may have arrived just now.
+    pub fn forget_key(&mut self) {
+        self.known_key = None;
+    }
+
     pub fn jump_to(&mut self, path: &str) {
         self.jump = Some(path.to_owned());
         self.waiting = 0;

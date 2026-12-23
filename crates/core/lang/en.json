@@ -102,6 +102,17 @@
   "uninstall_done_text": "Thank you for having used {name}.",
   "uninstall_left": "Some items could not be removed:",
 
+  "news_search": "Looking for a new version…",
+  "news_latest": "Everything is up to date",
+  "news_latest_text": "{old} is the latest version of {name}.",
+  "news_title": "{name} {version} is available",
+  "news_text": "Version {old} is installed on this computer.",
+  "news_later": "Later",
+  "news_skip": "Skip this version",
+  "news_load": "Loading the update…",
+  "news_failed": "The update did not work",
+  "news_option": "Look for new versions automatically",
+
   "error_damaged": "This installer is damaged. Please download it again.",
   "error_newer": "A newer version ({old}) is already installed. Remove it first if you want to go back to {version}.",
   "error_space": "There is not enough free space. {needed} are needed, {free} are available.",

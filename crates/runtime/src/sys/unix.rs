@@ -2,7 +2,10 @@
 
 use crate::elevate::{Reader, Writer};
 use anyhow::{Context, Result, ensure};
-use installwerk_core::record::Item;
+use installwerk_core::{
+    record::Item,
+    update::{is_local, is_protected},
+};
 use std::{
     ffi::{CStr, CString, OsStr},
     io,
@@ -247,7 +250,8 @@ pub fn give_to_user(path: &Path) {
 /// installer an encryption library of its own. `step` receives finished and total bytes; zero means unknown.
 pub fn fetch(url: &str, target: &Path, step: &mut dyn FnMut(u64, u64) -> Result<()>) -> Result<()> {
     use std::process::{Command, Stdio};
-    ensure!(url.starts_with("https://"), "only encrypted connections are allowed");
+    ensure!(is_protected(url), "only encrypted connections are allowed");
+    let allowed = if is_local(url) { "=http" } else { "=https" };
     let quiet = |mut command: Command| {
         command.stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::piped()).spawn()
     };
@@ -262,7 +266,7 @@ pub fn fetch(url: &str, target: &Path, step: &mut dyn FnMut(u64, u64) -> Result<
         "--connect-timeout",
         "20",
     ]);
-    curl.args(["--proto", "=https", "--proto-redir", "=https", "--output"]).arg(target).arg(url);
+    curl.args(["--proto", allowed, "--proto-redir", allowed, "--output"]).arg(target).arg(url);
     let mut child = quiet(curl).or_else(|_| {
         let mut wget = Command::new("wget");
         wget.args(["--quiet", "--https-only", "--tries=2", "--timeout=20", "-O"]).arg(target).arg(url);

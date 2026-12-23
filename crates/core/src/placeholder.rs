@@ -43,6 +43,9 @@ pub const FOLDERS: &[(&str, &str)] = &[
     ("temp", "temporary files"),
 ];
 
+/// The program that looks for updates. It only exists if the project offers them.
+pub const UPDATER: &str = "updater";
+
 /// Replaces every placeholder using `lookup`. `{{` and `}}` stand for single braces.
 pub fn expand(input: &str, mut lookup: impl FnMut(&str) -> Option<String>) -> Result<String> {
     let mut out = String::with_capacity(input.len());
