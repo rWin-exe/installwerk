@@ -177,8 +177,10 @@ jobs:
           VERSION: ${{ steps.release.outputs.version }}
           DRAFT: ${{ steps.release.outputs.draft }}
         run: |
-          (cd files && find . -maxdepth 1 -type f -exec sha256sum {} + | sort -k2 > checksums.txt)
-          (cd files && zip -qr ../descriptions.zip winget homebrew scoop)
+          cd files
+          zip -qrm descriptions.zip winget homebrew scoop
+          sha256sum -- * > ../checksums.txt
+          cd ..
           sh setup/release-notes.sh "$VERSION" "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" > notes.md
           # GitHub sets the tag at this commit as soon as somebody publishes the draft.
           about=(--target "$GITHUB_SHA" --title "Installwerk $VERSION" --notes-file notes.md)
@@ -187,4 +189,4 @@ jobs:
           else
             gh release edit "v$VERSION" "${about[@]}"
           fi
-          gh release upload "v$VERSION" --clobber $(find files -maxdepth 1 -type f) descriptions.zip
+          gh release upload "v$VERSION" --clobber files/* checksums.txt

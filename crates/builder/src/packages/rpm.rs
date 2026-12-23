@@ -4,6 +4,7 @@ use super::{DATE, LinuxPackage, Node, copy, size_of_node, xz};
 use crate::{
     compile::Compiled,
     diagnostic::{Explain, say},
+    publish::license_name,
 };
 use anyhow::{Context, Result, ensure};
 use installwerk_core::{
@@ -274,8 +275,7 @@ fn header(
     if !m.app.publisher.is_empty() {
         h.text(1011, &m.app.publisher);
     }
-    let license = m.license.as_ref().and_then(|l| l.get("en").lines().next()).map(str::trim);
-    h.text(1014, license.filter(|l| !l.is_empty() && l.len() < 60).unwrap_or("Unspecified"));
+    h.text(1014, m.license.as_ref().map_or("Unspecified", |text| license_name(text.get("en"))));
     h.translated(1016, "Unspecified");
     if !m.app.website.is_empty() {
         h.text(1020, &m.app.website);
