@@ -186,7 +186,8 @@ fn installers_from_other_systems_work() {
     for origin in fs::read_dir(folder).unwrap().map(|e| e.unwrap().path()) {
         for file in fs::read_dir(&origin).unwrap().map(|e| e.unwrap().path()) {
             let name = file.file_name().unwrap().to_string_lossy();
-            if !name.contains("-Setup-") || !name.contains(&wanted) {
+            // Disk images are tested by themselves.
+            if !name.contains("-Setup-") || !name.contains(&wanted) || name.ends_with(".dmg") {
                 continue;
             }
             println!("{}", file.display());

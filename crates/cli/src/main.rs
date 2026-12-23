@@ -61,7 +61,7 @@ enum Command {
         /// Build only for this system, for example windows-x64; can be repeated
         #[arg(long)]
         target: Vec<Platform>,
-        /// Build only this form: installer, portable, deb or rpm; can be repeated
+        /// Build only this form: installer, portable, dmg, deb or rpm; can be repeated
         #[arg(long, value_parser = format)]
         format: Vec<Format>,
         /// Compress less, which is much faster

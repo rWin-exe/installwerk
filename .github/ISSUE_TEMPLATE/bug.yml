@@ -1,0 +1,38 @@
+name: Something does not work
+description: Tell us what went wrong
+labels: [bug]
+body:
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened, and what did you expect?
+      description: Pictures help, too.
+    validations:
+      required: true
+  - type: textarea
+    id: project
+    attributes:
+      label: The project file
+      description: installwerk.toml, or the part of it that matters. Please leave out anything secret.
+      render: toml
+  - type: textarea
+    id: log
+    attributes:
+      label: Log of the installer
+      description: >-
+        "Show log" on the last page, or the file ending in -setup.log in the folder for temporary files. It contains
+        no passwords, but the names of your folders.
+      render: text
+  - type: input
+    id: version
+    attributes:
+      label: Version of Installwerk
+      placeholder: "Output of: installwerk --version"
+  - type: dropdown
+    id: system
+    attributes:
+      label: Where did it happen?
+      multiple: true
+      options: [Windows, macOS, Linux]
+    validations:
+      required: true

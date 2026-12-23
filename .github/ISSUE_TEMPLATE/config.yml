@@ -1,0 +1,8 @@
+blank_issues_enabled: true
+contact_links:
+  - name: Guide and recipes
+    url: https://github.com/rWin-exe/installwerk/blob/main/docs/README.md
+    about: Answers to common questions, ready to be copied
+  - name: Security problem
+    url: https://github.com/rWin-exe/installwerk/security/advisories/new
+    about: Please report these privately
