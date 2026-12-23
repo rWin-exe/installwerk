@@ -19,7 +19,7 @@ finished only when everything under "Done when" has been checked on real systems
 | 7 | Requirements and custom pages | done |
 | 8 | More package formats | done |
 | 9 | Signing and updates | done |
-| 10 | Version 1.0 | in progress |
+| 10 | Version 1.0 | done |
 
 ## Goal
 
@@ -189,7 +189,7 @@ wizard can be completed without a mouse.
 - [x] Ready-made action for continuous integration
 - [x] Review of security, accessibility and translations
 - [x] Stable project file: projects written for 1.0 keep working
-- [ ] Publish the first release
+- [x] Publish the first release
 
 ## Risks and how they are handled
 

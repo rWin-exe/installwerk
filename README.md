@@ -13,9 +13,17 @@
   </picture>
 </p>
 
-> **Status: early development.** All features planned for version 1.0 work on Windows, macOS and Linux,
-> but there is no release to download yet. The [roadmap](ROADMAP.md) shows what is finished and what comes
-> next.
+## Download
+
+| System | File on the [releases page](https://github.com/rWin-exe/installwerk/releases/latest) |
+|---|---|
+| Windows 10 and later | `Installwerk-Setup-…-windows-x64.exe`, or `arm64` for devices with an ARM processor |
+| macOS 11 and later | `Installwerk-Setup-…-macos.dmg` |
+| Linux since 2018 | `Installwerk-Setup-…-linux-x64.run` (or `arm64`), or the package `.deb` or `.rpm` |
+
+The files are not signed yet, so the systems ask before they open them for the first time. On Windows, choose
+*More info* and *Run anyway*; on macOS, *System Settings → Privacy & Security → Open Anyway*. On Linux, the `.run` file
+has to be allowed to run first, in its properties or with `chmod +x`.
 
 ## How it works
 

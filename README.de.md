@@ -14,9 +14,18 @@ Systeme.**
   </picture>
 </p>
 
-> **Stand: frühe Entwicklung.** Alles, was für Version 1.0 geplant ist, funktioniert unter Windows, macOS
-> und Linux, aber es gibt noch keine Version zum Herunterladen. Der [Umsetzungsplan](ROADMAP.de.md) zeigt,
-> was fertig ist und was als Nächstes kommt.
+## Herunterladen
+
+| System | Datei auf der [Download-Seite](https://github.com/rWin-exe/installwerk/releases/latest) |
+|---|---|
+| Windows ab Version 10 | `Installwerk-Setup-…-windows-x64.exe`, für Geräte mit ARM-Prozessor `arm64` |
+| macOS ab Version 11 | `Installwerk-Setup-…-macos.dmg` |
+| Linux seit 2018 | `Installwerk-Setup-…-linux-x64.run` (oder `arm64`), oder das Paket `.deb` oder `.rpm` |
+
+Die Dateien sind noch nicht signiert, deshalb fragen die Systeme vor dem ersten Öffnen nach. Unter Windows
+hilft *Weitere Informationen* und *Trotzdem ausführen*, unter macOS *Systemeinstellungen → Datenschutz &
+Sicherheit → Dennoch öffnen*. Unter Linux muss die `.run`-Datei erst ausgeführt werden dürfen, das geht in
+ihren Eigenschaften oder mit `chmod +x`.
 
 ## So funktioniert es
 

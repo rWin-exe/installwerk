@@ -2,9 +2,9 @@
 
 All notable changes are listed here. The project follows [Semantic Versioning](https://semver.org).
 
-## Unreleased
+## 1.0.0 – 24 December 2026
 
-Everything that is planned for version 1.0:
+The first release.
 
 ### Building
 

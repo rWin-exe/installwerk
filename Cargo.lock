@@ -1354,7 +1354,7 @@ dependencies = [
 
 [[package]]
 name = "installwerk"
-version = "0.1.0"
+version = "1.0.0"
 dependencies = [
  "anyhow",
  "clap",
@@ -1366,7 +1366,7 @@ dependencies = [
 
 [[package]]
 name = "installwerk-builder"
-version = "0.1.0"
+version = "1.0.0"
 dependencies = [
  "anyhow",
  "crc32fast",
@@ -1390,7 +1390,7 @@ dependencies = [
 
 [[package]]
 name = "installwerk-core"
-version = "0.1.0"
+version = "1.0.0"
 dependencies = [
  "anyhow",
  "ed25519-compact",
@@ -1403,7 +1403,7 @@ dependencies = [
 
 [[package]]
 name = "installwerk-runtime"
-version = "0.1.0"
+version = "1.0.0"
 dependencies = [
  "anyhow",
  "installwerk-core",
@@ -1418,7 +1418,7 @@ dependencies = [
 
 [[package]]
 name = "installwerk-studio"
-version = "0.1.0"
+version = "1.0.0"
 dependencies = [
  "anyhow",
  "egui",
@@ -1435,7 +1435,7 @@ dependencies = [
 
 [[package]]
 name = "installwerk-testing"
-version = "0.1.0"
+version = "1.0.0"
 dependencies = [
  "installwerk-ui",
  "png",
@@ -1443,7 +1443,7 @@ dependencies = [
 
 [[package]]
 name = "installwerk-ui"
-version = "0.1.0"
+version = "1.0.0"
 dependencies = [
  "anyhow",
  "egui",

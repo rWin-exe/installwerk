@@ -57,3 +57,15 @@ fn every_link_leads_somewhere() {
         }
     }
 }
+
+/// The page of a release shows this section.
+#[test]
+fn the_changelog_knows_the_current_version() {
+    let file = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../CHANGELOG.md");
+    let heading = format!("## {} – ", env!("CARGO_PKG_VERSION"));
+    let text = fs::read_to_string(file).unwrap();
+    assert!(
+        text.lines().any(|line| line.starts_with(&heading)),
+        "a section starting with {heading:?} is missing"
+    );
+}

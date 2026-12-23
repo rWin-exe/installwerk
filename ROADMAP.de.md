@@ -19,7 +19,7 @@ gilt erst als fertig, wenn alles unter „Fertig, wenn“ auf echten Systemen ge
 | 7 | Voraussetzungen und eigene Seiten | fertig |
 | 8 | Weitere Paketformate | fertig |
 | 9 | Signaturen und Updates | fertig |
-| 10 | Version 1.0 | in Arbeit |
+| 10 | Version 1.0 | fertig |
 
 ## Ziel
 

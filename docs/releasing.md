@@ -11,8 +11,8 @@ For people who maintain Installwerk itself.
    ```
 
 3. The workflow *Release* builds the programs for every system, packs them with Installwerk itself, installs the
-   result on each system and creates a **draft** of the release. Look at it on the page *Releases* and publish
-   it there. Until then, nobody else sees it.
+   result on each system and creates a **draft** of the release, with the section of this version from
+   `CHANGELOG.md`. Look at it on the page *Releases* and publish it there. Until then, nobody else sees it.
 4. `descriptions.zip` in the release contains the descriptions for WinGet, Homebrew and Scoop. Hand them in at
    the collections of these package managers.
 

@@ -171,8 +171,12 @@ jobs:
         run: |
           (cd files && find . -maxdepth 1 -type f -exec sha256sum {} + | sort -k2 > checksums.txt)
           zip -qr descriptions.zip files/winget files/homebrew files/scoop
-          # Whoever has created the release by hand gets the files added to it.
-          gh release view "$GITHUB_REF_NAME" > /dev/null 2>&1 ||
-            gh release create "$GITHUB_REF_NAME" --draft --title "Installwerk ${GITHUB_REF_NAME#v}" \
-              --notes-file CHANGELOG.md
+          version=${GITHUB_REF_NAME#v}
+          sh setup/release-notes.sh "$version" "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" > notes.md
+          # Whoever has created the release by hand gets the files and, if there is none, the text added to it.
+          if ! gh release view "$GITHUB_REF_NAME" > /dev/null 2>&1; then
+            gh release create "$GITHUB_REF_NAME" --draft --title "Installwerk $version" --notes-file notes.md
+          elif [ -z "$(gh release view "$GITHUB_REF_NAME" --json body --jq .body)" ]; then
+            gh release edit "$GITHUB_REF_NAME" --title "Installwerk $version" --notes-file notes.md
+          fi
           gh release upload "$GITHUB_REF_NAME" --clobber $(find files -maxdepth 1 -type f) descriptions.zip
