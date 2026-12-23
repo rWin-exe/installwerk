@@ -7,7 +7,7 @@ use installwerk_studio::{
 };
 use installwerk_testing::Person;
 use installwerk_ui::{
-    egui::{Key, Modifiers, Theme, vec2},
+    egui::{Key, Modifiers, Theme, accesskit::Live, vec2},
     offscreen::Offscreen,
     shell::View,
 };
@@ -126,6 +126,18 @@ fn paths_can_be_typed() {
     desk.person.type_text("t");
     desk.click("OK");
     assert!(desk.text().contains("from = \"dist\""));
+}
+
+/// An installer for another system cannot be tried out here, and an empty one would only be confusing.
+#[test]
+fn testing_needs_a_project_for_this_computer() {
+    let other = if cfg!(windows) { "linux-x64" } else { "windows-x64" };
+    let mut desk = Desk::new(Some(&PROJECT.replace("linux-x64", other)));
+    desk.click("Test");
+    let explanation =
+        desk.person.find("This project is not meant for this computer.").expect("an explanation");
+    assert_eq!(explanation.live(), Some(Live::Assertive), "nobody has to look for it");
+    assert!(desk.person.view.editor().unwrap().build.jobs().is_empty());
 }
 
 /// Whoever clicks on "Build" in an ordinary window sees what comes of it, without scrolling.

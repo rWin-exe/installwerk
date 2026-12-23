@@ -12,8 +12,9 @@ use installwerk_builder::load::FILE_NAME;
 use installwerk_ui::{
     dialogs::Pick,
     egui::{
-        self, Align, Align2, Context, FontData, FontFamily, Id, Key, Label, LayerId, Layout, Modifiers,
-        Order, ThemePreference, Ui,
+        self, Align, Align2, Context, FontData, FontFamily, Id, Key, Label, Layout, Modifiers, Order,
+        ThemePreference, Ui,
+        accesskit::Live,
         epaint::text::{FontInsert, FontPriority, InsertFontFamily},
         vec2,
     },
@@ -368,18 +369,19 @@ impl Studio {
             return;
         }
         let p = palette(ctx);
-        let painter = ctx.layer_painter(LayerId::new(Order::Tooltip, Id::unique("notice")));
-        let screen = ctx.content_rect();
         let color = if p.dark { p.background } else { egui::Color32::WHITE };
-        let galley = painter.layout(text.clone(), regular(14.0), color, (screen.width() - 120.0).min(620.0));
-        let size = galley.size() + vec2(36.0, 22.0);
-        let place = Align2::CENTER_BOTTOM.align_size_within_rect(size, screen.translate(vec2(0.0, -54.0)));
-        painter.rect_filled(
-            place,
-            10.0,
-            if *wrong { p.danger } else { p.text.lerp_to_gamma(p.background, 0.1) },
-        );
-        painter.galley(place.min + vec2(18.0, 11.0), galley, color);
+        let fill = if *wrong { p.danger } else { p.text.lerp_to_gamma(p.background, 0.1) };
+        let area = egui::Area::new(Id::unique("notice")).order(Order::Tooltip).interactable(false);
+        area.anchor(Align2::CENTER_BOTTOM, vec2(0.0, -54.0)).show(ctx, |ui| {
+            ui.set_max_width((ctx.content_rect().width() - 120.0).min(620.0));
+            let frame = egui::Frame::new().fill(fill).corner_radius(10.0);
+            frame.inner_margin(egui::Margin::symmetric(18, 11)).show(ui, |ui| {
+                let label = ui.add(Label::new(rich(text, regular(14.0), color)).selectable(false).wrap());
+                // Screen readers say it at once, no matter where people are.
+                let live = if *wrong { Live::Assertive } else { Live::Polite };
+                ctx.accesskit_node_builder(label.id, |node| node.set_live(live));
+            });
+        });
         ctx.request_repaint_after(duration - age);
     }
 }

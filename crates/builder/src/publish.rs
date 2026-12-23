@@ -174,7 +174,7 @@ pub fn finish(loaded: &Loaded, built: &[Built]) -> Result<Vec<PathBuf>> {
     }
     for manager in managers {
         for (name, text) in managers::describe(*manager, &files) {
-            let path = loaded.folder.join(&loaded.project.build.output).join(manager.key()).join(name);
+            let path = loaded.output().join(manager.key()).join(name);
             let folder = path.parent().context("a file is always in a folder")?;
             fs::create_dir_all(folder).explain(|| say!("cannot create {}", folder.display()))?;
             fs::write(&path, text).explain(|| say!("cannot write {}", path.display()))?;
@@ -198,7 +198,7 @@ fn describe_update(loaded: &Loaded, files: &[Published]) -> Result<Option<PathBu
         notes: first.compiled.news.clone().unwrap_or_default(),
         files: BTreeMap::new(),
     };
-    let path = loaded.folder.join(&loaded.project.build.output).join(feed_name(loaded));
+    let path = loaded.output().join(feed_name(loaded));
     // Other systems may have been built before, for example on other computers.
     let old = fs::read(&path).ok().and_then(|old| Release::verified(&old, public).ok());
     if let Some(old) = old.filter(|old| old.version == release.version && old.id == release.id) {

@@ -337,7 +337,7 @@ fn uninstaller(manifest: &Manifest, icon: Option<&RgbaImage>) -> Result<Vec<u8>>
 
 fn output_path(loaded: &Loaded, target: Platform, format: Format, compiled: &Compiled) -> Result<PathBuf> {
     let build = &loaded.project.build;
-    let folder = loaded.folder.join(&build.output);
+    let folder = loaded.output();
     match format {
         // Package managers expect names of a certain kind.
         Format::Deb => return Ok(folder.join(packages::deb::file_name(compiled, target)?)),

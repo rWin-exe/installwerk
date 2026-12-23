@@ -193,24 +193,27 @@ impl Editor {
         if self.build.is_running() {
             return;
         }
-        self.show_area(Area::Build);
         let loaded = Loaded::from_text(&self.document.file, self.document.text.clone());
         let failed = |messages: &[Diagnostic]| messages.iter().any(|m| m.severity == Severity::Error);
         match loaded {
             Ok(mut loaded) => {
                 if test {
-                    loaded.project.build.targets = vec![Platform::current()];
+                    let (targets, here) = (compile::targets(&loaded), Platform::current());
+                    let exact = targets.iter().find(|t| **t == here);
+                    let Some(target) = exact.or_else(|| targets.iter().find(|t| t.runs_on(here))) else {
+                        self.trouble = Some(t("This project is not meant for this computer. The preview shows its installer; to try it out, build it and start it on the other system.").to_owned());
+                        return;
+                    };
+                    loaded.project.build.targets = vec![*target];
                     loaded.project.build.formats = vec![Format::Installer];
                     // Nobody wants to look for the certificate just to try something out.
                     loaded.project.signing = Default::default();
+                    loaded.other_output = Some(std::env::temp_dir().join("installwerk-test"));
                 }
+                self.show_area(Area::Build);
                 if failed(&compile::check(&loaded)) {
                     self.show_problems = true;
                     return;
-                }
-                if test {
-                    let folder = std::env::temp_dir().join("installwerk-test");
-                    loaded.project.build.output = folder.to_string_lossy().into_owned();
                 }
                 // Whatever gets published has to be in the project, above all the key for updates.
                 if !test

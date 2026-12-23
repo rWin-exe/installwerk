@@ -83,6 +83,13 @@ impl Platform {
         Platform { os: Os::current(), arch: Some(Arch::compiled()) }
     }
 
+    /// Whether a program for `self` can be started on `computer`. On ARM processors, Windows and macOS translate
+    /// programs for x64.
+    pub fn runs_on(self, computer: Platform) -> bool {
+        let translated = self.arch == Some(Arch::X64) && self.os != Os::Linux;
+        self.applies_to(computer) || (self.os == computer.os && translated)
+    }
+
     /// Whether something meant for `self` applies to `target`. A target without architecture (a
     /// universal macOS build, for example) accepts everything for its system.
     pub fn applies_to(self, target: Platform) -> bool {
@@ -141,6 +148,16 @@ impl<'de> Deserialize<'de> for Platform {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn some_systems_translate_programs() {
+        let runs = |program: &str, computer: &str| {
+            program.parse::<Platform>().unwrap().runs_on(computer.parse().unwrap())
+        };
+        assert!(runs("windows-x64", "windows-arm64") && !runs("windows-arm64", "windows-x64"));
+        assert!(runs("macos", "macos-arm64") && runs("linux-x64", "linux-x64"));
+        assert!(!runs("linux-x64", "linux-arm64") && !runs("windows-x64", "linux-x64"));
+    }
 
     #[test]
     fn parses_and_prints_the_same_name() {

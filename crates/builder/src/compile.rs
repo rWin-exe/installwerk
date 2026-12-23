@@ -654,17 +654,12 @@ impl Compiler<'_> {
         if m.entries.is_empty() {
             return None; // There is already a message about the missing files.
         }
-        // Endings are found automatically, so the short name is the best suggestion.
-        let short = |p: &String| {
-            let endings = [".exe", ".bat", ".cmd", ".app"];
-            endings.iter().find_map(|e| p.strip_suffix(e)).unwrap_or(p).to_owned()
-        };
-        let mut programs: Vec<String> = programs(m).iter().map(short).collect();
+        let mut programs: Vec<String> = programs(m).iter().map(|p| short(p)).collect();
         programs.dedup();
         let d = Diagnostic::error(field, say!("\"{}\" is not among the files for {}", wanted, os.label()));
         let simple = |p: &str| p.replace([' ', '_'], "-");
         let simple_names: Vec<String> = programs.iter().map(|p| simple(p)).collect();
-        let best = similar(&simple(&short(&clean.to_owned())), simple_names.iter().map(String::as_str))
+        let best = similar(&simple(&short(clean)), simple_names.iter().map(String::as_str))
             .and_then(|best| programs.iter().zip(&simple_names).find(|(_, s)| *s == best))
             .map(|(program, _)| program.clone());
         let each = |name: &str| say!("write one name for each system: { {} = \"{}\" }", os.key(), name);
@@ -733,6 +728,17 @@ impl Compiler<'_> {
                     .help(say!("choose the main program of the app"))
                     .notation(say!("add main = \"…\" to [app]")),
             );
+        } else if project.app.main.is_none() && main.extra.is_empty() {
+            let programs = programs(m);
+            if let Some(first) = programs.first().map(|p| short(p)) {
+                let hint =
+                    Diagnostic::hint("app.main", say!("the project does not say which program people start"))
+                        .help(say!("the main program gets an entry in the start menu"))
+                        .notation(say!("add main = \"…\" to [app]"));
+                // With several programs, only the author knows which one it is.
+                let fix = (say!("Use \"{}\"", first), format!("{first:?}"));
+                self.messages.push(if programs.len() == 1 { hint.fix(fix.0, fix.1) } else { hint });
+            }
         }
         for (i, s) in main.extra.iter().enumerate() {
             let field = format!("shortcuts.extra[{i}]");
@@ -1256,6 +1262,12 @@ pub fn programs(m: &Manifest) -> Vec<String> {
     programs
 }
 
+/// The name of a program without its ending, which is found automatically.
+fn short(program: &str) -> String {
+    let endings = [".exe", ".bat", ".cmd", ".app"];
+    endings.iter().find_map(|e| program.strip_suffix(e)).unwrap_or(program).to_owned()
+}
+
 fn some(text: String, otherwise: &str) -> String {
     if text.is_empty() { otherwise.into() } else { text }
 }
@@ -1424,6 +1436,22 @@ mod tests {
     fn names_that_windows_does_not_know_are_reported() {
         let names = errors(&["dist/a:b.txt"], &format!("{APP}[[files]]\nfrom = \"dist\"\n"), "windows");
         assert!(names.contains("Windows does not allow"), "{names}");
+    }
+
+    #[test]
+    fn a_forgotten_main_program_is_mentioned() {
+        let project = format!("{APP}[[files]]\nfrom = \"dist\"\n");
+        let hint = |files: &[&str], target: &str| {
+            let messages = run(files, &project, target).1;
+            messages.into_iter().find(|m| m.field == "app.main").map(|m| m.fix.map(|f| f.value))
+        };
+        assert_eq!(hint(&["dist/notes.exe", "dist/a.dll"], "windows"), Some(Some("\"notes\"".into())));
+        assert_eq!(
+            hint(&["dist/notes.exe", "dist/b.exe"], "windows"),
+            Some(None),
+            "nobody can know which one"
+        );
+        assert_eq!(hint(&["dist/font.ttf"], "windows"), None, "there is nothing to start");
     }
 
     #[test]

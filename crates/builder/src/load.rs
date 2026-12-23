@@ -21,6 +21,8 @@ pub struct Loaded {
     pub folder: PathBuf,
     pub file: PathBuf,
     pub text: String,
+    /// Puts the results into another folder than the project wants, for example to try something out.
+    pub other_output: Option<PathBuf>,
 }
 
 impl Loaded {
@@ -40,9 +42,14 @@ impl Loaded {
             _ => PathBuf::from("."),
         };
         match parse(&text) {
-            Ok(project) => Ok(Loaded { project, folder, file: file.to_owned(), text }),
+            Ok(project) => Ok(Loaded { project, folder, file: file.to_owned(), text, other_output: None }),
             Err(diagnostic) => Err(Problem { file: file.to_owned(), text, diagnostic: Box::new(diagnostic) }),
         }
+    }
+
+    /// The folder for the results.
+    pub fn output(&self) -> PathBuf {
+        self.other_output.clone().unwrap_or_else(|| self.folder.join(&self.project.build.output))
     }
 
     /// What belongs to Installwerk and not to the program: the project file and the finished installers.
