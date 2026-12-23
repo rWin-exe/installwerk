@@ -61,7 +61,7 @@ impl Area {
                 Area::Integration
             }
             "design" | "texts" => Area::Appearance,
-            "build" => Area::Build,
+            "build" | "publish" => Area::Build,
             _ => Area::App,
         }
     }
@@ -222,6 +222,9 @@ pub fn label(path: &str) -> &'static str {
             "languages" => t("Languages"),
             "output" => t("Output folder"),
             "targets" => t("Systems"),
+            "publish" => t("Publish"),
+            "url" if setting.path.starts_with("publish") => t("Address for downloads"),
+            "managers" => t("Package managers"),
             "formats" => t("Forms"),
             "compression" => t("Compression"),
             _ => "",

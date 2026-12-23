@@ -145,6 +145,13 @@
         "compression": "small"
       }
     },
+    "publish": {
+      "description": "How the finished files get to people.",
+      "$ref": "#/$defs/Publish",
+      "default": {
+        "url": null
+      }
+    },
     "texts": {
       "description": "Replaces texts of the installer.\n\nPer language: `[texts.en]`. The command `installwerk texts` lists all of them.",
       "type": "object",
@@ -1460,6 +1467,46 @@
           "description": "Larger files, but finished sooner. Good for trying things out.",
           "type": "string",
           "const": "fast"
+        }
+      ]
+    },
+    "Publish": {
+      "type": "object",
+      "properties": {
+        "url": {
+          "description": "Address of the folder on the web into which you upload the finished files.\n\nFor example `https://acme.example/downloads`. `{version}` is replaced, which suits download pages with\na folder for each version.",
+          "type": [
+            "string",
+            "null"
+          ],
+          "default": null
+        },
+        "managers": {
+          "description": "Package managers that get a description of your program. It only has to be handed in there.\n\nFor example `[\"winget\", \"homebrew\"]`. The files are in folders of the same name next to the installers.",
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Manager"
+          }
+        }
+      },
+      "additionalProperties": false
+    },
+    "Manager": {
+      "oneOf": [
+        {
+          "description": "Comes with Windows. Needs the installer.",
+          "type": "string",
+          "const": "winget"
+        },
+        {
+          "description": "The usual one on macOS. Needs a disk image, a portable archive or the installer.",
+          "type": "string",
+          "const": "homebrew"
+        },
+        {
+          "description": "For Windows, without administrator rights. Needs the portable archive.",
+          "type": "string",
+          "const": "scoop"
         }
       ]
     }

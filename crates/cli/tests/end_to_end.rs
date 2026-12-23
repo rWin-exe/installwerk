@@ -252,7 +252,10 @@ fn disk_images_contain_the_installer() {
     let image = fs::read_dir(t.path("out")).unwrap().next().unwrap().unwrap().path();
     let mounted = t.path("mounted");
     fs::create_dir_all(&mounted).unwrap();
-    let hdiutil = |args: &[&str]| assert!(t.command("hdiutil", args).status.success(), "{args:?}");
+    let hdiutil = |args: &[&str]| {
+        let out = t.command("hdiutil", args);
+        assert!(out.status.success(), "{args:?}: {}", String::from_utf8_lossy(&out.stderr));
+    };
     hdiutil(&["attach", "-nobrowse", "-mountpoint", mounted.to_str().unwrap(), image.to_str().unwrap()]);
     let app = t.path("app");
     let setup = mounted.join("Install Disk image.app/Contents/MacOS/installer");

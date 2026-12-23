@@ -67,6 +67,9 @@ pub struct Project {
     /// What to build.
     #[serde(default)]
     pub build: Build,
+    /// How the finished files get to people.
+    #[serde(default)]
+    pub publish: Publish,
     /// Replaces texts of the installer.
     ///
     /// Per language: `[texts.en]`. The command `installwerk texts` lists all of them.
@@ -773,6 +776,53 @@ impl Default for Build {
             formats: Vec::new(),
             targets: Vec::new(),
             compression: Compression::Small,
+        }
+    }
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(default, deny_unknown_fields)]
+pub struct Publish {
+    /// Address of the folder on the web into which you upload the finished files.
+    ///
+    /// For example `https://acme.example/downloads`. `{version}` is replaced, which suits download pages with
+    /// a folder for each version.
+    pub url: Option<String>,
+    /// Package managers that get a description of your program. It only has to be handed in there.
+    ///
+    /// For example `["winget", "homebrew"]`. The files are in folders of the same name next to the installers.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub managers: Vec<Manager>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "lowercase")]
+pub enum Manager {
+    /// Comes with Windows. Needs the installer.
+    Winget,
+    /// The usual one on macOS. Needs a disk image, a portable archive or the installer.
+    Homebrew,
+    /// For Windows, without administrator rights. Needs the portable archive.
+    Scoop,
+}
+
+impl Manager {
+    pub const ALL: [Manager; 3] = [Manager::Winget, Manager::Homebrew, Manager::Scoop];
+
+    pub fn key(self) -> &'static str {
+        match self {
+            Manager::Winget => "winget",
+            Manager::Homebrew => "homebrew",
+            Manager::Scoop => "scoop",
+        }
+    }
+
+    /// The name in the usual spelling.
+    pub fn label(self) -> &'static str {
+        match self {
+            Manager::Winget => "WinGet",
+            Manager::Homebrew => "Homebrew",
+            Manager::Scoop => "Scoop",
         }
     }
 }

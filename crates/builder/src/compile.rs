@@ -103,7 +103,9 @@ pub fn check(loaded: &Loaded) -> Vec<Diagnostic> {
         }
         d
     };
-    tidy(loaded, all.into_iter().map(fix).collect())
+    let mut list: Vec<Diagnostic> = all.into_iter().map(fix).collect();
+    list.extend(crate::publish::check(loaded));
+    tidy(loaded, list)
 }
 
 fn tidy(loaded: &Loaded, mut list: Vec<Diagnostic>) -> Vec<Diagnostic> {

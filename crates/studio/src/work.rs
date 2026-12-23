@@ -6,6 +6,7 @@ use installwerk_builder::{
     build::{self, Built, Runtimes},
     compile, files,
     project::Format,
+    publish,
 };
 use installwerk_core::{Manifest, Platform, container::Level};
 use std::{
@@ -143,14 +144,26 @@ pub struct Job {
 }
 
 /// State of the last build, shared with the thread that does it.
-#[derive(Clone, Default)]
+#[derive(Clone)]
 pub struct Build {
     jobs: Arc<Mutex<Vec<Job>>>,
+    /// Names of the package managers that got a description.
+    described: Arc<Mutex<Result<Vec<&'static str>, String>>>,
+}
+
+impl Default for Build {
+    fn default() -> Self {
+        Build { jobs: Arc::default(), described: Arc::new(Mutex::new(Ok(Vec::new()))) }
+    }
 }
 
 impl Build {
     pub fn jobs(&self) -> Vec<Job> {
         self.jobs.lock().unwrap_or_else(|e| e.into_inner()).clone()
+    }
+
+    pub fn described(&self) -> Result<Vec<&'static str>, String> {
+        self.described.lock().unwrap_or_else(|e| e.into_inner()).clone()
     }
 
     pub fn is_running(&self) -> bool {
@@ -160,10 +173,13 @@ impl Build {
     /// Builds everything that the project wants. With `start` the installer is opened afterwards.
     pub fn run(&self, loaded: Loaded, start: bool, ctx: &Context) {
         let wanted = build::jobs(&loaded);
+        let count = wanted.len();
         let new = wanted.iter().map(|(t, f)| Job { target: *t, format: *f, fraction: 0.0, result: None });
         *self.jobs.lock().unwrap_or_else(|e| e.into_inner()) = new.collect();
-        let (jobs, ctx) = (Arc::clone(&self.jobs), ctx.clone());
+        *self.described.lock().unwrap_or_else(|e| e.into_inner()) = Ok(Vec::new());
+        let (jobs, described, ctx) = (Arc::clone(&self.jobs), Arc::clone(&self.described), ctx.clone());
         thread::spawn(move || {
+            let mut finished = Vec::new();
             for (i, (target, format)) in wanted.into_iter().enumerate() {
                 let change = |change: &dyn Fn(&mut Job)| {
                     if let Some(job) = jobs.lock().unwrap_or_else(|e| e.into_inner()).get_mut(i) {
@@ -172,16 +188,22 @@ impl Build {
                     ctx.request_repaint();
                 };
                 let level = start.then_some(Level::Fast);
-                let result = Runtimes::find()
-                    .and_then(|runtimes| {
-                        build::build(&loaded, target, format, level, &runtimes, &mut |done, total| {
-                            let fraction = if total == 0 { 1.0 } else { done as f32 / total as f32 };
-                            change(&|job| job.fraction = fraction);
-                        })
+                let result =
+                    build::build(&loaded, target, format, level, &Runtimes::find(), &mut |done, total| {
+                        let fraction = if total == 0 { 1.0 } else { done as f32 / total as f32 };
+                        change(&|job| job.fraction = fraction);
                     })
                     .map_err(|e| format!("{e:#}"));
                 if let (true, Ok(built)) = (start, &result) {
                     launch(&built.path);
+                }
+                finished.extend(result.as_ref().ok().cloned());
+                // The descriptions belong to the last file, so nobody opens the folder too early.
+                if !start && finished.len() == count {
+                    let managers = loaded.project.publish.managers.iter().map(|m| m.label()).collect();
+                    let result = publish::finish(&loaded, &finished).map(|_| managers);
+                    *described.lock().unwrap_or_else(|e| e.into_inner()) =
+                        result.map_err(|e| format!("{e:#}"));
                 }
                 change(&|job| job.result = Some(result.clone()));
             }

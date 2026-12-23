@@ -173,7 +173,7 @@ wizard can be completed without a mouse.
 - [x] Portable `.zip` and `.tar.gz`
 - [x] `.deb` and `.rpm`, written without system tools; needed libraries are found automatically
 - [x] `.dmg` with background image, also written without system tools
-- [ ] Manifests for the common package managers
+- [x] Manifests for the common package managers: WinGet, Homebrew, Scoop
 
 ### 9 · Signing and updates
 

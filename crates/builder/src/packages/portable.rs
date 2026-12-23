@@ -4,8 +4,13 @@ use super::{Suggested, Tree, tar::Tar};
 use crate::compile::Compiled;
 use anyhow::{Result, ensure};
 use flate2::{Compression, write::GzEncoder};
-use installwerk_core::Os;
+use installwerk_core::{Manifest, Os};
 use std::io::Write;
+
+/// The folder that everything is in.
+pub fn folder(m: &Manifest) -> String {
+    format!("{} {}", m.app.name, m.app.version.trim_start_matches(['v', 'V'])).replace(['/', '\\', ':'], "-")
+}
 
 /// `.zip` for Windows and macOS, `.tar.gz` for Linux.
 pub fn write<W: Write>(
@@ -22,8 +27,7 @@ pub fn write<W: Write>(
     // Applications for macOS are folders already; everything else gets one, so that unpacking makes no mess.
     let single = |path: &str| path.split('/').nth(1).is_some_and(|first| first.ends_with(".app"));
     let loose = files.nodes.keys().filter(|p| *p != ".").all(|p| single(p));
-    let version = m.app.version.trim_start_matches(['v', 'V']);
-    let root = format!("{} {version}", m.app.name).replace(['/', '\\', ':'], "-");
+    let root = folder(m);
     for (path, node) in files.nodes {
         let inside = path.trim_start_matches('.').trim_start_matches('/').to_owned();
         if !inside.is_empty() {

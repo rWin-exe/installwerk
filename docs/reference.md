@@ -260,6 +260,15 @@ What to build.
 | `targets` | Systems to build for. Without a choice, it is the system you are using. For example `["windows-x64", "macos", "linux-x64"]`. |  |
 | `compression` | How thoroughly the files are compressed.<br>`small`: Small files for publishing. Takes a little longer.<br>`fast`: Larger files, but finished sooner. Good for trying things out. | `"small"` |
 
+## `[publish]`
+
+How the finished files get to people.
+
+| Setting | Meaning | Default |
+|---|---|---|
+| `url` | Address of the folder on the web into which you upload the finished files. For example `https://acme.example/downloads`. `{version}` is replaced, which suits download pages with a folder for each version. |  |
+| `managers` | Package managers that get a description of your program. It only has to be handed in there. For example `["winget", "homebrew"]`. The files are in folders of the same name next to the installers.<br>`winget`: Comes with Windows. Needs the installer.<br>`homebrew`: The usual one on macOS. Needs a disk image, a portable archive or the installer.<br>`scoop`: For Windows, without administrator rights. Needs the portable archive. |  |
+
 ## `[texts]`
 
 Replaces texts of the installer. Per language: `[texts.en]`. The command `installwerk texts` lists all of them.

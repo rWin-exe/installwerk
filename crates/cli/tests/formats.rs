@@ -255,3 +255,48 @@ fn the_same_files_give_the_same_packages() {
     let first = fs::read(project.build("macos", "dmg")).unwrap();
     assert!(first == fs::read(project.build("macos", "dmg")).unwrap(), "the disk image changed");
 }
+
+#[test]
+fn package_managers_get_their_descriptions() {
+    let project = Project::new(
+        "[environment]\ncommands = [\"notes\"]\n\n\
+         [requirements]\nwindows = \"11\"\n\n\
+         [build]\ntargets = [\"windows-x64\", \"windows-arm64\", \"macos\"]\nformats = [\"portable\"]\n\n\
+         [publish]\nurl = \"https://acme.example/{version}/\"\nmanagers = [\"scoop\", \"homebrew\"]\n",
+    );
+    run(env!("CARGO_BIN_EXE_installwerk"), &["build", ".", "--fast"], project.0.path());
+    let read = |path: &str| fs::read_to_string(project.path(path)).unwrap();
+    let scoop: serde_json::Value = serde_json::from_str(&read("out/scoop/acme-notes.json")).unwrap();
+    let file = &scoop["architecture"]["64bit"];
+    assert_eq!(
+        file["url"],
+        "https://acme.example/2.0.0-beta.1/Acme-Notes-Portable-2.0.0-beta.1-windows-x64.zip"
+    );
+    assert_eq!(file["hash"].as_str().unwrap().len(), 64);
+    assert_eq!(scoop["bin"], serde_json::json!([["notes", "notes"]]));
+    assert_eq!(scoop["persist"], serde_json::json!(["settings.ini"]));
+    assert!(scoop["architecture"]["arm64"].is_object());
+    // Without an application bundle, there is nothing that could simply be copied.
+    assert!(!project.path("out/homebrew").exists());
+
+    let app = application();
+    let text = fs::read_to_string(app.path("installwerk.toml")).unwrap();
+    app.write(
+        "installwerk.toml",
+        format!(
+            "{text}[requirements]\nmacos = \"13.1\"\n[build]\ntargets = [\"macos\"]\nformats = [\"dmg\"]\n\
+             [publish]\nurl = \"https://acme.example\"\nmanagers = [\"homebrew\"]\n"
+        )
+        .as_bytes(),
+    );
+    run(env!("CARGO_BIN_EXE_installwerk"), &["build", ".", "--fast"], app.0.path());
+    let cask = fs::read_to_string(app.path("out/homebrew/acme-notes.rb")).unwrap();
+    for part in [
+        "cask \"acme-notes\" do\n  version \"2.0\"\n  sha256 \"",
+        "\n  url \"https://acme.example/Acme-Notes-2.0-macos.dmg\"\n",
+        "\n  depends_on macos: \">= :ventura\"\n",
+        "\n  app \"Acme Notes.app\"\nend\n",
+    ] {
+        assert!(cask.contains(part), "{part:?} is missing:\n{cask}");
+    }
+}

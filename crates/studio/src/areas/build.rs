@@ -7,7 +7,7 @@ use crate::{
 use installwerk_builder::{
     compile::{TARGETS, complete},
     edit::{self, toml_edit::Array},
-    project::Format,
+    project::{Format, Manager},
 };
 use installwerk_core::{Arch, Os, Platform};
 use installwerk_ui::{
@@ -35,11 +35,18 @@ pub fn show(form: &mut Form, ui: &mut Ui, build: &Build) -> bool {
     let mut start = false;
     form.group(ui, t("What to build"), "", |form, ui| {
         targets(form, ui);
-        formats(form, ui);
+        let formats = Format::ALL.map(|f| (f.key(), format_name(f)));
+        chips(form, ui, "build.formats", &formats, Format::Installer.key());
         let levels = [("small", t("Small")), ("fast", t("Fast"))];
         form.choice(ui, "build.compression", &levels, "small");
         form.text(ui, "build.output");
         form.text(ui, "build.name");
+    });
+    let help = t("Only needed if people load your program from the web.");
+    form.group(ui, t("Publish"), help, |form, ui| {
+        form.text(ui, "publish.url");
+        let managers = Manager::ALL.map(|m| (m.key(), m.label()));
+        chips(form, ui, "publish.managers", &managers, "");
     });
     let jobs = build.jobs();
     ui.horizontal(|ui| {
@@ -66,6 +73,18 @@ pub fn show(form: &mut Form, ui: &mut Ui, build: &Build) -> bool {
                     ui.add_space(8.0);
                 }
                 show_job(ui, job);
+            }
+            match build.described() {
+                Ok(managers) if managers.is_empty() => {}
+                Ok(managers) => {
+                    ui.add_space(8.0);
+                    let text = t("The descriptions for {} are in the same folder.");
+                    widgets::small(ui, &fill(text, &[&managers.join(", ")]), palette(ui.ctx()).muted);
+                }
+                Err(e) => {
+                    ui.add_space(8.0);
+                    widgets::small(ui, &e, palette(ui.ctx()).danger);
+                }
             }
         });
     }
@@ -120,28 +139,27 @@ fn format_name(format: Format) -> &'static str {
     }
 }
 
-fn formats(form: &mut Form, ui: &mut Ui) {
-    let path = "build.formats";
+/// Several choices in a list. Without any, `usual` applies.
+fn chips(form: &mut Form, ui: &mut Ui, path: &str, choices: &[(&str, &str)], usual: &str) {
     form.row(ui, path, |form, ui| {
         let mut chosen = edit::texts(&form.document.toml, path);
-        if chosen.is_empty() {
-            chosen.push(Format::Installer.key().to_owned());
+        if chosen.is_empty() && !usual.is_empty() {
+            chosen.push(usual.to_owned());
         }
         controls::flow(ui, |ui| {
-            for format in Format::ALL {
-                let on = chosen.iter().any(|c| c == format.key());
-                let help = crate::catalog::help_for_value(path, format.key());
-                if !controls::chip(ui, format_name(format), on).on_hover_text(help).clicked() {
+            for (key, name) in choices {
+                let on = chosen.iter().any(|c| c == key);
+                let help = crate::catalog::help_for_value(path, key);
+                if !controls::chip(ui, name, on).on_hover_text(help).clicked() {
                     continue;
                 }
                 if on {
-                    chosen.retain(|c| c != format.key())
+                    chosen.retain(|c| c != key)
                 } else {
-                    chosen.push(format.key().to_owned())
+                    chosen.push((*key).to_owned())
                 }
-                let usual = chosen.is_empty() || chosen == [Format::Installer.key()];
                 let list: Array = chosen.iter().map(String::as_str).collect();
-                form.choose(path, list, usual);
+                form.choose(path, list, chosen.is_empty() || chosen == [usual]);
             }
         });
     });

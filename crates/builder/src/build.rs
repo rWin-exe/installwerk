@@ -25,27 +25,21 @@ use std::{
     path::{Path, PathBuf},
 };
 
-/// The prebuilt programs that every installer starts with, one per system.
+/// The folder with the prebuilt programs that every installer starts with, one per system.
 #[derive(Clone, Debug)]
-pub struct Runtimes(PathBuf);
+pub struct Runtimes(Option<PathBuf>);
 
 impl Runtimes {
     pub fn new(folder: impl Into<PathBuf>) -> Self {
-        Runtimes(folder.into())
+        Runtimes(Some(folder.into()))
     }
 
     /// Next to the running program or, for people who develop Installwerk, in the source folder.
-    pub fn find() -> Result<Runtimes> {
+    pub fn find() -> Runtimes {
         let beside = std::env::current_exe().ok().and_then(|e| Some(e.parent()?.join("runtimes")));
         let source = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../runtimes");
-        std::env::var_os("INSTALLWERK_RUNTIMES")
-            .map(PathBuf::from)
-            .into_iter()
-            .chain(beside)
-            .chain([source])
-            .find(|p| p.is_dir())
-            .map(Runtimes)
-            .context("the folder \"runtimes\" is missing; please install Installwerk again")
+        let wanted = std::env::var_os("INSTALLWERK_RUNTIMES").map(PathBuf::from);
+        Runtimes(wanted.into_iter().chain(beside).chain([source]).find(|p| p.is_dir()))
     }
 
     /// The macOS program contains both architectures.
@@ -58,7 +52,11 @@ impl Runtimes {
     }
 
     fn read(&self, target: Platform) -> Result<Vec<u8>> {
-        let path = self.0.join(Self::file_name(target));
+        // Archives and packages can be built without them.
+        let folder = self.0.as_ref();
+        let folder =
+            folder.context("the folder \"runtimes\" is missing; please install Installwerk again")?;
+        let path = folder.join(Self::file_name(target));
         fs::read(&path).with_context(|| {
             format!("this copy of Installwerk cannot build for {target} ({} is missing)", path.display())
         })

@@ -7,7 +7,7 @@ use installwerk_builder::{
     build::{self, Runtimes},
     compile, load,
     project::{self, Format},
-    scaffold,
+    publish, scaffold,
 };
 use installwerk_core::{
     Platform,
@@ -185,13 +185,14 @@ fn build(path: &Path, only: &[Platform], formats: &[Format], fast: bool) -> Resu
     for m in messages.iter().filter(|m| m.severity == Severity::Warning) {
         eprintln!("{}", m.render(&loaded.file.display().to_string(), &loaded.text));
     }
-    let runtimes = Runtimes::find()?;
+    let runtimes = Runtimes::find();
     let level = fast.then_some(Level::Fast);
     let live = std::io::stderr().is_terminal();
     let jobs = build::jobs(&loaded);
     if jobs.is_empty() {
         bail!("none of the chosen forms exists for these systems");
     }
+    let mut finished = Vec::new();
     for (target, format) in jobs {
         let start = Instant::now();
         let built = build::build(&loaded, target, format, level, &runtimes, &mut |done, total| {
@@ -209,6 +210,10 @@ fn build(path: &Path, only: &[Platform], formats: &[Format], fast: bool) -> Resu
             size(built.unpacked),
             start.elapsed().as_secs_f32()
         );
+        finished.push(built);
+    }
+    for file in publish::finish(&loaded, &finished)? {
+        println!("{}", file.strip_prefix(".").unwrap_or(&file).display());
     }
     Ok(true)
 }

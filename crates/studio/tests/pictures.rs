@@ -137,6 +137,20 @@ fn mistakes_are_shown_where_they_are() {
 }
 
 #[test]
+fn forms_and_publishing() {
+    let dir = tempfile::tempdir().unwrap();
+    let project = example(dir.path());
+    let text = fs::read_to_string(&project).unwrap();
+    let text = text.replace("[build]\n", "[build]\nformats = [\"installer\", \"dmg\", \"deb\"]\n")
+        + "\n[publish]\nurl = \"https://acme.example/downloads\"\nmanagers = [\"winget\", \"scoop\"]\n";
+    fs::write(&project, text).unwrap();
+    let mut person = studio(Theme::Light, "de", Some(&project));
+    person.screen.resize(vec2(1320.0, 1240.0), 1.0);
+    person.click("Bauen");
+    check(&mut person, "publish-light-de");
+}
+
+#[test]
 fn requirements_and_own_pages() {
     let dir = tempfile::tempdir().unwrap();
     let project = example(dir.path());
