@@ -1,0 +1,200 @@
+# Roadmap
+
+*[Deutsche Fassung](ROADMAP.de.md)*
+
+This is the working plan for Installwerk. It is worked through from top to bottom; a milestone is
+finished only when everything under "Done when" has been checked on real systems.
+
+## Status
+
+| # | Milestone | State |
+|---|-----------|-------|
+| 0 | Foundation | in progress |
+| 1 | Project file | open |
+| 2 | Package and engine | open |
+| 3 | Setup wizard | open |
+| 4 | Build anywhere | open |
+| 5 | System integration | open |
+| 6 | Studio, the visual editor | open |
+| 7 | Requirements and custom pages | open |
+| 8 | More package formats | open |
+| 9 | Signing and updates | open |
+| 10 | Version 1.0 | open |
+
+## Goal
+
+One short, readable project file. One command, or one click. Finished installers for Windows, macOS
+and Linux, built on whichever of the three you happen to use.
+
+**A first installer takes five minutes.** Point Installwerk at the folder that contains your
+program, answer four questions, press *Build*. Everything else has a sensible default.
+
+### Principles
+
+1. **Simple things stay simple.** A working project needs a name, a version and a folder. No
+   scripting language, no generated IDs, no list of every file.
+2. **Safe by design.** Every change is written down before it is made. A failed or cancelled
+   installation leaves the computer as it was. The uninstaller removes exactly what was installed
+   and never deletes a folder blindly.
+3. **One definition, every mode.** The same project drives the graphical wizard, the text mode for
+   servers and the silent mode for automation.
+4. **Small and self-contained.** Nothing has to be present on the target computer: no runtime, no
+   graphics driver, no scripting host. The size budget is enforced in CI.
+5. **Accessible from the start.** Keyboard, screen reader, high resolution and dark mode are part of
+   the first version, not an afterthought.
+6. **Everything is free.** There are no paid tiers and no feature gates.
+
+### Deliberately out of scope
+
+Licence keys and trial versions, virtualisation, a scripting language of our own, online component
+stores, 32-bit systems, advertising or bundled offers. Ideas that only a few projects need belong
+into a command that the installer runs, not into Installwerk itself.
+
+## Architecture
+
+```
+ installwerk.toml ──► builder ──► runtime for the target + package ──► finished installer
+        ▲                                     │
+   Studio / CLI                               ├─ wizard     (window)
+                                              ├─ text mode  (terminal, servers)
+                                              ├─ silent     (automation)
+                                              └─ uninstall / repair
+```
+
+| Crate | Task |
+|-------|------|
+| `core` | What builder and runtime share: package container, manifest, placeholders, languages |
+| `ui` | Window, renderer, theme, widgets and the wizard itself |
+| `runtime` | The program inside every installer: engine, rollback, uninstall, the three modes |
+| `builder` | Reads and checks the project, compresses files, writes the output formats |
+| `cli` | The `installwerk` command |
+| `studio` | The visual editor; it shows the *real* wizard as live preview |
+
+The reasons behind the larger choices are recorded in [docs/decisions.md](docs/decisions.md).
+
+## Milestones
+
+### 0 · Foundation
+
+- [x] Repository, licence, contribution and security notes
+- [x] Workspace, formatting and lint rules
+- [ ] Continuous integration on Windows, macOS and Linux
+
+**Done when** an empty workspace builds and tests on all three systems.
+
+### 1 · Project file
+
+- [ ] `installwerk.toml`: app, files, components, options, shortcuts, design, build
+- [ ] File patterns with excludes, resolved again on every build
+- [ ] Placeholders that mean the right thing on every system (`{app}`, `{desktop}`, `{data}` …)
+- [ ] Error messages with line, reason and a suggested fix
+- [ ] JSON Schema for completion and help in editors
+- [ ] `installwerk new` – inspects a folder and asks four questions
+- [ ] `installwerk check` – human-readable and as JSON lines
+
+**Done when** a ten-line project passes, and every wrong project in the test collection produces a
+message that names the line and the remedy.
+
+### 2 · Package and engine
+
+- [ ] Package container: LZMA2 in parallel blocks, duplicate files stored once, checksums throughout
+- [ ] Plan first, then act: folders, files, links and rights as undoable steps
+- [ ] Journal written ahead of every step; rollback on error, cancel or power loss
+- [ ] Upgrade in place, removal of files the new version no longer ships, downgrade protection
+- [ ] Settings files of the user are never overwritten or deleted silently
+- [ ] Uninstall and repair from the installation record
+- [ ] Silent mode, documented exit codes, log file always on, `--dry-run`, `--list`, `--extract`, `--verify`
+
+**Done when** a test interrupts an installation after *every single step* and the folder tree
+afterwards is identical to the one before.
+
+### 3 · Setup wizard
+
+- [ ] Own window layer with software rendering, no graphics driver needed
+- [ ] Theme: light, dark, accent colour, logo and banner; sharp at every scale factor
+- [ ] Pages: welcome, licence, installation type and folder, components, options, progress, finish
+- [ ] Two styles: *guided* (step by step) and *express* (one page, one click)
+- [ ] Fully usable with keyboard and screen reader
+- [ ] Languages with automatic detection and switching inside the wizard
+- [ ] Text mode with the same questions when there is no display
+- [ ] Image comparison tests for every page
+
+**Done when** all pages are checked in light and dark, at 100 % and 200 %, in every language, and the
+wizard can be completed without a mouse.
+
+### 4 · Build anywhere
+
+- [ ] Windows: `.exe` with icon, version details and manifest, for x64 and ARM64
+- [ ] macOS: app bundle for Intel and Apple Silicon
+- [ ] Linux: one executable file for x64 and ARM64
+- [ ] Icons converted from one PNG or SVG
+- [ ] Same input, same output: reproducible builds
+- [ ] Continuous test: build on each system for all systems, then install, upgrade and uninstall there
+
+**Done when** installers built on Linux, Windows and macOS install and uninstall cleanly on all three.
+
+### 5 · System integration
+
+- [ ] Shortcuts in menu, desktop and autostart
+- [ ] File types and link schemes (`myapp://`)
+- [ ] `PATH`, environment variables, Windows registry
+- [ ] Background services on all three systems
+- [ ] Commands before and after installation, each with an optional counterpart for uninstalling
+- [ ] Running programs are detected by their exact path, closed on request
+- [ ] Just me or all users; only the engine runs with administrator rights, never the window
+- [ ] "Start now" launches the program with normal rights
+
+**Done when** each entry has a test that installs, checks, removes and compares with the state before.
+
+### 6 · Studio
+
+- [ ] Start page: new from folder, open, recent projects, examples
+- [ ] Six areas: App, Files, Integration, Appearance, Updates and signing, Build
+- [ ] Live preview with the real wizard; switch system, language, light and dark
+- [ ] Text view of the same file, comments and layout stay untouched
+- [ ] Problem list with jump to the field and one-click fixes
+- [ ] Build, test run without changes, test installation
+- [ ] Undo and redo, search across all settings
+- [ ] English and German
+
+**Done when** a newcomer gets from a program folder to a working installer without documentation.
+
+### 7 · Requirements and custom pages
+
+- [ ] Detect, download, verify and install required software; catalogue of common ones
+- [ ] Minimum system version, memory and disk space with clear messages
+- [ ] Custom pages: text, number, password, choice, folder, checkbox, with validation
+- [ ] Answers file: save, reuse, generate a template
+- [ ] Settings written into INI, JSON and TOML files or templates
+
+### 8 · More package formats
+
+- [ ] Portable `.zip` and `.tar.gz`
+- [ ] `.deb` and `.rpm`, written without system tools
+- [ ] `.dmg` with background image
+- [ ] Manifests for the common package managers
+
+### 9 · Signing and updates
+
+- [ ] Signing command for every tool, covering installer, uninstaller and helpers
+- [ ] macOS signing and notarisation from every system
+- [ ] Update feed as static files, signed; check, download and install from the installed program
+- [ ] Key handling that beginners cannot get wrong
+
+### 10 · Version 1.0
+
+- [ ] Installwerk installs itself with Installwerk
+- [ ] Documentation site with guide, reference and recipes
+- [ ] Ready-made action for continuous integration
+- [ ] Review of security, accessibility and translations
+- [ ] Stable project file: projects written for 1.0 keep working
+
+## Risks and how they are handled
+
+| Risk | Answer |
+|------|--------|
+| Virus scanners distrust unknown installers | No runtime packers, no hidden helper processes, one stable runtime binary per release, signing covers every part |
+| Rights elevation is a target for attacks | Window and engine are separate processes; the engine checks the package again and trusts no writable folder |
+| System behaviour differs | Every feature is tested on the real system in CI, not only simulated |
+| The project grows too large | Size budget in CI, written list of things we do not do |
+| Right-to-left scripts | Not supported by the text layout yet; such languages are left out until they display correctly |

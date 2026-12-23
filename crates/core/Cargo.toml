@@ -1,0 +1,25 @@
+[package]
+name = "installwerk-core"
+description = "Package format and shared types of Installwerk"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[features]
+# Needed by the builder only; the runtime just reads packages.
+write = ["lzma-rust2/encoder"]
+
+[dependencies]
+anyhow.workspace = true
+lzma-rust2.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+sha2.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true
+
+[lints]
+workspace = true
