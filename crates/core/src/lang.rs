@@ -13,13 +13,38 @@ macro_rules! languages {
     ($($code:literal $name:literal)*) => {
         /// Code and own name of every language.
         pub const LANGUAGES: &[(&str, &str)] = &[$(($code, $name)),*];
+        /// The builder puts the chosen languages into the package, so installers only need English.
+        #[cfg(not(feature = "write"))]
+        const SOURCES: &[&str] = &[include_str!("../lang/en.json")];
+        #[cfg(feature = "write")]
         const SOURCES: &[&str] = &[$(include_str!(concat!("../lang/", $code, ".json"))),*];
     };
 }
 
 languages! {
     "en" "English"
+    "cs" "Čeština"
+    "da" "Dansk"
     "de" "Deutsch"
+    "es" "Español"
+    "fr" "Français"
+    "it" "Italiano"
+    "hu" "Magyar"
+    "nl" "Nederlands"
+    "nb" "Norsk"
+    "pl" "Polski"
+    "pt-BR" "Português (Brasil)"
+    "ro" "Română"
+    "fi" "Suomi"
+    "sv" "Svenska"
+    "tr" "Türkçe"
+    "el" "Ελληνικά"
+    "ru" "Русский"
+    "uk" "Українська"
+    "ja" "日本語"
+    "ko" "한국어"
+    "zh-CN" "简体中文"
+    "zh-TW" "繁體中文"
 }
 
 macro_rules! messages {
@@ -185,10 +210,29 @@ messages! {
     RunningClose "running_close"
 }
 
-fn table(index: usize) -> &'static HashMap<String, String> {
+fn table(index: usize) -> Option<&'static HashMap<String, String>> {
     static TABLES: [OnceLock<HashMap<String, String>>; SOURCES.len()] =
         [const { OnceLock::new() }; SOURCES.len()];
-    TABLES[index].get_or_init(|| serde_json::from_str(SOURCES[index]).expect("language files are tested"))
+    let table = TABLES.get(index)?;
+    Some(table.get_or_init(|| serde_json::from_str(SOURCES[index]).expect("language files are tested")))
+}
+
+/// Texts by language, then by key.
+pub type Texts = BTreeMap<String, BTreeMap<String, String>>;
+
+/// All texts of these languages, with the changes of the project on top.
+#[cfg(feature = "write")]
+pub fn complete(languages: &[String], changes: &Texts) -> Texts {
+    let mut all = Texts::new();
+    for code in languages {
+        let known = index(code).filter(|i| *i > 0).and_then(table).into_iter().flatten();
+        let mut texts: BTreeMap<_, _> = known.map(|(key, text)| (key.clone(), text.clone())).collect();
+        texts.extend(changes.get(code).cloned().unwrap_or_default());
+        if !texts.is_empty() {
+            all.insert(code.clone(), texts);
+        }
+    }
+    all
 }
 
 fn index(code: &str) -> Option<usize> {
@@ -204,7 +248,7 @@ pub struct Language {
 }
 
 impl Language {
-    pub fn new(code: &str, changes: &BTreeMap<String, BTreeMap<String, String>>) -> Self {
+    pub fn new(code: &str, changes: &Texts) -> Self {
         Language {
             code: code.to_owned(),
             index: index(code).unwrap_or(0),
@@ -216,8 +260,8 @@ impl Language {
         let key = msg.key();
         self.changes
             .get(key)
-            .or_else(|| table(self.index).get(key))
-            .or_else(|| table(0).get(key))
+            .or_else(|| table(self.index)?.get(key))
+            .or_else(|| table(0)?.get(key))
             .map_or(key, String::as_str)
     }
 
@@ -244,18 +288,21 @@ impl Language {
 
 /// `1.5 MB`, or `1,5 MB` where people write numbers with a comma.
 pub fn size(bytes: u64, language: &str) -> String {
-    const UNITS: [&str; 4] = ["KB", "MB", "GB", "TB"];
+    let base = language.split(['-', '_']).next().unwrap_or_default();
+    // In French, bytes are called octets.
+    const FRENCH: [&str; 4] = ["Ko", "Mo", "Go", "To"];
+    const USUAL: [&str; 4] = ["KB", "MB", "GB", "TB"];
+    let units = if base == "fr" { FRENCH } else { USUAL };
     let mut value = bytes as f64 / 1000.0;
     let mut unit = 0;
-    while value >= 999.5 && unit < UNITS.len() - 1 {
+    while value >= 999.5 && unit < units.len() - 1 {
         value /= 1000.0;
         unit += 1;
     }
     if value >= 9.95 || unit == 0 {
-        return format!("{:.0} {}", value.ceil(), UNITS[unit]);
+        return format!("{:.0} {}", value.ceil(), units[unit]);
     }
-    let text = format!("{value:.1} {}", UNITS[unit]);
-    let base = language.split(['-', '_']).next().unwrap_or_default();
+    let text = format!("{value:.1} {}", units[unit]);
     if ["", "en", "ja", "ko", "zh", "th", "he", "hi"].contains(&base) { text } else { text.replace('.', ",") }
 }
 
@@ -267,6 +314,18 @@ pub fn is_known(code: &str) -> bool {
 pub fn choose<'a>(preferred: &[String], offered: &'a [String]) -> Option<&'a str> {
     let base = |s: &str| s.split(['-', '_']).next().unwrap_or_default().to_lowercase();
     let same = |a: &str, b: &str| a.replace('_', "-").eq_ignore_ascii_case(b);
+    // Where the name of the language alone does not say enough.
+    let usual = |code: &String| {
+        let small = code.replace('_', "-").to_lowercase();
+        let traditional = ["hant", "-tw", "-hk", "-mo"].iter().any(|part| small.contains(part));
+        match base(&small).as_str() {
+            "zh" if traditional => "zh-TW".to_owned(),
+            "zh" => "zh-CN".to_owned(),
+            "no" | "nn" => "nb".to_owned(),
+            _ => code.clone(),
+        }
+    };
+    let preferred: Vec<String> = preferred.iter().map(usual).collect();
     preferred
         .iter()
         .find_map(|p| {
@@ -276,12 +335,10 @@ pub fn choose<'a>(preferred: &[String], offered: &'a [String]) -> Option<&'a str
         .map(String::as_str)
 }
 
-/// One text in all the given languages, for entries that the builder adds itself.
-pub fn everywhere(msg: Msg, languages: &[String]) -> crate::Text {
-    let none = BTreeMap::new();
-    crate::Text::PerLanguage(
-        languages.iter().map(|l| (l.clone(), Language::new(l, &none).get(msg).to_owned())).collect(),
-    )
+/// One text in all the given languages.
+pub fn everywhere(msg: Msg, languages: &[String], changes: &Texts) -> crate::Text {
+    let text = |code: &String| (code.clone(), Language::new(code, changes).get(msg).to_owned());
+    crate::Text::PerLanguage(languages.iter().map(text).collect())
 }
 
 #[cfg(test)]
@@ -303,11 +360,12 @@ mod tests {
     }
 
     #[test]
+    #[cfg(feature = "write")]
     fn every_language_is_complete() {
-        let english = table(0);
+        let english = table(0).unwrap();
         assert_eq!(english.len(), Msg::ALL.len(), "en.json has unknown keys");
         for (i, (code, _)) in LANGUAGES.iter().enumerate() {
-            let own = table(i);
+            let own = table(i).unwrap();
             for msg in Msg::ALL {
                 let key = msg.key();
                 let text = own.get(key).unwrap_or_else(|| panic!("{code}.json lacks \"{key}\""));
@@ -330,6 +388,22 @@ mod tests {
         assert_eq!(choose(&list(&["de-AT", "en"]), &offered), Some("de"));
         assert_eq!(choose(&list(&["fr", "pt_PT"]), &offered), Some("pt-BR"));
         assert_eq!(choose(&list(&["ja"]), &offered), Some("en"));
+        let offered = list(&["en", "nb", "zh-CN", "zh-TW"]);
+        assert_eq!(choose(&list(&["zh_HK.UTF-8"]), &offered), Some("zh-TW"));
+        assert_eq!(choose(&list(&["zh-Hant-TW"]), &offered), Some("zh-TW"));
+        assert_eq!(choose(&list(&["zh"]), &offered), Some("zh-CN"));
+        assert_eq!(choose(&list(&["nn_NO"]), &offered), Some("nb"));
+    }
+
+    /// A finished installer only has English built in and gets everything else from its package.
+    #[test]
+    #[cfg(feature = "write")]
+    fn packages_contain_their_languages() {
+        let changes = [("de".to_owned(), [("next".to_owned(), "Los".to_owned())].into())].into();
+        let texts = complete(&["en".into(), "de".into()], &changes);
+        assert_eq!(texts.keys().collect::<Vec<_>>(), ["de"]);
+        assert_eq!((texts["de"]["next"].as_str(), texts["de"]["back"].as_str()), ("Los", "Zurück"));
+        assert_eq!(texts["de"].len(), Msg::ALL.len());
     }
 
     #[test]

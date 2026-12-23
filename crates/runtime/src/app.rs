@@ -497,7 +497,13 @@ fn update(args: &Args, package: Package, state: &Path) -> Result<u8> {
     let observer: &dyn Observer = if quiet { &Quiet } else { &line };
     let loaded = update::load(&package.manifest, &release, observer, &log)?;
     line.end();
-    loaded.install(if quiet { &["--silent"] } else { &["--text", "--yes"] })
+    let code = loaded.install(if quiet { &["--silent"] } else { &["--text", "--yes"] })?;
+    // This very program has just been replaced. Windows can only delete it after its end.
+    let old = state.join(engine::UNINSTALLER).with_extension(engine::REPLACED);
+    if old.is_file() {
+        let _ = sys::discard_program(&old);
+    }
+    Ok(code)
 }
 
 /// Without a window, open programs are only asked to close. Whoever has unsaved work keeps it.

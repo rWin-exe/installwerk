@@ -18,6 +18,7 @@ use image::{
 use installwerk_core::{
     Manifest, Os, Platform,
     container::{Content, Level, Source, Writer},
+    lang,
     manifest::Image,
     placeholder,
 };
@@ -239,6 +240,7 @@ fn write_package<W: Write>(
     progress: &mut dyn FnMut(u64, u64),
 ) -> Result<W> {
     let Compiled { mut manifest, icon, banner, groups, software, .. } = compiled;
+    manifest.texts = lang::complete(&manifest.languages, &manifest.texts);
     let size = |s: &Source| match &s.content {
         Content::File(p) => p.metadata().map_or(0, |m| m.len()),
         Content::Bytes(b) => b.len() as u64,

@@ -57,6 +57,7 @@ project also becomes a portable archive, a disk image for macOS, and a `.deb` or
 - **Made for beginners.** Point it at your program folder; mistakes are explained, and most of them are
   fixed with one click.
 - **One project, three systems.** Build everything on the computer you already have.
+- **At home everywhere.** The wizard speaks 23 languages and chooses the one of the computer.
 - **Up to the finished download.** Signatures with any certificate, descriptions for package managers, and
   updates that installed programs load themselves, all with nothing but ordinary web space.
 - **Leaves no mess.** Every change is recorded before it is made. A cancelled installation is rolled

@@ -756,7 +756,7 @@ impl Compiler<'_> {
         m.updates = Some(Updates { feed, key });
         if publish.updates == Updating::Daily {
             let id = "update-check";
-            let label = lang::everywhere(Msg::NewsOption, &m.languages);
+            let label = lang::everywhere(Msg::NewsOption, &m.languages, &m.texts);
             m.options.push(manifest::Choice { id: id.into(), label, selected: true });
             m.shortcuts.push(Shortcut {
                 place: Place::Autostart,
@@ -803,7 +803,7 @@ impl Compiler<'_> {
                     Some(option) => option.selected |= selected,
                     None => m.options.push(manifest::Choice {
                         id: id.into(),
-                        label: lang::everywhere(label, &m.languages),
+                        label: lang::everywhere(label, &m.languages, &m.texts),
                         selected,
                     }),
                 }

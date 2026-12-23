@@ -73,6 +73,8 @@ pub struct Installer<'a> {
     pub log: &'a Log,
 }
 
+/// Ending of an old uninstaller that is being replaced.
+pub const REPLACED: &str = "iw-old";
 /// Name of the uninstaller in the state folder.
 pub const UNINSTALLER: &str = if cfg!(windows) { "uninstall.exe" } else { "uninstall" };
 /// Its package, where that cannot be attached to the program.
@@ -168,7 +170,9 @@ impl Installer<'_> {
                 crate::sys::remove_caches(&touched);
                 remove_folders(plan.old_folders.iter());
                 self.log.write("finished");
-                Ok(Done { restart: restart || !left.is_empty() })
+                // The old uninstaller may still run, because it has started this update. That alone is no
+                // reason to restart the computer.
+                Ok(Done { restart: restart || left.iter().any(|p| !p.starts_with(&state)) })
             }
             Err(error) => {
                 self.log.write(format!("failed: {error:#}"));
@@ -420,7 +424,7 @@ fn put_aside(path: &Path, backup: Option<&Path>) -> Result<()> {
 /// Writes a single file through the journal.
 fn replace(journal: &mut Journal, path: &Path, bytes: &[u8]) -> Result<()> {
     if path.symlink_metadata().is_ok() {
-        let backup = path.with_extension("iw-old");
+        let backup = path.with_extension(REPLACED);
         remove_file(&backup).map_err(|e| explain(e, "replace", &backup))?;
         journal.announce([journal::Change::Aside { path: path.to_owned(), backup: backup.clone() }])?;
         put_aside(path, Some(&backup))?;
@@ -520,6 +524,7 @@ pub fn uninstall(
     for folder in [state, &personal] {
         let _ = remove_file(&folder.join(crate::update::MEMORY_FILE));
     }
+    let _ = remove_file(&uninstaller.with_extension(REPLACED));
     if personal != state {
         let _ = fs::remove_dir(&personal);
     }

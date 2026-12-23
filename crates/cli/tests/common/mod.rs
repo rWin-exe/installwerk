@@ -102,7 +102,7 @@ impl Test {
         }
         let folder = self.path("unpacked").join(installer.file_stem().unwrap());
         fs::create_dir_all(&folder).unwrap();
-        let status = Command::new("unzip").arg("-q").arg(installer).arg("-d").arg(&folder).status().unwrap();
+        let status = Command::new("ditto").args(["-x", "-k"]).arg(installer).arg(&folder).status().unwrap();
         assert!(status.success());
         let bundle = fs::read_dir(&folder).unwrap().next().unwrap().unwrap().path();
         assert!(bundle.to_string_lossy().ends_with(".app"));

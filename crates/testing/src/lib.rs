@@ -151,16 +151,22 @@ fn is_operable(node: &Node) -> bool {
     )
 }
 
+/// Writes what is on the screen into a PNG file.
+pub fn save(screen: &Offscreen, path: &Path) {
+    let (width, height, pixels) = screen.image();
+    std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+    let mut encoder = png::Encoder::new(BufWriter::new(File::create(path).unwrap()), width, height);
+    encoder.set_color(png::ColorType::Rgb);
+    encoder.set_compression(png::Compression::High);
+    encoder.write_header().unwrap().write_image_data(&pixels).unwrap();
+}
+
 /// Compares the last frame with a stored picture. Tiny differences between processors do not matter.
 /// With `UPDATE_IMAGES=1` the picture is replaced instead.
 pub fn compare(screen: &Offscreen, path: &Path) {
     let (width, height, pixels) = screen.image();
     if std::env::var_os("UPDATE_IMAGES").is_some() {
-        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
-        let mut encoder = png::Encoder::new(BufWriter::new(File::create(path).unwrap()), width, height);
-        encoder.set_color(png::ColorType::Rgb);
-        encoder.set_compression(png::Compression::High);
-        encoder.write_header().unwrap().write_image_data(&pixels).unwrap();
+        save(screen, path);
         return;
     }
     let name = path.display();

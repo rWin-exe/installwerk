@@ -118,7 +118,7 @@ impl Layout<'_> {
             line("Actions", "uninstall;");
             out.push_str("\n[Desktop Action uninstall]\n");
             let mut line = |key: &str, value: &str| out.push_str(&format!("{key}={}\n", escape(value)));
-            localized(&mut line, "Name", &lang::everywhere(Msg::Remove, &m.languages));
+            localized(&mut line, "Name", &lang::everywhere(Msg::Remove, &m.languages, &m.texts));
             line("Exec", &quote(uninstaller));
         }
         Ok(out)

@@ -219,6 +219,23 @@ fn application() -> Project {
     project
 }
 
+/// Looks up every name, because the file system of disk images writes umlauts in another way.
+fn compare_folders(expected: &Path, found: &Path) {
+    let count = |folder: &Path| fs::read_dir(folder).unwrap().count();
+    assert_eq!(count(expected), count(found), "{}", found.display());
+    for entry in fs::read_dir(expected).unwrap().map(Result::unwrap) {
+        let (from, to) = (entry.path(), found.join(entry.file_name()));
+        let kind = entry.file_type().unwrap();
+        if kind.is_symlink() {
+            assert_eq!(fs::read_link(from).unwrap(), fs::read_link(to).unwrap());
+        } else if kind.is_dir() {
+            compare_folders(&from, &to);
+        } else {
+            assert!(fs::read(&from).unwrap() == fs::read(&to).unwrap(), "{}", to.display());
+        }
+    }
+}
+
 #[test]
 fn disk_images_contain_the_application() {
     let project = application();
@@ -239,7 +256,7 @@ fn disk_images_contain_the_application() {
     let result = std::panic::catch_unwind(|| {
         let device = attached.split_whitespace().find(|w| w.starts_with("/dev/disk")).unwrap();
         run("fsck_hfs", &["-n", "-f", &device.replace("/dev/disk", "/dev/rdisk")], folder);
-        run("diff", &["-r", "dist/Acme Notes.app", "mounted/Acme Notes.app"], folder);
+        compare_folders(&project.path("dist/Acme Notes.app"), &mounted.join("Acme Notes.app"));
         assert_eq!(fs::read_link(mounted.join("Applications")).unwrap(), Path::new("/Applications"));
         assert_eq!(run("mounted/Acme Notes.app/Contents/MacOS/notes", &[], folder), "hello\n");
         assert!(run("diskutil", &["info", place], folder).contains("Acme Notes"));

@@ -9,7 +9,7 @@ use installwerk_core::{
     manifest::{Alternative, Choice, Component, Data, Entry, Form, Kind, Question, Scope, Style, When},
     record::{Choices, Stage},
 };
-use installwerk_testing::compare;
+use installwerk_testing::{compare, save};
 use installwerk_ui::{
     egui::{Context, Theme},
     offscreen::Offscreen,
@@ -143,7 +143,7 @@ fn manifest() -> Manifest {
     for (id, msg, selected) in
         [("shortcut-desktop", Msg::OptionDesktop, true), ("shortcut-autostart", Msg::OptionAutostart, false)]
     {
-        let label = lang::everywhere(msg, &m.languages);
+        let label = lang::everywhere(msg, &m.languages, &m.texts);
         m.options.push(Choice { id: id.into(), label, selected });
     }
     m
@@ -378,4 +378,27 @@ fn express_style() {
     Scene::new(express.clone(), fresh(), Theme::Light, 1.0, "en").compare("express-light-en");
     let mut scene = Scene::new(express, fresh(), Theme::Dark, 2.0, "de");
     scene.compare("express-dark-de-200");
+}
+
+/// Not a test but a tool for translators: draws the pages of every language into `target/languages`.
+/// `cargo test -p installwerk-ui --test wizard -- --ignored every_language`
+#[test]
+#[ignore = "draws pictures to look at"]
+fn every_language() {
+    let folder = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../target/languages");
+    for (code, _) in lang::LANGUAGES {
+        for (name, page, purpose) in [
+            ("1", Page::Welcome, fresh()),
+            ("2", Page::Installed, installed("1.4.0")),
+            ("3", Page::Folder, fresh()),
+            ("4", Page::Components, fresh()),
+            ("5", Page::Options, fresh()),
+            ("6", Page::Remove, Purpose::Remove),
+        ] {
+            let mut scene = Scene::new(manifest(), purpose, Theme::Light, 1.0, code);
+            scene.wizard.show(page);
+            scene.settle();
+            save(&scene.screen, &folder.join(format!("{code}-{name}.png")));
+        }
+    }
 }

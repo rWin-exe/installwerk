@@ -184,7 +184,8 @@ fn installers_from_other_systems_work() {
     let mut count = 0;
     for origin in fs::read_dir(folder).unwrap().map(|e| e.unwrap().path()) {
         for file in fs::read_dir(&origin).unwrap().map(|e| e.unwrap().path()) {
-            if !file.to_string_lossy().contains(&wanted) {
+            let name = file.file_name().unwrap().to_string_lossy();
+            if !name.contains("-Setup-") || !name.contains(&wanted) {
                 continue;
             }
             println!("{}", file.display());

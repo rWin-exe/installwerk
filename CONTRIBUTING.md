@@ -27,6 +27,16 @@ cargo clippy --all-targets -- -D warnings
 - Everything the installer changes on a system must be undone by rollback and by uninstalling.
 - Messages to users are written in plain language, without internal terms.
 
+## Translations
+
+Every language of the wizard is one file in `crates/core/lang`. For a new one, copy `en.json`, translate the
+values and enter the language in `crates/core/src/lang.rs`; tests tell what is missing. This draws all pages
+in all languages into `target/languages`, where texts that are too long are easy to find:
+
+```sh
+cargo test -p installwerk-ui --test wizard -- --ignored every_language
+```
+
 ## Conduct
 
 Be friendly and factual. Assume good intentions, and criticise the code, not the person.

@@ -2,7 +2,11 @@
 //!
 //! Paths use `/` and may contain placeholders; the runtime turns them into real paths.
 
-use crate::{Platform, Text, lang::Msg, update::Updates};
+use crate::{
+    Platform, Text,
+    lang::{Msg, Texts},
+    update::Updates,
+};
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -45,9 +49,9 @@ pub struct Manifest {
     pub updates: Option<Updates>,
     /// Languages offered in the wizard, the first one is used when nothing matches.
     pub languages: Vec<String>,
-    /// Texts of the wizard that the project replaces: language, then key.
+    /// Texts of the wizard, except for those in English that the project has not changed.
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
-    pub texts: BTreeMap<String, BTreeMap<String, String>>,
+    pub texts: Texts,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]

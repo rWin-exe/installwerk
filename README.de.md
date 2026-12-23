@@ -59,6 +59,7 @@ für macOS und Pakete im Format `.deb` oder `.rpm`.
 - **Für Einsteiger gemacht.** Programmordner auswählen, fertig. Fehler werden erklärt, und die meisten
   sind mit einem Klick behoben.
 - **Ein Projekt, drei Systeme.** Alles auf dem Rechner bauen, den du ohnehin hast.
+- **Überall zu Hause.** Der Assistent spricht 23 Sprachen und nimmt von selbst die des Computers.
 - **Bis zum fertigen Download.** Signaturen mit jedem Zertifikat, Beschreibungen für Paketverwaltungen und
   Updates, die installierte Programme selbst laden, alles mit gewöhnlichem Webspace.
 - **Hinterlässt keine Reste.** Jede Änderung wird notiert, bevor sie passiert. Bricht eine Installation

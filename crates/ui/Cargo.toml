@@ -21,6 +21,7 @@ winit = { version = "0.30", default-features = false, features = ["rwh_06", "x11
 rfd = { version = "0.18", default-features = false }
 
 [dev-dependencies]
+installwerk-core = { workspace = true, features = ["write"] }
 installwerk-testing.workspace = true
 png = "0.18"
 tempfile.workspace = true
