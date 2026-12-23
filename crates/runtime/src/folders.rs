@@ -23,10 +23,10 @@ impl Folders {
 
     /// Fills the placeholders of a text, for example of an argument.
     pub fn fill(&self, template: &str) -> Result<String> {
-        placeholder::expand(template, |name| {
+        Ok(placeholder::expand(template, |name| {
             let folder = if name == "app" { Some(self.app.clone()) } else { sys::folder(name, self.scope) };
             folder.map(|f| f.to_string_lossy().into_owned())
-        })
+        })?)
     }
 
     /// Turns `{app}/bin/notes` into a path in the notation of this system.
