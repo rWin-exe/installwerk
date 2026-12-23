@@ -11,8 +11,8 @@ finished only when everything under "Done when" has been checked on real systems
 |---|-----------|-------|
 | 0 | Foundation | done |
 | 1 | Project file | done |
-| 2 | Package and engine | in progress |
-| 3 | Setup wizard | open |
+| 2 | Package and engine | done |
+| 3 | Setup wizard | in progress |
 | 4 | Build anywhere | open |
 | 5 | System integration | open |
 | 6 | Studio, the visual editor | open |
@@ -98,12 +98,12 @@ message that names the line and the remedy.
 ### 2 · Package and engine
 
 - [x] Package container: LZMA2 in parallel blocks, duplicate files stored once, checksums throughout
-- [ ] Plan first, then act: folders, files, links and rights as undoable steps
-- [ ] Journal written ahead of every step; rollback on error, cancel or power loss
-- [ ] Upgrade in place, removal of files the new version no longer ships, downgrade protection
-- [ ] Settings files of the user are never overwritten or deleted silently
-- [ ] Uninstall and repair from the installation record
-- [ ] Silent mode, documented exit codes, log file always on, `--dry-run`, `--list`, `--extract`, `--verify`
+- [x] Plan first, then act: folders, files, links and rights as undoable steps
+- [x] Journal written ahead of every step; rollback on error, cancel or power loss
+- [x] Upgrade in place, removal of files the new version no longer ships, downgrade protection
+- [x] Settings files of the user are never overwritten or deleted silently
+- [x] Uninstall and repair from the installation record
+- [x] Silent mode, documented exit codes, log file always on, `--dry-run`, `--list`, `--extract`, `--verify`
 
 **Done when** a test interrupts an installation after *every single step* and the folder tree
 afterwards is identical to the one before.

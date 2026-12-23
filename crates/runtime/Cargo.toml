@@ -1,0 +1,41 @@
+[package]
+name = "installwerk-runtime"
+description = "The program inside every installer built with Installwerk"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[[bin]]
+name = "installwerk-runtime"
+path = "src/main.rs"
+
+[dependencies]
+anyhow.workspace = true
+installwerk-core.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+
+[target.'cfg(unix)'.dependencies]
+libc = "0.2"
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.61", features = [
+  "Win32_Foundation",
+  "Win32_Globalization",
+  "Win32_Security",
+  "Win32_Storage_FileSystem",
+  "Win32_System_Com",
+  "Win32_System_Console",
+  "Win32_System_LibraryLoader",
+  "Win32_System_Threading",
+  "Win32_UI_Shell",
+] }
+
+[dev-dependencies]
+installwerk-core = { workspace = true, features = ["write"] }
+tempfile.workspace = true
+
+[lints]
+workspace = true

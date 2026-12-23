@@ -1,5 +1,6 @@
 //! Turns a project file into installers.
 
+pub mod build;
 pub mod compile;
 pub mod diagnostic;
 pub mod files;

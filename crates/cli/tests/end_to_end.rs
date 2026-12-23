@@ -1,0 +1,198 @@
+//! The whole way on the real system: create a project, build it, install, upgrade, uninstall.
+//!
+//! Uses the runtimes in the folder `INSTALLWERK_RUNTIMES`, if set. Otherwise the runtime is compiled first.
+
+use std::{
+    env, fs,
+    path::{Path, PathBuf},
+    process::{Command, Output},
+    sync::OnceLock,
+    time::{Duration, Instant},
+};
+use tempfile::TempDir;
+
+const EXE: &str = env::consts::EXE_SUFFIX;
+
+fn runtimes() -> &'static Path {
+    static FOLDER: OnceLock<PathBuf> = OnceLock::new();
+    FOLDER.get_or_init(|| {
+        if let Some(folder) = env::var_os("INSTALLWERK_RUNTIMES") {
+            return folder.into();
+        }
+        let status = Command::new(env!("CARGO")).args(["build", "-q", "-p", "installwerk-runtime"]).status();
+        assert!(status.unwrap().success());
+        let built = Path::new(env!("CARGO_BIN_EXE_installwerk")).parent().unwrap();
+        let folder = built.join("test-runtimes");
+        fs::create_dir_all(&folder).unwrap();
+        let name = match env::consts::OS {
+            "macos" => "macos".to_owned(),
+            os => format!("{os}-{}{EXE}", if cfg!(target_arch = "aarch64") { "arm64" } else { "x64" }),
+        };
+        fs::copy(built.join(format!("installwerk-runtime{EXE}")), folder.join(name)).unwrap();
+        folder
+    })
+}
+
+struct Test {
+    dir: TempDir,
+    id: String,
+}
+
+impl Test {
+    fn new(name: &str) -> Test {
+        // The process number keeps parallel runs apart.
+        Test {
+            dir: tempfile::tempdir().unwrap(),
+            id: format!("installwerk-test-{name}-{}", std::process::id()),
+        }
+    }
+
+    fn path(&self, name: &str) -> PathBuf {
+        self.dir.path().join(name)
+    }
+
+    fn write(&self, name: &str, text: &str) {
+        let path = self.path(name);
+        fs::create_dir_all(path.parent().unwrap()).unwrap();
+        fs::write(path, text).unwrap();
+    }
+
+    fn command(&self, program: impl AsRef<Path>, args: &[&str]) -> Output {
+        let mut command = Command::new(program.as_ref());
+        command.args(args).current_dir(self.dir.path()).env("INSTALLWERK_RUNTIMES", runtimes());
+        if cfg!(unix) {
+            command.env("HOME", self.path("home")).env_remove("XDG_DATA_HOME").env_remove("XDG_CONFIG_HOME");
+        }
+        command.output().unwrap_or_else(|e| panic!("cannot start {}: {e}", program.as_ref().display()))
+    }
+
+    fn installwerk(&self, args: &[&str]) -> String {
+        let out = self.command(env!("CARGO_BIN_EXE_installwerk"), args);
+        let text =
+            format!("{}{}", String::from_utf8_lossy(&out.stdout), String::from_utf8_lossy(&out.stderr));
+        assert!(out.status.success(), "installwerk {args:?} failed:\n{text}");
+        text
+    }
+
+    /// Where the record and the uninstaller are.
+    fn state(&self) -> PathBuf {
+        let base = match env::consts::OS {
+            "windows" => PathBuf::from(env::var_os("LOCALAPPDATA").unwrap()).join("Installwerk"),
+            "macos" => self.path("home/Library/Application Support/Installwerk"),
+            _ => self.path("home/.local/share/installwerk"),
+        };
+        base.join(&self.id)
+    }
+
+    fn build(&self, version: &str) -> PathBuf {
+        let project = self.path("installwerk.toml");
+        let text = fs::read_to_string(&project).unwrap();
+        let line = text.lines().find(|l| l.starts_with("version")).unwrap();
+        fs::write(&project, text.replace(line, &format!("version = \"{version}\""))).unwrap();
+        self.installwerk(&["build", "--fast"]);
+        let mut built = fs::read_dir(self.path("out")).unwrap().map(|e| e.unwrap().path());
+        built
+            .find(|p| p.to_string_lossy().contains(&format!("-{version}-")))
+            .expect("the installer was built")
+    }
+
+    fn run(&self, program: &Path, args: &[&str]) -> i32 {
+        let log = self.path("setup.log");
+        let out = self.command(program, &[args, &["--log", log.to_str().unwrap()]].concat());
+        let text = String::from_utf8_lossy(&out.stderr);
+        if !text.is_empty() {
+            println!("{}: {text}", program.display());
+        }
+        out.status.code().unwrap()
+    }
+}
+
+fn is_native(runtime: &Path) -> bool {
+    let arch = if cfg!(target_arch = "aarch64") { "arm64" } else { "x64" };
+    let name = runtime.file_stem().unwrap().to_string_lossy().into_owned();
+    name == env::consts::OS || name == format!("{}-{arch}", env::consts::OS)
+}
+
+/// Windows deletes the uninstaller a moment after it has ended.
+fn wait_until_gone(path: &Path) -> bool {
+    let start = Instant::now();
+    while path.exists() && start.elapsed() < Duration::from_secs(20) {
+        std::thread::sleep(Duration::from_millis(100));
+    }
+    !path.exists()
+}
+
+#[test]
+fn from_folder_to_installer_and_back() {
+    let t = Test::new("basic");
+    // Any real program will do; the runtime is at hand.
+    let program = format!("dist/acme-notes{EXE}");
+    t.write(&program, "");
+    let runtime = fs::read_dir(runtimes()).unwrap().map(|e| e.unwrap().path());
+    fs::copy(runtime.max_by_key(|p| is_native(p)).unwrap(), t.path(&program)).unwrap();
+    t.write("dist/data/old.txt", "only in version 1");
+    t.write("dist/data/shared.txt", "one");
+    t.write("LICENSE.txt", "Be nice.");
+    fs::create_dir(t.path("home")).unwrap();
+
+    t.installwerk(&["new", "--yes"]);
+    let project = fs::read_to_string(t.path("installwerk.toml")).unwrap();
+    assert!(project.contains("name = \"Acme Notes\""), "{project}");
+    let id = project.lines().find(|l| l.starts_with("id")).unwrap();
+    fs::write(t.path("installwerk.toml"), project.replace(id, &format!("id = \"{}\"", t.id))).unwrap();
+    assert!(t.installwerk(&["check"]).contains("The project is fine."));
+
+    // First version.
+    let app = t.path("place/Acme Notes");
+    let folder = app.to_str().unwrap().to_owned();
+    let one = t.build("1.0");
+    assert_eq!(t.run(&one, &["--verify"]), 0);
+    assert_eq!(t.run(&one, &["--dry-run", "--folder", &folder]), 0);
+    assert!(!app.exists(), "a dry run changes nothing");
+    assert_eq!(t.run(&one, &["--slient"]), 2);
+    assert_eq!(t.run(&one, &["--silent", "--folder", &folder]), 0);
+    let installed = app.join(format!("acme-notes{EXE}"));
+    assert!(t.command(&installed, &["--version"]).status.success(), "the installed program runs");
+    assert!(t.state().join("record.json").exists());
+
+    // Second version, installed over the first one without naming the folder again.
+    fs::remove_file(t.path("dist/data/old.txt")).unwrap();
+    t.write("dist/data/shared.txt", "two");
+    t.write("dist/data/new.txt", "only in version 2");
+    let two = t.build("2.0");
+    assert_eq!(t.run(&two, &["--silent"]), 0);
+    assert_eq!(fs::read_to_string(app.join("data/shared.txt")).unwrap(), "two");
+    assert!(app.join("data/new.txt").exists() && !app.join("data/old.txt").exists());
+    assert_eq!(t.run(&one, &["--silent"]), 5, "older versions are refused");
+
+    // And away.
+    let uninstaller = t.state().join(format!("uninstall{EXE}"));
+    assert_eq!(t.run(&uninstaller, &["--silent"]), 0);
+    assert!(!app.exists(), "the program folder is gone");
+    assert!(wait_until_gone(&t.state()), "the uninstaller is gone");
+    assert_eq!(fs::read_dir(t.path("home")).unwrap().count(), 0, "nothing is left in the home folder");
+    let left: Vec<_> = fs::read_dir(env::temp_dir())
+        .unwrap()
+        .flatten()
+        .filter(|e| {
+            let name = e.file_name().to_string_lossy().into_owned();
+            name.starts_with("installwerk-old") || name.starts_with("installwerk-cleanup")
+        })
+        .filter(|e| !wait_until_gone(&e.path()))
+        .collect();
+    assert!(left.is_empty(), "left behind: {left:?}");
+}
+
+#[test]
+fn a_shortened_download_is_recognised() {
+    let t = Test::new("damaged");
+    t.write("dist/notes.sh", "#!/bin/sh\n");
+    t.write(
+        "installwerk.toml",
+        &format!("[app]\nid = \"{}\"\nname = \"X\"\nversion = \"1.0\"\n[[files]]\nfrom = \"dist\"\n", t.id),
+    );
+    let setup = t.build("1.0");
+    let bytes = fs::read(&setup).unwrap();
+    fs::write(&setup, &bytes[..bytes.len() - 100]).unwrap();
+    assert_eq!(t.run(&setup, &["--silent"]), 6);
+}

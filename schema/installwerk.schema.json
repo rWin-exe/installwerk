@@ -67,7 +67,7 @@
       "$ref": "#/$defs/Build",
       "default": {
         "output": "out",
-        "name": "{name}-{version}-{target}",
+        "name": "{name}-Setup-{version}-{target}",
         "targets": [],
         "compression": "small"
       }
@@ -596,7 +596,7 @@
         "name": {
           "description": "File name without ending.",
           "type": "string",
-          "default": "{name}-{version}-{target}"
+          "default": "{name}-Setup-{version}-{target}"
         },
         "targets": {
           "description": "Systems to build for, for example `[\"windows-x64\", \"macos\", \"linux-x64\"]`. Default: the system you\nare using.",

@@ -44,6 +44,7 @@ uninstaller, upgrades in place, a silent mode for automation, and a text mode fo
 
 - [Roadmap](ROADMAP.md) – goals, architecture and milestones
 - [Project file reference](docs/reference.md) – every setting
+- [Command line of finished installers](docs/command-line.md) – silent installation and exit codes
 - [Design decisions](docs/decisions.md) – why things are the way they are
 - [Contributing](CONTRIBUTING.md) · [Security](SECURITY.md) · [Changelog](CHANGELOG.md)
 

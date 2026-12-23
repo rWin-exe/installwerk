@@ -1,0 +1,417 @@
+//! Installs into temporary folders and compares the result with what was there before.
+
+use installwerk_core::{
+    Manifest,
+    container::{Content, Level, Package, Source, Writer},
+    manifest::{Entry, When},
+};
+use installwerk_runtime::{
+    engine::{self, Installer, Observer, reason::Reason},
+    folders::{Folders, TEST_STATE},
+    log::Log,
+    record::{Choices, Record},
+};
+use std::{
+    collections::BTreeMap,
+    fs::{self, File},
+    io::Write,
+    panic::{AssertUnwindSafe, catch_unwind},
+    path::{Path, PathBuf},
+    sync::{
+        OnceLock,
+        atomic::{AtomicUsize, Ordering},
+    },
+};
+use tempfile::TempDir;
+
+/// Stands in for the runtime in front of the package.
+const RUNTIME: &[u8] = b"the runtime";
+
+struct Fixture {
+    dir: TempDir,
+    app: PathBuf,
+    id: String,
+    log: Log,
+}
+
+/// A file for the test package; the letters are flags: `k`eep, `x` executable, `d`ocs component.
+type TestFile = (&'static str, &'static str, &'static str);
+
+const ONE: &[TestFile] = &[
+    ("{app}/notes", "program 1", "x"),
+    ("{app}/lib/core.so", "library", ""),
+    ("{app}/lib/copy.so", "library", ""),
+    ("{app}/lib/old/legacy.so", "legacy", ""),
+    ("{app}/settings.ini", "default", "k"),
+    ("{app}/docs/manual.txt", "manual 1", "d"),
+    ("{app}/empty", "", ""),
+];
+
+/// Only the first version has this folder.
+const OLD_FOLDER: &str = "{app}/spool/incoming";
+
+const TWO: &[TestFile] = &[
+    ("{app}/notes", "program 2, larger", "x"),
+    ("{app}/lib/core.so", "library", ""),
+    ("{app}/lib/new/extra.so", "extra", ""),
+    ("{app}/settings.ini", "new default", "k"),
+    ("{app}/docs/manual.txt", "manual 2", "d"),
+];
+
+impl Fixture {
+    fn new(name: &str) -> Fixture {
+        static ROOT: OnceLock<TempDir> = OnceLock::new();
+        let root = ROOT.get_or_init(|| tempfile::tempdir().unwrap());
+        TEST_STATE.get_or_init(|| root.path().join("state"));
+        let dir = tempfile::tempdir().unwrap();
+        let log = Log::create(dir.path().join("setup.log"));
+        Fixture { app: dir.path().join("place/of/notes"), id: format!("test.{name}"), dir, log }
+    }
+
+    fn package(&self, version: &str, files: &[TestFile]) -> Package {
+        let path = self.dir.path().join(format!("setup-{version}"));
+        let mut out = File::create(&path).unwrap();
+        out.write_all(RUNTIME).unwrap();
+        let mut writer = Writer::new(out, Level::Fast);
+        let mut manifest = Manifest::default();
+        manifest.app.id = self.id.clone();
+        manifest.app.name = "Notes".into();
+        manifest.app.version = version.into();
+        for part in ["", "d"] {
+            let mine: Vec<_> = files.iter().filter(|f| f.2.contains('d') == (part == "d")).collect();
+            let sources: Vec<Source> = mine
+                .iter()
+                .map(|f| Source { name: f.0.into(), content: Content::Bytes(f.1.into()) })
+                .collect();
+            let data = writer.add_group(&sources, &mut |_| {}).unwrap();
+            for (file, data) in mine.iter().zip(data) {
+                manifest.entries.push(Entry {
+                    path: file.0.into(),
+                    data: Some(data),
+                    executable: file.2.contains('x'),
+                    keep: file.2.contains('k'),
+                    when: When { component: (part == "d").then(|| "docs".into()), ..Default::default() },
+                    ..Default::default()
+                });
+            }
+        }
+        let docs =
+            installwerk_core::manifest::Component { id: "docs".into(), selected: true, ..Default::default() };
+        manifest.components.push(docs);
+        for folder in ["{app}/plugins", OLD_FOLDER].iter().take(if version == "1.0" { 2 } else { 1 }) {
+            manifest.entries.push(Entry { path: (*folder).into(), ..Default::default() });
+        }
+        writer.finish(manifest).unwrap();
+        Package::open(&path).unwrap().unwrap()
+    }
+
+    fn choices(&self, package: &Package) -> Choices {
+        Choices { folder: self.app.clone(), ..Choices::suggested(&package.manifest, None) }
+    }
+
+    fn install(&self, package: &Package, observer: &dyn Observer) -> Result<engine::Done, engine::Failed> {
+        self.install_with(package, &self.choices(package), observer)
+    }
+
+    fn install_with(
+        &self,
+        package: &Package,
+        choices: &Choices,
+        observer: &dyn Observer,
+    ) -> Result<engine::Done, engine::Failed> {
+        let runtime = self.dir.path().join(format!("setup-{}", package.manifest.app.version));
+        Installer { package, runtime: &runtime, observer, log: &self.log }.install(choices)
+    }
+
+    fn state(&self) -> PathBuf {
+        Folders::new(Default::default(), PathBuf::new()).state(&self.id)
+    }
+
+    fn record(&self) -> Option<Record> {
+        Record::load(&self.state()).unwrap()
+    }
+
+    fn uninstall(&self, delete_settings: bool) -> Vec<PathBuf> {
+        engine::uninstall(&self.record().unwrap(), &self.state(), delete_settings, &Quiet, &self.log).unwrap()
+    }
+
+    /// Everything on the disk that an installation could have touched.
+    fn snapshot(&self) -> BTreeMap<String, String> {
+        let mut all = BTreeMap::new();
+        list(&self.dir.path().join("place"), "app", &mut all);
+        list(&self.state(), "state", &mut all);
+        all
+    }
+
+    fn read(&self, name: &str) -> String {
+        fs::read_to_string(self.app.join(name)).unwrap_or_else(|e| format!("({e})"))
+    }
+}
+
+fn list(path: &Path, name: &str, all: &mut BTreeMap<String, String>) {
+    let Ok(meta) = path.symlink_metadata() else { return };
+    if meta.is_dir() {
+        all.insert(name.into(), "folder".into());
+        for entry in fs::read_dir(path).unwrap() {
+            let entry = entry.unwrap();
+            list(&entry.path(), &format!("{name}/{}", entry.file_name().to_string_lossy()), all);
+        }
+    } else {
+        all.insert(name.into(), format!("{} {}", mode(&meta), fs::read_to_string(path).unwrap()));
+    }
+}
+
+#[cfg(unix)]
+fn mode(meta: &fs::Metadata) -> String {
+    use std::os::unix::fs::PermissionsExt;
+    format!("{:o}", meta.permissions().mode() & 0o777)
+}
+
+#[cfg(not(unix))]
+fn mode(_: &fs::Metadata) -> String {
+    String::new()
+}
+
+struct Quiet;
+impl Observer for Quiet {}
+
+/// Stops at a certain step, either politely or like a power failure.
+struct StopAt {
+    step: usize,
+    crash: bool,
+    count: AtomicUsize,
+}
+
+impl StopAt {
+    fn new(step: usize, crash: bool) -> Self {
+        StopAt { step, crash, count: AtomicUsize::new(0) }
+    }
+}
+
+impl Observer for StopAt {
+    fn cancelled(&self) -> bool {
+        let stop = self.count.fetch_add(1, Ordering::Relaxed) == self.step;
+        assert!(!(stop && self.crash), "simulated power failure");
+        stop
+    }
+}
+
+#[test]
+fn installs_and_leaves_nothing_behind() {
+    let f = Fixture::new("basic");
+    let before = f.snapshot();
+    let package = f.package("1.0", ONE);
+    f.install(&package, &Quiet).unwrap();
+    assert_eq!(f.read("notes"), "program 1");
+    assert_eq!(f.read("lib/copy.so"), "library");
+    assert_eq!(f.read("empty"), "");
+    assert!(f.app.join("plugins").is_dir());
+    #[cfg(unix)]
+    {
+        let modes = f.snapshot();
+        assert!(modes["app/of/notes/notes"].starts_with("755 "));
+        assert!(modes["app/of/notes/lib/core.so"].starts_with("644 "));
+    }
+    assert_eq!(fs::read(f.state().join(engine::UNINSTALLER)).unwrap(), RUNTIME);
+    assert!(!f.state().join("journal").exists());
+    assert_eq!(f.record().unwrap().app.version, "1.0");
+
+    assert_eq!(f.uninstall(true), Vec::<PathBuf>::new());
+    assert_eq!(f.snapshot(), before);
+}
+
+#[test]
+fn foreign_files_and_settings_survive() {
+    let f = Fixture::new("foreign");
+    f.install(&f.package("1.0", ONE), &Quiet).unwrap();
+    fs::write(f.app.join("settings.ini"), "mine").unwrap();
+    fs::write(f.app.join("lib/my-plugin.so"), "mine too").unwrap();
+    f.uninstall(false);
+    let left: Vec<String> = f.snapshot().into_keys().collect();
+    let expected = [
+        "app",
+        "app/of",
+        "app/of/notes",
+        "app/of/notes/lib",
+        "app/of/notes/lib/my-plugin.so",
+        "app/of/notes/settings.ini",
+    ];
+    assert_eq!(left, expected);
+}
+
+#[test]
+fn upgrades_in_place() {
+    let f = Fixture::new("upgrade");
+    f.install(&f.package("1.0", ONE), &Quiet).unwrap();
+    fs::write(f.app.join("settings.ini"), "mine").unwrap();
+    f.install(&f.package("2.0", TWO), &Quiet).unwrap();
+    assert_eq!(f.read("notes"), "program 2, larger");
+    assert_eq!(f.read("settings.ini"), "mine", "settings are never overwritten");
+    assert_eq!(f.read("lib/new/extra.so"), "extra");
+    for gone in ["lib/copy.so", "lib/old", "empty", "spool"] {
+        assert!(!f.app.join(gone).exists(), "{gone} is obsolete");
+    }
+    assert!(!f.snapshot().keys().any(|k| k.contains("iw-old")), "no backups are left");
+    assert_eq!(f.record().unwrap().app.version, "2.0");
+    f.uninstall(true);
+    assert_eq!(f.snapshot(), BTreeMap::new());
+}
+
+#[test]
+fn interrupting_after_any_step_changes_nothing() {
+    for (name, crash) in [("cancel", false), ("crash", true)] {
+        for upgrade in [false, true] {
+            let f = Fixture::new(&format!("{name}-{upgrade}"));
+            if upgrade {
+                f.install(&f.package("1.0", ONE), &Quiet).unwrap();
+                fs::write(f.app.join("settings.ini"), "mine").unwrap();
+            }
+            let before = f.snapshot();
+            let package = f.package("2.0", TWO);
+            let mut step = 0;
+            loop {
+                let observer = StopAt::new(step, crash);
+                let result = catch_unwind(AssertUnwindSafe(|| f.install(&package, &observer)));
+                match result {
+                    Ok(Ok(_)) => break,
+                    Ok(Err(failed)) => {
+                        assert_eq!(failed.error.downcast_ref(), Some(&Reason::Cancelled));
+                        assert_eq!(failed.problems, Vec::<String>::new());
+                    }
+                    Err(_) => {
+                        assert!(crash, "only the simulated power failure may stop like this");
+                        assert_ne!(f.snapshot(), before, "the interruption was real");
+                        // What the next start does first.
+                        let journal = engine::journal::Journal::open(&f.state(), &f.log).unwrap();
+                        journal.remove().unwrap();
+                    }
+                }
+                assert_eq!(f.snapshot(), before, "{name}, upgrade: {upgrade}, step {step}");
+                step += 1;
+            }
+            assert!(step > 12, "only {step} steps were tested");
+            assert_eq!(f.read("notes"), "program 2, larger");
+            f.uninstall(true);
+            assert_eq!(f.snapshot(), BTreeMap::new());
+        }
+    }
+}
+
+#[test]
+fn an_interrupted_installation_is_undone_by_the_next_one() {
+    let f = Fixture::new("recover");
+    let package = f.package("1.0", ONE);
+    assert!(catch_unwind(AssertUnwindSafe(|| f.install(&package, &StopAt::new(12, true)))).is_err());
+    f.install(&package, &Quiet).unwrap();
+    f.uninstall(true);
+    assert_eq!(f.snapshot(), BTreeMap::new());
+}
+
+#[test]
+fn older_versions_are_refused_unless_allowed() {
+    let f = Fixture::new("downgrade");
+    f.install(&f.package("2.0", TWO), &Quiet).unwrap();
+    let before = f.snapshot();
+    let mut old = f.package("1.0", ONE);
+    let failed = f.install(&old, &Quiet).unwrap_err();
+    assert_eq!(failed.error.downcast_ref(), Some(&Reason::Newer("2.0".into())));
+    assert_eq!(f.snapshot(), before);
+    old.manifest.install.allow_downgrade = true;
+    f.install(&old, &Quiet).unwrap();
+    assert_eq!(f.read("notes"), "program 1");
+    f.uninstall(true);
+    assert_eq!(f.snapshot(), BTreeMap::new());
+}
+
+#[test]
+fn repairing_touches_only_what_is_broken() {
+    let f = Fixture::new("repair");
+    let package = f.package("1.0", ONE);
+    f.install(&package, &Quiet).unwrap();
+    let time = |name: &str| fs::metadata(f.app.join(name)).unwrap().modified().unwrap();
+    let untouched = time("lib/core.so");
+    fs::write(f.app.join("notes"), "broken").unwrap();
+    fs::remove_file(f.app.join("lib/copy.so")).unwrap();
+    let installer = Installer { package: &package, runtime: Path::new(""), observer: &Quiet, log: &f.log };
+    let plan = installer.plan(&f.choices(&package)).unwrap();
+    assert_eq!(plan.files.len(), 2);
+    f.install(&package, &Quiet).unwrap();
+    assert_eq!((f.read("notes").as_str(), f.read("lib/copy.so").as_str()), ("program 1", "library"));
+    assert_eq!(time("lib/core.so"), untouched);
+    f.uninstall(true);
+    assert_eq!(f.snapshot(), BTreeMap::new());
+}
+
+#[test]
+fn deselected_components_are_removed_again() {
+    let f = Fixture::new("components");
+    let package = f.package("1.0", ONE);
+    let mut choices = f.choices(&package);
+    f.install_with(&package, &choices, &Quiet).unwrap();
+    assert!(f.app.join("docs/manual.txt").exists());
+    choices.components.clear();
+    f.install_with(&package, &choices, &Quiet).unwrap();
+    assert!(!f.app.join("docs").exists());
+    assert_eq!(Choices::suggested(&package.manifest, f.record().as_ref()).components.len(), 0);
+    f.uninstall(true);
+    assert_eq!(f.snapshot(), BTreeMap::new());
+}
+
+#[test]
+fn a_foreign_folder_in_the_way_stops_everything() {
+    let f = Fixture::new("occupied");
+    fs::create_dir_all(f.app.join("notes/precious")).unwrap();
+    let before = f.snapshot();
+    let failed = f.install(&f.package("1.0", ONE), &Quiet).unwrap_err();
+    assert_eq!(failed.error.downcast_ref(), Some(&Reason::Occupied(f.app.join("notes"))));
+    assert_eq!(f.snapshot(), before);
+}
+
+#[test]
+fn a_damaged_package_is_noticed_and_undone() {
+    let f = Fixture::new("damaged");
+    let package = f.package("1.0", ONE);
+    assert!(engine::verify(&package).is_ok());
+    let path = f.dir.path().join("setup-1.0");
+    let mut bytes = fs::read(&path).unwrap();
+    bytes[RUNTIME.len() + 40] ^= 1;
+    fs::write(&path, bytes).unwrap();
+    assert!(engine::is_damaged(&engine::verify(&package).unwrap_err()));
+    let failed = f.install(&package, &Quiet).unwrap_err();
+    assert!(engine::is_damaged(&failed.error), "{:#}", failed.error);
+    assert_eq!(f.snapshot(), BTreeMap::new());
+}
+
+#[test]
+fn packages_can_be_unpacked_without_installing() {
+    let f = Fixture::new("extract");
+    let out = f.dir.path().join("out");
+    engine::extract(&f.package("1.0", ONE), &out).unwrap();
+    assert_eq!(fs::read_to_string(out.join("lib/copy.so")).unwrap(), "library");
+    assert_eq!(fs::read_to_string(out.join("docs/manual.txt")).unwrap(), "manual 1");
+}
+
+#[test]
+fn two_installations_at_once_are_prevented() {
+    let f = Fixture::new("lock");
+    let running = engine::journal::Journal::open(&f.state(), &f.log).unwrap();
+    let failed = f.install(&f.package("1.0", ONE), &Quiet).unwrap_err();
+    assert!(failed.error.to_string().contains("still running"), "{:#}", failed.error);
+    running.remove().unwrap();
+}
+
+/// Windows refuses to replace files that a program has opened exclusively.
+#[cfg(windows)]
+#[test]
+fn files_in_use_are_named_and_everything_is_undone() {
+    use std::os::windows::fs::OpenOptionsExt;
+    let f = Fixture::new("in-use");
+    f.install(&f.package("1.0", ONE), &Quiet).unwrap();
+    let before = f.snapshot();
+    let open = File::options().read(true).share_mode(0).open(f.app.join("notes")).unwrap();
+    let failed = f.install(&f.package("2.0", TWO), &Quiet).unwrap_err();
+    assert_eq!(failed.error.downcast_ref(), Some(&Reason::InUse(f.app.join("notes"))));
+    drop(open);
+    assert_eq!(f.snapshot(), before);
+    f.uninstall(true);
+}

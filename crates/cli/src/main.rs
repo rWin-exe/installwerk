@@ -2,11 +2,17 @@
 
 use anyhow::{Result, bail};
 use clap::{Parser, Subcommand};
-use installwerk_builder::{Diagnostic, Loaded, Severity, compile, load, project, scaffold};
+use installwerk_builder::{
+    Diagnostic, Loaded, Severity,
+    build::{self, Runtimes},
+    compile, load, project, scaffold,
+};
+use installwerk_core::{Platform, container::Level};
 use std::{
     io::{BufRead, IsTerminal, Write},
     path::{Path, PathBuf},
     process::ExitCode,
+    time::Instant,
 };
 
 /// Build installers for Windows, macOS and Linux from one simple file.
@@ -39,6 +45,18 @@ enum Command {
         #[arg(long)]
         json: bool,
     },
+    /// Build the installers
+    Build {
+        /// Project file or folder
+        #[arg(default_value = ".")]
+        project: PathBuf,
+        /// Build only for this system, for example windows-x64; can be repeated
+        #[arg(long)]
+        target: Vec<Platform>,
+        /// Compress less, which is much faster
+        #[arg(long)]
+        fast: bool,
+    },
     /// Print the JSON Schema of project files, for completion in editors
     Schema,
 }
@@ -59,6 +77,7 @@ fn run(args: Args) -> Result<bool> {
     match args.command {
         Command::New { folder, yes, force } => new(folder, yes, force),
         Command::Check { project, json } => check(&project, json),
+        Command::Build { project, target, fast } => build(&project, &target, fast),
         Command::Schema => {
             // Written in one go; somebody who only looks at the beginning is no reason to fail.
             let _ = std::io::stdout().write_all(format!("{:#}\n", project::schema()).as_bytes());
@@ -111,6 +130,54 @@ fn question(text: &str, default: &str, ask: bool) -> Result<String> {
     std::io::stdin().lock().read_line(&mut line)?;
     let line = line.trim();
     Ok(if line.is_empty() { default.to_owned() } else { line.to_owned() })
+}
+
+fn build(path: &Path, only: &[Platform], fast: bool) -> Result<bool> {
+    let mut loaded = match Loaded::open(path)? {
+        Ok(loaded) => loaded,
+        Err(p) => {
+            report(&p.file, &p.text, &[*p.diagnostic]);
+            return Ok(false);
+        }
+    };
+    if !only.is_empty() {
+        loaded.project.build.targets = only.to_vec();
+    }
+    let messages = compile::check(&loaded);
+    if messages.iter().any(|m| m.severity == Severity::Error) {
+        report(&loaded.file, &loaded.text, &messages);
+        return Ok(false);
+    }
+    for m in messages.iter().filter(|m| m.severity == Severity::Warning) {
+        eprintln!("{}", m.render(&loaded.file.display().to_string(), &loaded.text));
+    }
+    let runtimes = Runtimes::find()?;
+    let level = fast.then_some(Level::Fast);
+    let live = std::io::stderr().is_terminal();
+    for target in compile::targets(&loaded) {
+        let start = Instant::now();
+        let built = build::build(&loaded, target, level, &runtimes, &mut |done, total| {
+            if live && total > 0 {
+                eprint!("\r{target}: {:3} %", done * 100 / total);
+            }
+        })?;
+        if live {
+            eprint!("\r");
+        }
+        println!(
+            "{target}: {} ({}, unpacked {}, {:.1} s)",
+            built.path.strip_prefix(".").unwrap_or(&built.path).display(),
+            size(built.size),
+            size(built.unpacked),
+            start.elapsed().as_secs_f32()
+        );
+    }
+    Ok(true)
+}
+
+/// `12.3 MB`
+fn size(bytes: u64) -> String {
+    format!("{:.1} MB", bytes as f64 / 1e6)
 }
 
 fn check(path: &Path, json: bool) -> Result<bool> {

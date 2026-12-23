@@ -868,6 +868,12 @@ mod tests {
             let found = errors(&files, &toml, "linux");
             assert!(found.contains(expected), "expected {expected:?} in {found}");
         }
+    }
+
+    /// Such a file can only be created on other systems.
+    #[cfg(unix)]
+    #[test]
+    fn names_that_windows_does_not_know_are_reported() {
         let names = errors(&["dist/a:b.txt"], &format!("{APP}[[files]]\nfrom = \"dist\"\n"), "windows");
         assert!(names.contains("Windows does not allow"), "{names}");
     }

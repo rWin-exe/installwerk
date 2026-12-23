@@ -203,7 +203,7 @@ fn windows_details(path: &Path) -> Details {
     let value = |name: &str| -> String {
         let key: Vec<u8> = name.encode_utf16().chain([0]).flat_map(u16::to_le_bytes).collect();
         let Some(at) = bytes.windows(key.len()).rposition(|w| w == key) else { return String::new() };
-        let units = bytes[at + key.len()..].chunks_exact(2).map(|c| u16::from_le_bytes([c[0], c[1]]));
+        let units = bytes[at + key.len()..].as_chunks().0.iter().map(|c| u16::from_le_bytes(*c));
         let text: Vec<u16> = units.skip_while(|u| *u == 0).take_while(|u| *u != 0).take(200).collect();
         String::from_utf16_lossy(&text).trim().to_owned()
     };

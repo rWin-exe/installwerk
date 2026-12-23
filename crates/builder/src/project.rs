@@ -378,7 +378,7 @@ impl Default for Build {
     fn default() -> Self {
         Build {
             output: "out".into(),
-            name: "{name}-{version}-{target}".into(),
+            name: "{name}-Setup-{version}-{target}".into(),
             targets: Vec::new(),
             compression: Compression::Small,
         }

@@ -1,0 +1,213 @@
+//! The journal: every change is written down before it is made, so that it can be undone at any time, even
+//! after a power failure.
+
+use crate::{log::Log, sys};
+use anyhow::{Context, Result, bail};
+use serde::{Deserialize, Serialize};
+use std::{
+    fs::{self, File},
+    io::{self, Write},
+    path::{Path, PathBuf},
+    thread,
+    time::Duration,
+};
+
+/// A change together with everything needed to undo it.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Change {
+    /// Nothing was at this place before.
+    NewFile(PathBuf),
+    NewFolder(PathBuf),
+    /// The existing file was put aside.
+    Aside {
+        path: PathBuf,
+        backup: PathBuf,
+    },
+}
+
+#[derive(Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+enum Line {
+    Change(Change),
+    /// From here on the new state is valid; only the backups are left to delete.
+    Done,
+}
+
+const NAME: &str = "journal";
+
+pub struct Journal {
+    file: File,
+    path: PathBuf,
+    changes: Vec<Change>,
+    /// Folders above the journal that did not exist before, parents first.
+    pub new_folders: Vec<PathBuf>,
+}
+
+impl Journal {
+    /// Opens the journal of an installation and makes sure that nobody else is working on it. If the last
+    /// run was interrupted, its changes are undone first.
+    pub fn open(state: &Path, log: &Log) -> Result<Journal> {
+        let mut new_folders: Vec<PathBuf> =
+            state.ancestors().skip(1).take_while(|p| !p.exists()).map(Path::to_owned).collect();
+        new_folders.reverse();
+        fs::create_dir_all(state).with_context(|| format!("cannot create {}", state.display()))?;
+        let path = state.join(NAME);
+        let mut file = File::options()
+            .create(true)
+            .truncate(false)
+            .read(true)
+            .write(true)
+            .open(&path)
+            .with_context(|| format!("cannot write {}", path.display()))?;
+        if file.try_lock().is_err() {
+            bail!("another installation of this program is still running");
+        }
+        let mut text = String::new();
+        io::Read::read_to_string(&mut file, &mut text).context("cannot read the journal")?;
+        let mut journal = Journal { file, path, changes: Vec::new(), new_folders };
+        let mut done = false;
+        // The last line may be incomplete; what it announces has not happened yet.
+        for line in text.lines().map_while(|l| serde_json::from_str(l).ok()) {
+            match line {
+                Line::Change(change) => journal.changes.push(change),
+                Line::Done => done = true,
+            }
+        }
+        if done {
+            log.write("the last run was interrupted while cleaning up; finishing it");
+            journal.delete_backups(log);
+        } else if !journal.changes.is_empty() {
+            log.write("the last run was interrupted; undoing its changes");
+            for problem in journal.undo(log) {
+                log.write(format!("not undone: {problem}"));
+            }
+        }
+        journal.clear()?;
+        Ok(journal)
+    }
+
+    /// Announces changes. When this returns, they are safely on the disk.
+    pub fn announce(&mut self, changes: impl IntoIterator<Item = Change>) -> Result<()> {
+        let mut text = Vec::new();
+        for change in changes {
+            serde_json::to_writer(&mut text, &Line::Change(change.clone()))?;
+            text.push(b'\n');
+            self.changes.push(change);
+        }
+        self.append(&text)
+    }
+
+    fn append(&mut self, text: &[u8]) -> Result<()> {
+        self.file.write_all(text).and_then(|_| self.file.sync_data()).context("cannot write the journal")
+    }
+
+    /// Declares the new state valid and removes the backups.
+    pub fn finish(mut self, log: &Log) -> Result<Vec<PathBuf>> {
+        sys::flush();
+        self.append(b"\"done\"\n")?;
+        let left = self.delete_backups(log);
+        self.remove()?;
+        Ok(left)
+    }
+
+    /// Undoes everything, newest first. Returns descriptions of what could not be undone.
+    pub fn undo(&mut self, log: &Log) -> Vec<String> {
+        let mut problems = Vec::new();
+        for change in std::mem::take(&mut self.changes).into_iter().rev() {
+            if let Err(e) = undo(&change) {
+                log.write(format!("cannot undo {change:?}: {e}"));
+                problems.push(format!("{change:?}: {e}"));
+            }
+        }
+        problems
+    }
+
+    fn delete_backups(&mut self, log: &Log) -> Vec<PathBuf> {
+        let mut left = Vec::new();
+        for change in std::mem::take(&mut self.changes) {
+            let Change::Aside { backup, .. } = change else { continue };
+            if let Err(e) = remove_file(&backup) {
+                log.write(format!("cannot delete {} yet: {e}", backup.display()));
+                sys::delete_later(&backup);
+                left.push(backup);
+            }
+        }
+        left
+    }
+
+    fn clear(&mut self) -> Result<()> {
+        self.file.set_len(0).context("cannot write the journal")?;
+        io::Seek::rewind(&mut self.file).context("cannot write the journal")
+    }
+
+    /// Deletes the journal and the folders that were only created for it.
+    pub fn remove(self) -> Result<()> {
+        let Journal { file, path, new_folders, .. } = self;
+        drop(file);
+        remove_file(&path).with_context(|| format!("cannot delete {}", path.display()))?;
+        let state = path.parent().into_iter();
+        let shared = path.parent().and_then(Path::parent).into_iter();
+        for folder in state.chain(shared).chain(new_folders.iter().rev().map(PathBuf::as_path)) {
+            // Folders that contain something stay.
+            let _ = fs::remove_dir(folder);
+        }
+        Ok(())
+    }
+}
+
+fn undo(change: &Change) -> io::Result<()> {
+    match change {
+        Change::NewFile(path) => remove_file(path),
+        Change::NewFolder(path) => match fs::remove_dir(path) {
+            // Somebody else may have put something into it; then it has to stay.
+            Err(e) if matches!(e.kind(), io::ErrorKind::NotFound | io::ErrorKind::DirectoryNotEmpty) => {
+                Ok(())
+            }
+            result => result,
+        },
+        Change::Aside { path, backup } => {
+            // Without a backup the change was only announced, so the original is still in place.
+            if backup.symlink_metadata().is_err() {
+                return Ok(());
+            }
+            remove_file(path)?;
+            retry(|| fs::rename(backup, path))
+        }
+    }
+}
+
+/// Deletes a file or link; one that does not exist is fine.
+pub fn remove_file(path: &Path) -> io::Result<()> {
+    let result = retry(|| fs::remove_file(path));
+    match result {
+        Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(()),
+        #[cfg(windows)]
+        Err(e) if e.kind() == io::ErrorKind::PermissionDenied => {
+            // Windows refuses to delete files that are marked as read-only.
+            let mut permissions = fs::metadata(path)?.permissions();
+            if !permissions.readonly() {
+                return Err(e);
+            }
+            #[allow(clippy::permissions_set_readonly_false)]
+            permissions.set_readonly(false);
+            fs::set_permissions(path, permissions)?;
+            fs::remove_file(path)
+        }
+        result => result,
+    }
+}
+
+/// Virus scanners open new files for a moment. Waiting briefly is enough then.
+pub fn retry<T>(mut action: impl FnMut() -> io::Result<T>) -> io::Result<T> {
+    let mut wait = Duration::from_millis(20);
+    loop {
+        match action() {
+            Err(e) if sys::is_in_use(&e) && wait < Duration::from_secs(1) => {
+                thread::sleep(wait);
+                wait *= 2;
+            }
+            result => return result,
+        }
+    }
+}

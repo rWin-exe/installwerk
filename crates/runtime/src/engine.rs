@@ -1,0 +1,409 @@
+//! Installing, upgrading, repairing and uninstalling.
+
+pub mod journal;
+pub mod plan;
+pub mod reason;
+
+use crate::{
+    folders::Folders,
+    log::{Log, timestamp},
+    record::{Choices, Item, RECORD_FILE, Record},
+};
+use anyhow::{Context, Error, Result, ensure};
+use installwerk_core::{
+    Manifest,
+    container::{Damaged, Package},
+    version,
+};
+use journal::{Journal, remove_file, retry};
+use plan::{Plan, PlannedFile};
+use reason::{Reason, explain};
+use std::{
+    cmp::Ordering,
+    fs::{self, File},
+    io::{Read, Write},
+    path::{Path, PathBuf},
+    time::SystemTime,
+};
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Stage {
+    Prepare,
+    Files,
+    System,
+    Cleanup,
+    Undo,
+}
+
+/// The connection to the user interface.
+pub trait Observer: Sync {
+    fn stage(&self, _stage: Stage) {}
+    /// `done` of `total` bytes are finished.
+    fn progress(&self, _done: u64, _total: u64) {}
+    /// Asked again and again; `true` undoes everything.
+    fn cancelled(&self) -> bool {
+        false
+    }
+}
+
+/// Why an installation did not work out.
+#[derive(Debug)]
+pub struct Failed {
+    pub error: Error,
+    /// What could not be undone; empty means that everything is as before.
+    pub problems: Vec<String>,
+}
+
+impl From<Error> for Failed {
+    fn from(error: Error) -> Self {
+        Failed { error, problems: Vec::new() }
+    }
+}
+
+#[derive(Clone, Debug, Default)]
+pub struct Done {
+    /// Some files are still in use and will be replaced when the computer starts again.
+    pub restart: bool,
+}
+
+pub struct Installer<'a> {
+    pub package: &'a Package,
+    /// The program without its package; it stays on the computer as uninstaller.
+    pub runtime: &'a Path,
+    pub observer: &'a dyn Observer,
+    pub log: &'a Log,
+}
+
+/// Name of the uninstaller in the state folder.
+pub const UNINSTALLER: &str = if cfg!(windows) { "uninstall.exe" } else { "uninstall" };
+
+/// The record of an installed program, looked up in all scopes the installer can use.
+pub fn installed(manifest: &Manifest) -> Result<Option<Record>> {
+    for scope in &manifest.install.scopes {
+        let state = Folders::new(*scope, PathBuf::new()).state(&manifest.app.id);
+        if let Some(record) = Record::load(&state)? {
+            return Ok(Some(record));
+        }
+    }
+    Ok(None)
+}
+
+impl Installer<'_> {
+    fn manifest(&self) -> &Manifest {
+        &self.package.manifest
+    }
+
+    /// What an installation would do right now.
+    pub fn plan(&self, choices: &Choices) -> Result<Plan> {
+        let state = Folders::new(choices.scope, choices.folder.clone()).state(&self.manifest().app.id);
+        let previous = Record::load(&state)?;
+        if let Some(record) = &previous {
+            self.check_version(record)?;
+        }
+        Plan::new(self.manifest(), choices, previous.as_ref())
+    }
+
+    fn check_version(&self, record: &Record) -> Result<()> {
+        let older = version::compare(&self.manifest().app.version, &record.app.version) == Ordering::Less;
+        ensure!(!older || self.manifest().install.allow_downgrade, Reason::Newer(record.app.version.clone()));
+        Ok(())
+    }
+
+    /// Installs, upgrades or repairs, depending on what is there. On failure everything is undone.
+    pub fn install(&self, choices: &Choices) -> Result<Done, Failed> {
+        let app = &self.manifest().app;
+        self.observer.stage(Stage::Prepare);
+        self.log.write(format!("installing {} {} to {}", app.name, app.version, choices.folder.display()));
+        self.log.write(format!("choices: {choices:?}"));
+        let state = Folders::new(choices.scope, choices.folder.clone()).state(&app.id);
+        let mut journal = Journal::open(&state, self.log)?;
+        match self.run(choices, &state, &mut journal) {
+            Ok(plan) => {
+                let left = journal.finish(self.log)?;
+                for folder in &plan.old_folders {
+                    let _ = fs::remove_dir(folder);
+                }
+                self.log.write("finished");
+                Ok(Done { restart: !left.is_empty() })
+            }
+            Err(error) => {
+                self.log.write(format!("failed: {error:#}"));
+                self.observer.stage(Stage::Undo);
+                let problems = journal.undo(self.log);
+                if problems.is_empty() {
+                    let _ = journal.remove();
+                    self.log.write("all changes undone");
+                }
+                Err(Failed { error, problems })
+            }
+        }
+    }
+
+    fn run(&self, choices: &Choices, state: &Path, journal: &mut Journal) -> Result<Plan> {
+        let previous = Record::load(state)?;
+        if let Some(record) = &previous {
+            self.check_version(record)?;
+            self.log.write(format!("version {} is installed", record.app.version));
+        }
+        let plan = Plan::new(self.manifest(), choices, previous.as_ref())?;
+        plan.check_space(&choices.folder)?;
+        self.log.write(format!(
+            "{} files to write, {} unchanged, {} obsolete",
+            plan.files.len(),
+            plan.unchanged,
+            plan.obsolete.len()
+        ));
+
+        let changes = plan.changes();
+        journal.announce(changes.iter().cloned())?;
+        self.checkpoint()?;
+
+        self.observer.stage(Stage::Files);
+        for folder in &plan.folders {
+            fs::create_dir(folder).map_err(|e| explain(e, "create", folder))?;
+            self.checkpoint()?;
+        }
+        self.write_files(&plan)?;
+        for link in &plan.links {
+            put_aside(&link.path, link.backup.as_deref())?;
+            crate::sys::create_link(&link.target, &link.path)
+                .map_err(|e| explain(e, "create", &link.path))?;
+            self.checkpoint()?;
+        }
+
+        self.observer.stage(Stage::System);
+        for change in &changes {
+            if let journal::Change::Aside { path, backup } = change
+                && plan.obsolete.contains(path)
+            {
+                put_aside(path, Some(backup))?;
+                self.checkpoint()?;
+            }
+        }
+
+        self.observer.stage(Stage::Cleanup);
+        self.remember(choices, state, &plan, journal)?;
+        self.checkpoint()?;
+        Ok(plan)
+    }
+
+    fn checkpoint(&self) -> Result<()> {
+        ensure!(!self.observer.cancelled(), Reason::Cancelled);
+        Ok(())
+    }
+
+    /// Writes all files in the order of the package, so that every block is unpacked only once.
+    fn write_files(&self, plan: &Plan) -> Result<()> {
+        let mut done = 0;
+        let mut start = 0;
+        self.observer.progress(0, plan.bytes);
+        while start < plan.files.len() {
+            let group = plan.files[start].data.group;
+            let len = plan.files[start..].iter().take_while(|f| f.data.group == group).count();
+            let files = &plan.files[start..start + len];
+            let mut wanted: Vec<_> = files.iter().map(|f| &f.data).collect();
+            wanted.dedup();
+            let mut reader = self.package.read_group(group, &wanted)?;
+            let mut written: Option<&PlannedFile> = None;
+            for file in files {
+                put_aside(&file.path, file.backup.as_deref())?;
+                match written {
+                    // The package contains identical files only once.
+                    Some(same) if same.data == file.data => {
+                        fs::copy(&same.path, &file.path).map_err(|e| explain(e, "write", &file.path))?;
+                        done += file.data.size;
+                    }
+                    _ => {
+                        let mut out = retry(|| File::create_new(&file.path))
+                            .map_err(|e| explain(e, "create", &file.path))?;
+                        reader.read(&file.data, &mut |bytes| {
+                            // Small steps keep the progress smooth and cancelling immediate.
+                            for part in bytes.chunks(1 << 20) {
+                                self.checkpoint()?;
+                                out.write_all(part).map_err(|e| explain(e, "write", &file.path))?;
+                                done += part.len() as u64;
+                                self.observer.progress(done, plan.bytes);
+                            }
+                            Ok(())
+                        })?;
+                        written = Some(file);
+                    }
+                }
+                crate::sys::set_executable(&file.path, file.executable)
+                    .map_err(|e| explain(e, "change", &file.path))?;
+                self.observer.progress(done, plan.bytes);
+                self.checkpoint()?;
+            }
+            start += len;
+        }
+        Ok(())
+    }
+
+    /// Leaves uninstaller and record on the computer.
+    fn remember(&self, choices: &Choices, state: &Path, plan: &Plan, journal: &mut Journal) -> Result<()> {
+        let manifest = self.manifest();
+        let known = manifest.components.iter().map(|c| &c.id).chain(manifest.options.iter().map(|o| &o.id));
+        let record = Record {
+            app: manifest.app.clone(),
+            choices: choices.clone(),
+            known: known.cloned().collect(),
+            installed_at: timestamp(SystemTime::now()),
+            // Folders above the record come first, so that uninstalling deletes them last.
+            items: journal.new_folders.iter().cloned().map(Item::Folder).chain(plan.items.clone()).collect(),
+        };
+        let mut runtime = Vec::new();
+        File::open(self.runtime)
+            .and_then(|f| f.take(self.package.runtime_len()).read_to_end(&mut runtime))
+            .context("cannot read the installer")?;
+        for (name, bytes) in [(UNINSTALLER, runtime), (RECORD_FILE, record.to_bytes())] {
+            let path = state.join(name);
+            replace(journal, &path, &bytes)?;
+            crate::sys::set_executable(&path, name == UNINSTALLER)
+                .map_err(|e| explain(e, "change", &path))?;
+            self.checkpoint()?;
+        }
+        Ok(())
+    }
+}
+
+/// Moves an existing file out of the way.
+fn put_aside(path: &Path, backup: Option<&Path>) -> Result<()> {
+    match backup {
+        Some(backup) => retry(|| fs::rename(path, backup)).map_err(|e| explain(e, "replace", path)),
+        None => Ok(()),
+    }
+}
+
+/// Writes a single file through the journal.
+fn replace(journal: &mut Journal, path: &Path, bytes: &[u8]) -> Result<()> {
+    if path.symlink_metadata().is_ok() {
+        let backup = path.with_extension("iw-old");
+        remove_file(&backup).map_err(|e| explain(e, "replace", &backup))?;
+        journal.announce([journal::Change::Aside { path: path.to_owned(), backup: backup.clone() }])?;
+        put_aside(path, Some(&backup))?;
+    } else {
+        journal.announce([journal::Change::NewFile(path.to_owned())])?;
+    }
+    retry(|| fs::write(path, bytes)).map_err(|e| explain(e, "write", path))
+}
+
+/// Removes an installed program. Nothing stops this halfway: whatever cannot be deleted is returned.
+pub fn uninstall(
+    record: &Record,
+    state: &Path,
+    delete_settings: bool,
+    observer: &dyn Observer,
+    log: &Log,
+) -> Result<Vec<PathBuf>> {
+    log.write(format!("removing {} {}", record.app.name, record.app.version));
+    // Finishes or undoes an interrupted installation first and locks out others.
+    let journal = Journal::open(state, log)?;
+    observer.stage(Stage::Files);
+    let mut left = Vec::new();
+    let total = record.items.len() as u64;
+    for (done, item) in record.items.iter().rev().enumerate() {
+        observer.progress(done as u64, total);
+        let path = item.path();
+        let result = match item {
+            Item::Keep(_) if !delete_settings => {
+                log.write(format!("keeping {}", path.display()));
+                continue;
+            }
+            Item::File(_) | Item::Keep(_) => remove_file(path),
+            Item::Folder(_) => {
+                // Folders with files of the user stay.
+                let _ = fs::remove_dir(path);
+                Ok(())
+            }
+        };
+        if let Err(e) = result {
+            log.write(format!("cannot delete {}: {e}", path.display()));
+            if !crate::sys::delete_later(path) {
+                left.push(path.to_owned());
+            }
+        }
+    }
+    observer.stage(Stage::Cleanup);
+    let uninstaller = state.join(UNINSTALLER);
+    // Windows does not delete running programs, and the uninstaller usually is one.
+    if let Err(e) = remove_file(&uninstaller).or_else(|_| crate::sys::discard_program(&uninstaller)) {
+        log.write(format!("cannot delete {}: {e}", uninstaller.display()));
+    }
+    remove_file(&state.join(RECORD_FILE)).map_err(|e| explain(e, "delete", state))?;
+    journal.remove()?;
+    // Some folders could not be empty as long as the record was in them.
+    for item in record.items.iter().rev() {
+        if let Item::Folder(path) = item {
+            let _ = fs::remove_dir(path);
+        }
+    }
+    observer.progress(total, total);
+    log.write("finished");
+    Ok(left)
+}
+
+/// Checks every file in the package.
+pub fn verify(package: &Package) -> Result<()> {
+    extract_each(package, &mut |_| Ok(None))
+}
+
+/// Unpacks the package without installing anything.
+pub fn extract(package: &Package, folder: &Path) -> Result<()> {
+    extract_each(package, &mut |template| {
+        // `{app}` becomes the folder itself, the others get folders of their own.
+        let relative =
+            template.strip_prefix("{app}/").map_or_else(|| template.replace(['{', '}'], ""), str::to_owned);
+        let relative: PathBuf = Path::new(&relative)
+            .components()
+            .filter(|c| matches!(c, std::path::Component::Normal(_)))
+            .collect();
+        Ok(Some(folder.join(relative)))
+    })
+}
+
+fn extract_each(package: &Package, place: &mut dyn FnMut(&str) -> Result<Option<PathBuf>>) -> Result<()> {
+    let mut entries: Vec<_> =
+        package.manifest.entries.iter().filter_map(|e| Some((e, e.data.as_ref()?))).collect();
+    entries.sort_by_key(|(_, d)| (d.group, d.offset));
+    for group in 0..package.manifest.groups.len() {
+        let mine: Vec<_> = entries.iter().filter(|(_, d)| d.group == group).collect();
+        let mut wanted: Vec<_> = mine.iter().map(|(_, d)| *d).collect();
+        wanted.dedup();
+        let mut reader = package.read_group(group, &wanted)?;
+        let mut last: Option<(&installwerk_core::manifest::Data, Option<PathBuf>)> = None;
+        for (entry, data) in mine {
+            let target = place(&entry.path)?;
+            if let Some(parent) = target.as_ref().and_then(|t| t.parent()) {
+                fs::create_dir_all(parent).map_err(|e| explain(e, "create", parent))?;
+            }
+            match (&last, &target) {
+                (Some((same, Some(from))), Some(to)) if *same == *data => {
+                    fs::copy(from, to).map_err(|e| explain(e, "write", to))?;
+                }
+                (Some((same, _)), _) if *same == *data => {}
+                _ => {
+                    let mut out = match &target {
+                        Some(path) => Some(File::create(path).map_err(|e| explain(e, "create", path))?),
+                        None => None,
+                    };
+                    reader.read(data, &mut |bytes| {
+                        if let Some(out) = &mut out {
+                            out.write_all(bytes)?;
+                        }
+                        Ok(())
+                    })?;
+                }
+            }
+            if let Some(path) = &target {
+                crate::sys::set_executable(path, entry.executable).map_err(|e| explain(e, "change", path))?;
+            }
+            last = Some((data, target));
+        }
+    }
+    Ok(())
+}
+
+/// Whether an error means that the download is broken.
+pub fn is_damaged(error: &Error) -> bool {
+    error.is::<Damaged>() || error.chain().any(|e| e.is::<Damaged>())
+}

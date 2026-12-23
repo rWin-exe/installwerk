@@ -34,6 +34,18 @@ const TRAILER: usize = 64;
 /// Upper limit for the index, so that a damaged file cannot exhaust the memory.
 const MAX_INDEX: u64 = 512 << 20;
 
+/// The file was changed or not transferred completely.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Damaged;
+
+impl std::fmt::Display for Damaged {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("the package is damaged")
+    }
+}
+
+impl std::error::Error for Damaged {}
+
 /// An opened package. Contents are read on demand.
 #[derive(Clone, Debug)]
 pub struct Package {
@@ -55,12 +67,12 @@ impl Package {
             "this package was made for another version of Installwerk (format {format})"
         );
         let (len, index_len) = (int(16), int(24));
-        ensure!(len <= position && index_len <= len && index_len <= MAX_INDEX, "the package is damaged");
+        ensure!(len <= position && index_len <= len && index_len <= MAX_INDEX, Damaged);
 
         let mut index = vec![0; index_len as usize];
         file.seek(SeekFrom::Start(position - index_len))?;
         file.read_exact(&mut index)?;
-        ensure!(Sha256::digest(&index)[..] == trailer[32..64], "the package is damaged");
+        ensure!(Sha256::digest(&index)[..] == trailer[32..64], Damaged);
         let manifest =
             serde_json::from_slice(&unpack(&index, None)?).context("the package index is invalid")?;
         Ok(Some(Package {
@@ -87,7 +99,7 @@ impl Package {
     /// Prepares reading some files of one group. They must be read in ascending order of their offsets;
     /// blocks that contain none of them are not even unpacked.
     pub fn read_group(&self, group: usize, wanted: &[&Data]) -> Result<GroupReader> {
-        let blocks = &self.manifest.groups.get(group).context("the package is damaged")?.blocks;
+        let blocks = &self.manifest.groups.get(group).context(Damaged)?.blocks;
         let mut start = 0;
         let (mut needed, mut starts) = (Vec::new(), VecDeque::new());
         for block in blocks {
@@ -128,7 +140,7 @@ impl GroupReader {
         let mut hash = Sha256::new();
         while position < end {
             while position >= self.start + self.current.len() as u64 {
-                self.start = self.starts.pop_front().context("the package is damaged")?;
+                self.start = self.starts.pop_front().context(Damaged)?;
                 self.current = self.stream.next()?;
             }
             ensure!(position >= self.start, "files must be read in order");
@@ -138,7 +150,7 @@ impl GroupReader {
             sink(&self.current[from..to])?;
             position = self.start + to as u64;
         }
-        ensure!(hex(&hash.finalize()) == data.sha256, "the package is damaged");
+        ensure!(hex(&hash.finalize()) == data.sha256, Damaged);
         Ok(())
     }
 }
@@ -179,29 +191,26 @@ impl BlockStream {
     }
 
     fn next(&mut self) -> Result<Vec<u8>> {
-        ensure!(!self.workers.is_empty(), "the package is damaged");
+        ensure!(!self.workers.is_empty(), Damaged);
         let worker = self.next % self.workers.len();
         self.next += 1;
-        self.workers[worker].recv().map_err(|_| anyhow!("the package is damaged"))?
+        self.workers[worker].recv().map_err(|_| Damaged)?
     }
 }
 
 fn read_block(file: &mut File, base: u64, block: &Block) -> Result<Vec<u8>> {
     file.seek(SeekFrom::Start(base + block.offset))?;
     let mut packed = vec![0; usize::try_from(block.size)?];
-    file.read_exact(&mut packed).context("the package is incomplete")?;
+    file.read_exact(&mut packed).map_err(|_| Damaged)?;
     unpack(&packed, Some(block.unpacked))
 }
 
 fn unpack(packed: &[u8], expected: Option<u64>) -> Result<Vec<u8>> {
     let mut out = Vec::with_capacity(expected.unwrap_or(0) as usize);
     let limit = expected.unwrap_or(MAX_INDEX);
-    lzma_rust2::XzReader::new(packed, false)
-        .take(limit + 1)
-        .read_to_end(&mut out)
-        .context("the package is damaged")?;
+    lzma_rust2::XzReader::new(packed, false).take(limit + 1).read_to_end(&mut out).map_err(|_| Damaged)?;
     if out.len() as u64 > limit || expected.is_some_and(|e| e != out.len() as u64) {
-        bail!("the package is damaged");
+        bail!(Damaged);
     }
     Ok(out)
 }

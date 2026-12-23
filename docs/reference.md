@@ -117,7 +117,7 @@ What to build.
 | Setting | Meaning | Default |
 |---|---|---|
 | `output` | Folder for the finished installers. | `"out"` |
-| `name` | File name without ending. | `"{name}-{version}-{target}"` |
+| `name` | File name without ending. | `"{name}-Setup-{version}-{target}"` |
 | `targets` | Systems to build for, for example `["windows-x64", "macos", "linux-x64"]`. Default: the system you are using. |  |
 | `compression` | `small` for publishing, `fast` for trying things out. | `"small"` |
 

@@ -46,6 +46,7 @@ und ein Textmodus für Server.
 
 - [Umsetzungsplan](ROADMAP.de.md) – Ziele, Aufbau und Meilensteine
 - [Referenz der Projektdatei](docs/reference.md) (englisch) – jede Einstellung
+- [Befehlszeile fertiger Installer](docs/command-line.md) (englisch) – stille Installation und Rückgabewerte
 - [Entwurfsentscheidungen](docs/decisions.md) (englisch) – warum die Dinge so sind, wie sie sind
 - [Mitmachen](CONTRIBUTING.md) · [Sicherheit](SECURITY.md) · [Änderungen](CHANGELOG.md) (englisch)
 
