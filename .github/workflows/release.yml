@@ -12,6 +12,8 @@ on:
       - .github/workflows/runtimes.yml
       - crates/builder/examples/prepare.rs
       - crates/runtime/**
+      - crates/studio/**
+      - crates/ui/**
       - setup/**
   workflow_dispatch:
 
