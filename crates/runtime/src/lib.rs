@@ -4,5 +4,7 @@ pub mod app;
 pub mod args;
 pub mod engine;
 pub mod folders;
+pub mod gui;
 pub mod log;
 pub mod sys;
+pub mod text;

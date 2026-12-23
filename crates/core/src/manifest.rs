@@ -20,6 +20,9 @@ pub struct Manifest {
     pub entries: Vec<Entry>,
     pub groups: Vec<Group>,
     pub shortcuts: Vec<Shortcut>,
+    /// Package that is attached to the uninstaller, so that it looks like the installer.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub uninstaller: Option<Data>,
     /// Languages offered in the wizard, the first one is used when nothing matches.
     pub languages: Vec<String>,
     /// Texts of the wizard that the project replaces: language, then key.

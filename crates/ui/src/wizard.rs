@@ -1,0 +1,531 @@
+//! The setup wizard. The runtime shows it to users, the Studio shows the very same code as preview.
+
+mod pages;
+
+use crate::{
+    fonts::{self, SystemFonts, bold, regular},
+    icons::Icon,
+    picture::Picture,
+    shell::View,
+    theme::{self, palette},
+    widgets::{self, Kind, StepState},
+};
+use egui::{Align, Color32, Context, Key, Layout, Rect, Stroke, ThemePreference, Ui, Vec2, pos2, vec2};
+use installwerk_core::{
+    Manifest, Platform,
+    lang::{self, Language, Msg},
+    manifest::{Scope, Style, Theme},
+    record::{Choices, Stage},
+    version,
+};
+use std::{
+    cmp::Ordering,
+    collections::BTreeMap,
+    path::{Path, PathBuf},
+    sync::Arc,
+};
+
+/// The connection to the real world. The Studio replaces it with a harmless imitation.
+pub trait Host {
+    fn default_folder(&self, scope: Scope) -> PathBuf;
+    /// Free space at this place in bytes, if it can be determined.
+    fn free_space(&self, folder: &Path) -> Option<u64>;
+    /// Why this folder cannot be used.
+    fn problem_with(&self, folder: &Path, scope: Scope, language: &Language) -> Option<String>;
+    /// Whether [`browse`](Self::browse) works on this computer.
+    fn can_browse(&self) -> bool;
+    /// Lets people pick a folder. The answer may come later through [`browsed`](Self::browsed).
+    fn browse(&mut self, current: &Path, ctx: &Context);
+    fn browsed(&mut self) -> Option<PathBuf>;
+    /// Starts in the background. The host wakes the window whenever there is something new.
+    fn start(&mut self, job: Job, ctx: &Context);
+    fn cancel(&mut self);
+    fn work(&self) -> Work;
+    /// Opens the installed program.
+    fn launch(&mut self);
+    fn show_log(&mut self);
+    fn open_website(&mut self, address: &str);
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub enum Job {
+    Install(Choices),
+    Remove { delete_settings: bool },
+}
+
+/// State of a job.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Work {
+    pub stage: Stage,
+    /// From 0 to 1.
+    pub fraction: f32,
+    pub result: Option<Outcome>,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub enum Outcome {
+    Done {
+        restart: bool,
+    },
+    /// Uninstalled, except for these paths.
+    Left(Vec<String>),
+    Cancelled,
+    Failed {
+        message: String,
+        undone: bool,
+    },
+}
+
+/// The version that is on the computer already.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Installed {
+    pub version: String,
+    pub choices: Choices,
+}
+
+/// Why the wizard was opened.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Purpose {
+    Install(Option<Installed>),
+    Remove,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Page {
+    Welcome,
+    /// The same version is installed: repair, change or remove?
+    Installed,
+    License,
+    Folder,
+    Components,
+    Options,
+    /// Really remove?
+    Remove,
+    Progress,
+    Result,
+}
+
+pub struct Wizard<H> {
+    pub host: H,
+    manifest: Arc<Manifest>,
+    purpose: Purpose,
+    language: Language,
+    system_fonts: Arc<SystemFonts>,
+    choices: Choices,
+    folder: String,
+    page: Page,
+    /// Show the pages with details although the suggestions would do.
+    customize: bool,
+    removing: bool,
+    accepted: bool,
+    start_now: bool,
+    delete_settings: bool,
+    asking: bool,
+    reading: bool,
+    finished: bool,
+    outcome: Option<Outcome>,
+    title: Option<String>,
+    icon: Option<Picture>,
+    banner: Option<Picture>,
+    /// Bytes per component; the empty name stands for everything that is always installed.
+    sizes: BTreeMap<String, u64>,
+}
+
+/// Pictures of the project as RGBA pixels with width and height.
+#[derive(Clone, Default)]
+pub struct Pictures {
+    pub icon: Option<(u32, u32, Vec<u8>)>,
+    pub banner: Option<(u32, u32, Vec<u8>)>,
+}
+
+const SIDE: f32 = 236.0;
+const FOOTER: f32 = 72.0;
+const MARGIN: f32 = 36.0;
+
+/// Size of the window for a project.
+pub fn window_size(manifest: &Manifest, purpose: &Purpose) -> Vec2 {
+    match (purpose, manifest.design.style) {
+        (Purpose::Remove, _) => vec2(540.0, 400.0),
+        (_, Style::Guided) => vec2(820.0, 560.0),
+        (_, Style::Express) => vec2(620.0, 520.0),
+    }
+}
+
+impl<H: Host> Wizard<H> {
+    pub fn new(
+        ctx: &Context,
+        manifest: Arc<Manifest>,
+        pictures: Pictures,
+        purpose: Purpose,
+        choices: Choices,
+        host: H,
+    ) -> Self {
+        let system_fonts = fonts::install(ctx);
+        theme::apply(ctx, theme::parse_color(&manifest.design.accent));
+        ctx.set_theme(match manifest.design.theme {
+            Theme::Auto => ThemePreference::System,
+            Theme::Light => ThemePreference::Light,
+            Theme::Dark => ThemePreference::Dark,
+        });
+        let picture = |name: &str, p: Option<(u32, u32, Vec<u8>)>| {
+            p.and_then(|(width, height, rgba)| Picture::new(name, width, height, &rgba))
+        };
+        let mut sizes = BTreeMap::new();
+        for entry in &manifest.entries {
+            let system = manifest.platform.unwrap_or(Platform::current());
+            if entry.when.only.is_empty() || entry.when.only.iter().any(|p| p.applies_to(system)) {
+                let name = entry.when.component.clone().unwrap_or_default();
+                *sizes.entry(name).or_default() += entry.data.as_ref().map_or(0, |d| d.size);
+            }
+        }
+        let page = match &purpose {
+            Purpose::Remove => Page::Remove,
+            Purpose::Install(Some(i)) if i.version == manifest.app.version => Page::Installed,
+            Purpose::Install(_) => Page::Welcome,
+        };
+        let mut wizard = Wizard {
+            host,
+            language: Language::new(&choices.language, &manifest.texts),
+            system_fonts,
+            folder: choices.folder.display().to_string(),
+            choices,
+            page,
+            customize: false,
+            removing: false,
+            accepted: false,
+            start_now: true,
+            delete_settings: false,
+            asking: false,
+            reading: false,
+            finished: false,
+            outcome: None,
+            title: None,
+            icon: picture("icon", pictures.icon),
+            banner: picture("banner", pictures.banner),
+            sizes,
+            purpose,
+            manifest,
+        };
+        let code = wizard.choices.language.clone();
+        wizard.set_language(&code);
+        wizard
+    }
+
+    pub fn set_language(&mut self, code: &str) {
+        self.language = Language::new(code, &self.manifest.texts);
+        self.system_fonts.set_language(code);
+        self.choices.language = code.to_owned();
+        let msg = if self.purpose == Purpose::Remove { Msg::UninstallTitle } else { Msg::SetupTitle };
+        self.title = Some(self.fill(msg));
+    }
+
+    /// Jumps to a page; the preview in the Studio needs this.
+    pub fn show(&mut self, page: Page) {
+        self.page = page;
+        self.customize = matches!(page, Page::Folder | Page::Components | Page::Options);
+    }
+
+    pub fn page(&self) -> Page {
+        self.page
+    }
+
+    /// How it ended. `None` if the window was closed before anything was done.
+    pub fn outcome(&self) -> Option<&Outcome> {
+        self.outcome.as_ref()
+    }
+
+    fn text(&self, msg: Msg) -> &str {
+        self.language.get(msg)
+    }
+
+    /// Text with the usual placeholders filled in.
+    fn fill(&self, msg: Msg) -> String {
+        let old = match &self.purpose {
+            Purpose::Install(Some(i)) => i.version.as_str(),
+            _ => "",
+        };
+        let app = &self.manifest.app;
+        self.language.fill(msg, &[("name", &app.name), ("version", &app.version), ("old", old)])
+    }
+
+    fn is_update(&self) -> bool {
+        matches!(&self.purpose, Purpose::Install(Some(i)) if i.version != self.manifest.app.version)
+    }
+
+    /// The installed version is newer and must not be replaced.
+    fn is_blocked(&self) -> bool {
+        matches!(&self.purpose, Purpose::Install(Some(i))
+            if !self.manifest.install.allow_downgrade
+                && version::compare(&self.manifest.app.version, &i.version) == Ordering::Less)
+    }
+
+    fn is_express(&self) -> bool {
+        self.manifest.design.style == Style::Express || self.purpose == Purpose::Remove
+    }
+
+    /// All pages of this run in their order.
+    pub fn pages(&self) -> Vec<Page> {
+        let m = &self.manifest;
+        let known = matches!(&self.purpose, Purpose::Install(Some(_)));
+        let same = known && !self.is_update();
+        let mut pages = vec![match self.purpose {
+            Purpose::Remove => Page::Remove,
+            _ if same => Page::Installed,
+            _ => Page::Welcome,
+        }];
+        if self.purpose != Purpose::Remove && !self.removing {
+            // An express installation mentions the licence below the button.
+            if m.license.is_some() && !known && !self.is_express() {
+                pages.push(Page::License);
+            }
+            let details = self.customize || (!known && !self.is_express());
+            if details && !known && (m.install.ask_folder || m.install.scopes.len() > 1) {
+                pages.push(Page::Folder);
+            }
+            if details && !m.components.is_empty() {
+                pages.push(Page::Components);
+            }
+            if details && !m.options.is_empty() {
+                pages.push(Page::Options);
+            }
+        }
+        pages.extend([Page::Progress, Page::Result]);
+        pages
+    }
+
+    fn step_name(&self, page: Page) -> &str {
+        self.text(match page {
+            Page::Welcome | Page::Installed | Page::Remove => Msg::StepWelcome,
+            Page::License => Msg::StepLicense,
+            Page::Folder => Msg::StepFolder,
+            Page::Components => Msg::StepComponents,
+            Page::Options => Msg::StepOptions,
+            Page::Progress => Msg::StepInstall,
+            Page::Result => Msg::StepFinish,
+        })
+    }
+
+    fn position(&self) -> usize {
+        self.pages().iter().position(|p| *p == self.page).unwrap_or(0)
+    }
+
+    fn go_back(&mut self) {
+        let position = self.position();
+        if let Some(page) = position.checked_sub(1).and_then(|i| self.pages().get(i).copied()) {
+            self.page = page;
+            if matches!(page, Page::Welcome | Page::Installed) {
+                self.customize = false;
+            }
+        }
+    }
+
+    fn go_on(&mut self, ctx: &Context) {
+        let next = self.pages().get(self.position() + 1).copied().unwrap_or(Page::Result);
+        if next == Page::Progress {
+            self.start(ctx);
+        }
+        self.page = next;
+    }
+
+    fn start(&mut self, ctx: &Context) {
+        self.choices.folder = PathBuf::from(self.folder.trim());
+        let job = if self.removing || self.purpose == Purpose::Remove {
+            Job::Remove { delete_settings: self.delete_settings }
+        } else {
+            Job::Install(self.choices.clone())
+        };
+        self.host.start(job, ctx);
+    }
+
+    /// Whether the next click changes the computer.
+    fn is_last_question(&self) -> bool {
+        self.pages().get(self.position() + 1) == Some(&Page::Progress)
+    }
+
+    fn needed_space(&self) -> u64 {
+        self.sizes
+            .iter()
+            .filter(|(c, _)| c.is_empty() || self.choices.components.contains(*c))
+            .map(|(_, s)| s)
+            .sum()
+    }
+
+    fn language_menu(&mut self, ui: &mut Ui) {
+        if self.manifest.languages.len() < 2 {
+            return;
+        }
+        let items: Vec<(&str, &str)> =
+            self.manifest.languages.iter().map(|c| (c.as_str(), Language::name(c))).collect();
+        let current = Language::name(&self.language.code).to_owned();
+        let chosen = widgets::menu(ui, Icon::Globe, &current, &items).map(str::to_owned);
+        if let Some(code) = chosen {
+            self.set_language(&code);
+        }
+    }
+
+    /// Program, version and an overview of all steps.
+    fn side_bar(&mut self, ui: &mut Ui, rect: Rect) {
+        let p = palette(ui.ctx());
+        ui.painter().rect_filled(rect, 0.0, p.side);
+        let decorative = matches!(self.page, Page::Welcome | Page::Installed | Page::Result);
+        if let Some(banner) = self.banner.clone().filter(|_| decorative) {
+            banner.cover(ui, rect);
+            return;
+        }
+        ui.painter().vline(rect.right(), rect.y_range(), Stroke::new(1.0, p.line));
+        let inner = rect.shrink2(vec2(24.0, 28.0));
+        widgets::area(ui, inner, Layout::top_down(Align::LEFT), |ui| {
+            if let Some(icon) = &self.icon {
+                let (rect, _) = ui.allocate_exact_size(Vec2::splat(52.0), egui::Sense::hover());
+                icon.paint(ui, rect);
+                ui.add_space(8.0);
+            }
+            ui.spacing_mut().item_spacing.y = 2.0;
+            let app = &self.manifest.app;
+            ui.add(egui::Label::new(widgets::rich(&app.name, bold(17.0), p.text)).wrap());
+            ui.add(egui::Label::new(widgets::rich(&app.version, regular(13.0), p.muted)).truncate());
+            ui.add_space(26.0);
+            ui.spacing_mut().item_spacing.y = 0.0;
+            let pages = self.pages();
+            let current = self.position();
+            let all_done = matches!(self.outcome, Some(Outcome::Done { .. }));
+            for (i, page) in pages.iter().enumerate() {
+                let state = match i.cmp(&current) {
+                    Ordering::Less => StepState::Done,
+                    Ordering::Equal if all_done => StepState::Done,
+                    Ordering::Equal => StepState::Current,
+                    Ordering::Greater => StepState::Later,
+                };
+                widgets::step(ui, self.step_name(*page), state, i + 1 == pages.len());
+            }
+        });
+        if matches!(self.page, Page::Welcome | Page::Installed) {
+            let bottom = Rect::from_min_max(
+                pos2(rect.left() + 12.0, rect.bottom() - 46.0),
+                rect.max - vec2(12.0, 14.0),
+            );
+            widgets::area(ui, bottom, Layout::left_to_right(Align::Center), |ui| self.language_menu(ui));
+        }
+    }
+
+    fn contents(&mut self, ui: &mut Ui) {
+        let p = palette(ui.ctx());
+        let full = ui.max_rect();
+        ui.painter().rect_filled(full, 0.0, p.background);
+        let simple = matches!(
+            self.page,
+            Page::Welcome | Page::Installed | Page::Remove | Page::Progress | Page::Result
+        );
+        if self.is_express() && simple {
+            let inner = full.shrink2(vec2(48.0, 32.0));
+            widgets::area(ui, inner, Layout::top_down(Align::Center), |ui| self.express(ui));
+            return;
+        }
+        let side = if self.is_express() { 0.0 } else { SIDE };
+        if side > 0.0 {
+            self.side_bar(ui, Rect::from_min_size(full.min, vec2(side, full.height())));
+        }
+        let left = full.left() + side;
+        let footer = Rect::from_min_max(pos2(left, full.bottom() - FOOTER), full.max);
+        let body = Rect::from_min_max(
+            pos2(left + MARGIN, full.top() + 34.0),
+            pos2(full.right() - MARGIN, footer.top() - 14.0),
+        );
+        ui.painter().hline(footer.x_range(), footer.top(), Stroke::new(1.0, p.line));
+        widgets::area(ui, body, Layout::top_down(Align::LEFT), |ui| self.body(ui));
+        let buttons = footer.shrink2(vec2(MARGIN, 0.0));
+        widgets::area(ui, buttons, Layout::right_to_left(Align::Center), |ui| self.footer(ui));
+    }
+
+    /// Asks before an installation is stopped.
+    fn cancel_question(&mut self, ctx: &Context) {
+        if !self.asking {
+            return;
+        }
+        if self.outcome.is_some() {
+            self.asking = false;
+            return;
+        }
+        let (yes, no) = widgets::modal(ctx, "cancel", |ui| {
+            ui.spacing_mut().item_spacing.y = 16.0;
+            ui.add(
+                egui::Label::new(widgets::rich(
+                    self.text(Msg::CancelQuestion),
+                    regular(15.0),
+                    palette(ctx).text,
+                ))
+                .wrap(),
+            );
+            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                let no = widgets::button(ui, Kind::Primary, self.text(Msg::No)).clicked();
+                let yes = widgets::button(ui, Kind::Secondary, self.text(Msg::Yes)).clicked();
+                (yes, no)
+            })
+            .inner
+        });
+        if yes {
+            self.host.cancel();
+        }
+        if yes || no || ctx.input(|i| i.key_pressed(Key::Escape)) {
+            self.asking = false;
+        }
+    }
+
+    /// Ends the wizard and does what was asked for on the last page.
+    fn finish(&mut self) {
+        if matches!(self.outcome, Some(Outcome::Done { restart: false }))
+            && self.can_launch()
+            && self.start_now
+        {
+            self.host.launch();
+        }
+        self.finished = true;
+    }
+
+    fn can_launch(&self) -> bool {
+        self.manifest.app.main.is_some() && !self.removing && self.purpose != Purpose::Remove
+    }
+}
+
+impl<H: Host> View for Wizard<H> {
+    fn ui(&mut self, ui: &mut Ui) {
+        if self.page == Page::Progress
+            && let Some(result) = self.host.work().result
+        {
+            self.outcome = Some(result);
+            self.page = Page::Result;
+        }
+        if let Some(folder) = self.host.browsed() {
+            self.folder = folder.display().to_string();
+        }
+        self.contents(ui);
+        self.cancel_question(&ui.ctx().clone());
+    }
+
+    fn close_requested(&mut self) -> bool {
+        if self.page == Page::Progress && self.outcome.is_none() {
+            // Uninstalling is short and cannot be stopped sensibly.
+            self.asking = !self.removing && self.purpose != Purpose::Remove;
+            return false;
+        }
+        true
+    }
+
+    fn finished(&self) -> bool {
+        self.finished
+    }
+
+    fn title(&mut self) -> Option<String> {
+        self.title.take()
+    }
+}
+
+/// Names of all languages, for menus outside of the wizard.
+pub fn language_names() -> &'static [(&'static str, &'static str)] {
+    lang::LANGUAGES
+}
+
+/// A colour with the brightness of a hint; used in several places.
+fn hint(p: &theme::Palette) -> Color32 {
+    p.muted
+}

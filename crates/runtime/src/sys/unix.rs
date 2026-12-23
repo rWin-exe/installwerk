@@ -78,3 +78,24 @@ pub fn discard_program(path: &Path) -> io::Result<()> {
 }
 
 pub fn clean_discarded(_: &Path) {}
+
+/// Whether this process may create something in a folder.
+pub fn is_writable(folder: &Path) -> bool {
+    let Ok(path) = CString::new(folder.as_os_str().as_bytes()) else { return false };
+    // SAFETY: the text ends with zero.
+    unsafe { libc::access(path.as_ptr(), libc::W_OK | libc::X_OK) == 0 }
+}
+
+/// Starts a program that keeps running after the installer has ended.
+pub fn start_detached(program: &Path, args: &[&str], folder: &Path) -> io::Result<()> {
+    use std::{
+        os::unix::process::CommandExt,
+        process::{Command, Stdio},
+    };
+    let mut command = Command::new(program);
+    command.args(args).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null()).process_group(0);
+    if folder.is_dir() {
+        command.current_dir(folder);
+    }
+    command.spawn().map(|_| ())
+}

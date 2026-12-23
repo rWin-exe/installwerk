@@ -7,6 +7,7 @@ pub mod files;
 pub mod load;
 pub mod project;
 pub mod scaffold;
+pub mod windows;
 
 pub use diagnostic::{Diagnostic, Severity};
 pub use load::Loaded;

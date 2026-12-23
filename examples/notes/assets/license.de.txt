@@ -1,0 +1,10 @@
+Acme Notes – Lizenzbedingungen
+
+1. Du darfst dieses Programm kostenlos benutzen, privat und beruflich.
+
+2. Du darfst es weitergeben, solange du es nicht veränderst.
+
+3. Das Programm wird so bereitgestellt, wie es ist. Wir arbeiten sorgfältig, können aber nicht
+versprechen, dass es frei von Fehlern ist. Bitte sichere Notizen, die dir wichtig sind.
+
+4. Das Programm sammelt keine Daten. Deine Notizen verlassen deinen Computer nicht.

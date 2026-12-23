@@ -1,5 +1,13 @@
 //! Everything people see: window, renderer, look and the wizard.
 
+pub mod fonts;
+pub mod icons;
+pub mod offscreen;
+pub mod picture;
 pub mod raster;
+pub mod shell;
+pub mod theme;
+pub mod widgets;
+pub mod wizard;
 
 pub use egui;

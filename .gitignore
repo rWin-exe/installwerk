@@ -1,6 +1,6 @@
 /target/
 /runtimes/
-/out/
+out/
 **/*.rs.bk
 .DS_Store
 Thumbs.db

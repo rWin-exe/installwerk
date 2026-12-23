@@ -12,7 +12,7 @@ use anyhow::{Context, Error, Result, ensure};
 use installwerk_core::{
     Manifest,
     container::{Damaged, Package},
-    record::{Choices, Item, RECORD_FILE, Record},
+    record::{Choices, Item, RECORD_FILE, Record, Stage},
     version,
 };
 use journal::{Journal, remove_file, retry};
@@ -25,15 +25,6 @@ use std::{
     path::{Path, PathBuf},
     time::SystemTime,
 };
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Stage {
-    Prepare,
-    Files,
-    System,
-    Cleanup,
-    Undo,
-}
 
 /// The connection to the user interface.
 pub trait Observer: Sync {
@@ -255,6 +246,9 @@ impl Installer<'_> {
         File::open(self.runtime)
             .and_then(|f| f.take(self.package.runtime_len()).read_to_end(&mut runtime))
             .context("cannot read the installer")?;
+        if let Some(package) = &manifest.uninstaller {
+            runtime.extend(self.package.read(package)?);
+        }
         for (name, bytes) in [(UNINSTALLER, runtime), (RECORD_FILE, record.to_bytes())] {
             let path = state.join(name);
             replace(journal, &path, &bytes)?;

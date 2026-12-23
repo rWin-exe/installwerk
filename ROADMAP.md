@@ -12,8 +12,8 @@ finished only when everything under "Done when" has been checked on real systems
 | 0 | Foundation | done |
 | 1 | Project file | done |
 | 2 | Package and engine | done |
-| 3 | Setup wizard | in progress |
-| 4 | Build anywhere | open |
+| 3 | Setup wizard | done |
+| 4 | Build anywhere | in progress |
 | 5 | System integration | open |
 | 6 | Studio, the visual editor | open |
 | 7 | Requirements and custom pages | open |
@@ -110,14 +110,15 @@ afterwards is identical to the one before.
 
 ### 3 · Setup wizard
 
-- [ ] Own window layer with software rendering, no graphics driver needed
-- [ ] Theme: light, dark, accent colour, logo and banner; sharp at every scale factor
-- [ ] Pages: welcome, licence, installation type and folder, components, options, progress, finish
-- [ ] Two styles: *guided* (step by step) and *express* (one page, one click)
-- [ ] Fully usable with keyboard and screen reader
-- [ ] Languages with automatic detection and switching inside the wizard
-- [ ] Text mode with the same questions when there is no display
-- [ ] Image comparison tests for every page
+- [x] Own window layer with software rendering, no graphics driver needed
+- [x] Theme: light, dark, accent colour, logo and banner; sharp at every scale factor
+- [x] Pages: welcome, licence, installation type and folder, components, options, progress, finish
+- [x] Two styles: *guided* (step by step) and *express* (one page, one click)
+- [x] Fully usable with keyboard and screen reader
+- [x] Languages with automatic detection and switching inside the wizard (English and German; more follow
+  with milestone 10, when the texts are final)
+- [x] Text mode with the same questions when there is no display
+- [x] Image comparison tests for every page
 
 **Done when** all pages are checked in light and dark, at 100 % and 200 %, in every language, and the
 wizard can be completed without a mouse.

@@ -52,6 +52,17 @@ impl Choices {
     }
 }
 
+/// What is being done at the moment.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub enum Stage {
+    #[default]
+    Prepare,
+    Files,
+    System,
+    Cleanup,
+    Undo,
+}
+
 /// One thing that was created and has to disappear when uninstalling.
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]

@@ -4,18 +4,24 @@ use crate::{
     args::{Action, Args, HELP, Mode},
     engine::{self, Failed, Installer, Observer, reason::Reason, reason::size},
     folders::Folders,
+    gui::{self, NoWindow, Session},
     log::Log,
     sys,
+    text::{self, Line},
 };
 use anyhow::{Context, Error, Result};
 use installwerk_core::{
     Manifest,
     container::Package,
-    lang,
+    lang::{self, Language, Msg},
     manifest::Scope,
     record::{Choices, RECORD_FILE, Record},
 };
-use std::path::{Path, PathBuf};
+use installwerk_ui::wizard::Outcome;
+use std::{
+    io::IsTerminal,
+    path::{Path, PathBuf},
+};
 
 /// Exit codes; they are documented and must not change.
 pub mod code {
@@ -63,8 +69,22 @@ fn exit_code(error: &Error) -> u8 {
 fn run(args: &Args) -> Result<u8> {
     let exe = std::env::current_exe().context("cannot find the program file")?;
     let Some(package) = find_package(&exe)? else {
-        return without_package(args, &exe);
+        return without_package(args);
     };
+    // The uninstaller carries a small package for its looks and lies next to the record.
+    if let Some(state) = own_state(&exe) {
+        return match &args.action {
+            Action::Help => {
+                println!("{HELP}");
+                Ok(code::OK)
+            }
+            Action::Version => {
+                println!("{} {}", package.manifest.app.name, package.manifest.app.version);
+                Ok(code::OK)
+            }
+            _ => uninstall(args, package, exe, &state),
+        };
+    }
     let manifest = &package.manifest;
     match &args.action {
         Action::Help => println!("{} {}\n\n{HELP}", manifest.app.name, manifest.app.version),
@@ -83,9 +103,9 @@ fn run(args: &Args) -> Result<u8> {
         Action::Uninstall => {
             let record = engine::installed(manifest)?.context("the program is not installed")?;
             let state = Folders::new(record.choices.scope, PathBuf::new()).state(&manifest.app.id);
-            return uninstall(args, record, &state);
+            return uninstall(args, package, exe, &state);
         }
-        Action::DryRun | Action::Install => return install(args, &package, &exe),
+        Action::DryRun | Action::Install => return install(args, package, exe),
     }
     Ok(code::OK)
 }
@@ -102,24 +122,24 @@ fn find_package(exe: &Path) -> Result<Option<Package>> {
     }
 }
 
-fn without_package(args: &Args, exe: &Path) -> Result<u8> {
-    let state = exe.parent().context("cannot find the program folder")?;
-    match (&args.action, Record::load(state)?) {
-        (Action::Help, _) => {
+fn without_package(args: &Args) -> Result<u8> {
+    match args.action {
+        Action::Help => {
             println!("{HELP}");
             Ok(code::OK)
         }
-        (Action::Version, record) => {
-            let app = record.map(|r| r.app).unwrap_or_default();
-            println!("{} {}", app.name, app.version);
+        Action::Version => {
+            println!("Installwerk runtime {}", env!("CARGO_PKG_VERSION"));
             Ok(code::OK)
         }
-        (_, Some(record)) => uninstall(args, record, state),
-        (_, None) => {
-            // Either the bare runtime was started or the end of the download is missing.
-            Err(installwerk_core::container::Damaged.into())
-        }
+        // Usually the end of the download is missing.
+        _ => Err(installwerk_core::container::Damaged.into()),
     }
+}
+
+/// The folder of the record, if the running program is an uninstaller.
+fn own_state(exe: &Path) -> Option<PathBuf> {
+    exe.parent().filter(|p| p.join(RECORD_FILE).is_file()).map(Path::to_owned)
 }
 
 /// The suggestions of the project, changed by the command line.
@@ -179,32 +199,86 @@ pub fn language(args: &Args, offered: &[String], previous: Option<&Record>) -> S
 struct Quiet;
 impl Observer for Quiet {}
 
-fn install(args: &Args, package: &Package, exe: &Path) -> Result<u8> {
+/// Window, terminal or neither?
+fn has_terminal() -> bool {
+    cfg!(unix) && std::io::stdin().is_terminal() && std::io::stdout().is_terminal()
+}
+
+/// The exit code for the outcome of the wizard. Closing the window without doing anything means "cancelled".
+fn outcome_code(outcome: Option<Outcome>) -> u8 {
+    match outcome {
+        Some(Outcome::Done { restart: false } | Outcome::Left(_)) => code::OK,
+        Some(Outcome::Done { restart: true }) => code::RESTART,
+        Some(Outcome::Failed { .. }) => code::FAILED,
+        Some(Outcome::Cancelled) | None => code::CANCELLED,
+    }
+}
+
+fn install(args: &Args, package: Package, exe: PathBuf) -> Result<u8> {
     let manifest = &package.manifest;
     let previous = engine::installed(manifest)?;
     let choices = choices(args, manifest, previous.as_ref())?;
     let log = Log::create(args.log.clone().unwrap_or_else(|| Log::default_path(&manifest.app.id)));
-    let installer = Installer { package, runtime: exe, observer: &Quiet, log: &log };
+    let mut session = Session { package, exe, previous, choices, log, removing: false };
     if args.action == Action::DryRun {
-        print_plan(&installer, &choices)?;
+        print_plan(&session)?;
         return Ok(code::OK);
     }
-    if choices.scope == Scope::Machine && !sys::is_admin() {
+    if args.mode == Mode::Auto {
+        if has_screen() {
+            match gui::run(session) {
+                Ok(outcome) => return Ok(outcome_code(outcome)),
+                Err(NoWindow { error, session: back }) if has_terminal() => {
+                    back.log.write(format!("no window: {error:#}"));
+                    session = *back;
+                }
+                Err(e) => return Err(e.error),
+            }
+        } else if !has_terminal() {
+            anyhow::bail!(
+                "there is neither a screen nor a terminal; use --silent to install without questions"
+            );
+        }
+    }
+    let line = Line::new();
+    let quiet = args.mode == Mode::Silent;
+    if !quiet {
+        match text::ask(&session)? {
+            Some(choices) => session.choices = choices,
+            None => return Ok(code::CANCELLED),
+        }
+    }
+    if session.choices.scope == Scope::Machine && !sys::is_admin() {
         return Err(Reason::NeedsAdmin.into());
     }
-    match installer.install(&choices) {
-        Ok(done) => Ok(if done.restart { code::RESTART } else { code::OK }),
+    let observer: &dyn Observer = if quiet { &Quiet } else { &line };
+    let installer =
+        Installer { package: &session.package, runtime: &session.exe, observer, log: &session.log };
+    let result = installer.install(&session.choices);
+    line.end();
+    let app = &session.package.manifest.app;
+    let language = Language::new(&session.choices.language, &session.package.manifest.texts);
+    match result {
+        Ok(done) => {
+            if !quiet {
+                println!("{}", language.fill(Msg::DoneTitle, &[("name", &app.name)]));
+            }
+            Ok(if done.restart { code::RESTART } else { code::OK })
+        }
         Err(Failed { error, problems }) => {
             for problem in &problems {
                 eprintln!("not undone: {problem}");
             }
-            eprintln!("log: {}", log.path().display());
+            eprintln!("log: {}", session.log.path().display());
             Err(error)
         }
     }
 }
 
-fn print_plan(installer: &Installer, choices: &Choices) -> Result<()> {
+fn print_plan(session: &Session) -> Result<()> {
+    let choices = &session.choices;
+    let installer =
+        Installer { package: &session.package, runtime: &session.exe, observer: &Quiet, log: &session.log };
     let plan = installer.plan(choices)?;
     println!("Folder: {}", choices.folder.display());
     for folder in &plan.folders {
@@ -224,19 +298,52 @@ fn print_plan(installer: &Installer, choices: &Choices) -> Result<()> {
     Ok(())
 }
 
-fn uninstall(args: &Args, record: Record, state: &Path) -> Result<u8> {
+fn uninstall(args: &Args, package: Package, exe: PathBuf, state: &Path) -> Result<u8> {
+    let record = Record::load(state)?.context("the program is not installed")?;
+    let choices = Choices {
+        language: language(args, &package.manifest.languages, Some(&record)),
+        ..record.choices.clone()
+    };
+    let log = Log::create(args.log.clone().unwrap_or_else(|| Log::default_path(&record.app.id)));
+    let mut session = Session { package, exe, previous: Some(record), choices, log, removing: true };
+    if args.mode == Mode::Auto {
+        if has_screen() {
+            match gui::run(session) {
+                Ok(outcome) => return Ok(outcome_code(outcome)),
+                Err(NoWindow { session: back, .. }) if has_terminal() => session = *back,
+                Err(e) => return Err(e.error),
+            }
+        } else if !has_terminal() {
+            anyhow::bail!(
+                "there is neither a screen nor a terminal; use --silent to uninstall without questions"
+            );
+        }
+    }
+    let quiet = args.mode == Mode::Silent;
+    let mut delete_settings = args.delete_settings;
+    if !quiet {
+        match text::ask_to_remove(&session)? {
+            Some(answer) => delete_settings |= answer,
+            None => return Ok(code::CANCELLED),
+        }
+    }
+    let record = session.previous.as_ref().expect("set above");
     if record.choices.scope == Scope::Machine && !sys::is_admin() {
         return Err(Reason::NeedsAdmin.into());
     }
-    let log = Log::create(args.log.clone().unwrap_or_else(|| Log::default_path(&record.app.id)));
-    let left = engine::uninstall(&record, state, args.delete_settings, &Quiet, &log)?;
+    let left = engine::uninstall(record, state, delete_settings, &Quiet, &session.log)?;
     for path in &left {
         eprintln!("not deleted: {}", path.display());
+    }
+    if !quiet {
+        let language = Language::new(&session.choices.language, &session.package.manifest.texts);
+        println!("{}", language.fill(Msg::UninstallDone, &[("name", &record.app.name)]));
     }
     Ok(if left.is_empty() { code::OK } else { code::FAILED })
 }
 
-/// Where the record of the running uninstaller is, if this is one.
-pub fn own_record(exe: &Path) -> Option<PathBuf> {
-    exe.parent().map(|p| p.join(RECORD_FILE)).filter(|p| p.is_file())
+/// On Linux it is known beforehand; the other systems always have a screen or say so when opening the window.
+fn has_screen() -> bool {
+    let set = |name: &str| std::env::var_os(name).is_some_and(|v| !v.is_empty());
+    !cfg!(all(unix, not(target_os = "macos"))) || set("DISPLAY") || set("WAYLAND_DISPLAY")
 }

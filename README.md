@@ -1,13 +1,21 @@
+<p align="center"><img src="assets/logo.svg" width="112" alt=""></p>
+
 # Installwerk
 
 **Build installers for Windows, macOS and Linux from one simple file, on any of the three systems.**
 
 *[Deutsch](README.de.md)*
 
-> **Status: early development.** The foundations are being built right now; there is nothing to
-> download yet. The [roadmap](ROADMAP.md) shows what is finished and what comes next.
+<p align="center">
+  <img src="docs/images/wizard-light-en.png" width="49%" alt="Choosing the installation folder, light theme">
+  <img src="docs/images/wizard-dark-en.png" width="49%" alt="Choosing components, dark theme">
+</p>
 
-## What it will look like
+> **Status: early development.** Installers for Windows and Linux already work; the visual editor and
+> many integrations are still missing, and there is no release to download yet. The
+> [roadmap](ROADMAP.md) shows what is finished and what comes next.
+
+## How it works
 
 A complete project:
 

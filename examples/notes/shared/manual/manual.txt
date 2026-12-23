@@ -1,0 +1,3 @@
+Acme Notes – manual
+
+This file stands in for a real manual.

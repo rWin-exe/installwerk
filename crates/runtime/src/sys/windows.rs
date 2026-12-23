@@ -231,3 +231,54 @@ pub fn clean_discarded(shared: &Path) {
         }
     }
 }
+
+/// Whether this process may create something in a folder. Windows only knows after trying.
+pub fn is_writable(folder: &Path) -> bool {
+    use std::os::windows::fs::OpenOptionsExt;
+    use windows_sys::Win32::Storage::FileSystem::FILE_FLAG_DELETE_ON_CLOSE;
+    std::fs::File::options()
+        .write(true)
+        .create_new(true)
+        .custom_flags(FILE_FLAG_DELETE_ON_CLOSE)
+        .open(folder.join(format!("installwerk-{}.tmp", std::process::id())))
+        .is_ok()
+}
+
+fn shell_open(target: impl AsRef<std::ffi::OsStr>, folder: Option<&Path>) -> io::Result<()> {
+    use windows_sys::Win32::UI::{Shell::ShellExecuteW, WindowsAndMessaging::SW_SHOWNORMAL};
+    let (verb, target) = (wide("open"), wide(target));
+    let folder = folder.map(wide);
+    // SAFETY: all texts end with zero and live until the call returns.
+    let result = unsafe {
+        ShellExecuteW(
+            null_mut(),
+            verb.as_ptr(),
+            target.as_ptr(),
+            std::ptr::null(),
+            folder.as_ref().map_or(std::ptr::null(), |f| f.as_ptr()),
+            SW_SHOWNORMAL,
+        )
+    };
+    // Values up to 32 are error codes; that is how this function has always been.
+    if result as usize > 32 { Ok(()) } else { Err(io::Error::last_os_error()) }
+}
+
+/// Opens a file or web address with the program the user has chosen for it.
+pub fn open(target: &str) -> io::Result<()> {
+    shell_open(target, None)
+}
+
+pub fn launch(program: &Path, folder: &Path) -> io::Result<()> {
+    shell_open(program, Some(folder))
+}
+
+pub fn can_pick_folder() -> bool {
+    true
+}
+
+/// Lets the user choose a folder; `answer` is only called if they do.
+pub fn pick_folder(start: PathBuf, answer: impl FnOnce(PathBuf) + Send + 'static) {
+    if let Some(folder) = rfd::FileDialog::new().set_directory(start).pick_folder() {
+        answer(folder);
+    }
+}

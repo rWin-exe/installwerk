@@ -1,0 +1,10 @@
+Acme Notes – licence terms
+
+1. You may use this program free of charge, at home and at work.
+
+2. You may pass it on to others as long as you do not change it.
+
+3. The program is provided as it is. We take care to deliver good work, but we cannot promise that it
+is free of mistakes. Please make backups of notes that are important to you.
+
+4. The program does not collect any data. Your notes never leave your computer.

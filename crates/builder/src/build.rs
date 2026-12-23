@@ -5,11 +5,17 @@ use crate::{
     files,
     load::Loaded,
     project::Compression,
+    windows,
 };
 use anyhow::{Context, Result, anyhow, ensure};
+use image::{
+    RgbaImage,
+    imageops::{FilterType, resize},
+};
 use installwerk_core::{
-    Os, Platform,
-    container::{Level, Source, Writer},
+    Manifest, Os, Platform,
+    container::{Content, Level, Source, Writer},
+    manifest::Image,
     placeholder,
 };
 use std::{
@@ -80,7 +86,10 @@ pub fn build(
         let first = messages.into_iter().min_by_key(|m| m.severity);
         anyhow!("{}", first.map_or_else(|| "the project contains errors".into(), |m| m.message))
     })?;
-    let runtime = runtimes.read(target)?;
+    let mut runtime = runtimes.read(target)?;
+    if target.os == Os::Windows {
+        runtime = windows::brand(&runtime, &compiled.manifest.app, compiled.icon.as_ref())?;
+    }
     let level = level.unwrap_or(match loaded.project.build.compression {
         Compression::Small => Level::Small,
         Compression::Fast => Level::Fast,
@@ -113,15 +122,33 @@ fn write(
     let file = File::create(path).with_context(|| format!("cannot write {}", path.display()))?;
     let mut out = BufWriter::new(file);
     out.write_all(runtime)?;
-    let Compiled { mut manifest, groups } = compiled;
+    let Compiled { mut manifest, icon, banner, groups } = compiled;
     let size = |s: &Source| match &s.content {
-        installwerk_core::container::Content::File(p) => p.metadata().map_or(0, |m| m.len()),
-        installwerk_core::container::Content::Bytes(b) => b.len() as u64,
+        Content::File(p) => p.metadata().map_or(0, |m| m.len()),
+        Content::Bytes(b) => b.len() as u64,
     };
     let total = groups.iter().flatten().map(|(_, s)| size(s)).sum();
     let mut done = 0;
     progress(0, total);
     let mut writer = Writer::new(out, level);
+    let icon = icon.map(|i| if i.width() > 256 { resize(&i, 256, 256, FilterType::Lanczos3) } else { i });
+    let pictures: Vec<_> = [("icon", icon), ("banner", banner)]
+        .into_iter()
+        .filter_map(|(name, image)| Some((name, image?)))
+        .collect();
+    let mut sources: Vec<Source> = pictures
+        .iter()
+        .map(|(name, i)| Source { name: (*name).into(), content: Content::Bytes(i.as_raw().clone()) })
+        .collect();
+    let icon = pictures.iter().find(|(name, _)| *name == "icon").map(|(_, image)| image);
+    let uninstaller = uninstaller(&manifest, icon)?;
+    sources.push(Source { name: "uninstaller".into(), content: Content::Bytes(uninstaller) });
+    let mut stored = writer.add_group(&sources, &mut |_| {})?;
+    manifest.uninstaller = stored.pop();
+    for ((name, image), data) in pictures.iter().zip(stored) {
+        let image = Some(Image { width: image.width(), height: image.height(), data });
+        if *name == "icon" { manifest.design.icon = image } else { manifest.design.banner = image }
+    }
     for group in groups {
         let (positions, sources): (Vec<usize>, Vec<Source>) = group.into_iter().unzip();
         let data = writer.add_group(&sources, &mut |n| {
@@ -142,6 +169,26 @@ fn write(
     }
     out.sync_all()?;
     Ok(total)
+}
+
+/// What the uninstaller needs to show itself in the look and the languages of the installer.
+fn uninstaller(manifest: &Manifest, icon: Option<&RgbaImage>) -> Result<Vec<u8>> {
+    let mut small = Manifest {
+        app: manifest.app.clone(),
+        platform: manifest.platform,
+        design: manifest.design.clone(),
+        languages: manifest.languages.clone(),
+        texts: manifest.texts.clone(),
+        ..Default::default()
+    };
+    let mut writer = Writer::new(Vec::new(), Level::Small);
+    if let Some(icon) = icon {
+        let content = Content::Bytes(icon.as_raw().clone());
+        let data = writer.add_group(&[Source { name: "icon".into(), content }], &mut |_| {})?;
+        let data = data.into_iter().next().context("the icon was not stored")?;
+        small.design.icon = Some(Image { width: icon.width(), height: icon.height(), data });
+    }
+    writer.finish(small)
 }
 
 fn output_path(loaded: &Loaded, target: Platform, compiled: &Compiled) -> Result<PathBuf> {

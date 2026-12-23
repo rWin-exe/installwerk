@@ -14,8 +14,12 @@ path = "src/main.rs"
 [dependencies]
 anyhow.workspace = true
 installwerk-core.workspace = true
+installwerk-ui.workspace = true
 serde.workspace = true
 serde_json.workspace = true
+
+[target.'cfg(any(windows, target_os = "macos"))'.dependencies]
+rfd = { version = "0.18", default-features = false }
 
 [target.'cfg(unix)'.dependencies]
 libc = "0.2"
@@ -32,6 +36,7 @@ windows-sys = { version = "0.61", features = [
   "Win32_System_SystemInformation",
   "Win32_System_Threading",
   "Win32_UI_Shell",
+  "Win32_UI_WindowsAndMessaging",
 ] }
 
 [dev-dependencies]

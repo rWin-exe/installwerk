@@ -19,6 +19,8 @@ pub enum Reason {
     InUse(PathBuf),
     /// Something that is not ours occupies the place.
     Occupied(PathBuf),
+    /// Not a path where a folder can be.
+    Folder(PathBuf),
     NeedsAdmin,
 }
 
@@ -33,6 +35,7 @@ impl fmt::Display for Reason {
             Reason::Access(path) => write!(f, "access denied: {}", path.display()),
             Reason::InUse(path) => write!(f, "{} is used by another program", path.display()),
             Reason::Occupied(path) => write!(f, "{} exists and is not part of the program", path.display()),
+            Reason::Folder(path) => write!(f, "{} cannot be used as folder", path.display()),
             Reason::NeedsAdmin => f.write_str("administrator rights are needed"),
         }
     }

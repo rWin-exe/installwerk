@@ -1,0 +1,342 @@
+//! The wizard with the real engine behind it.
+
+use crate::{
+    app::default_folder,
+    engine::{self, Failed, Installer, Observer, reason::Reason, reason::size},
+    folders::Folders,
+    log::Log,
+    sys,
+};
+use anyhow::Error;
+use installwerk_core::{
+    Manifest,
+    container::Package,
+    lang::{Language, Msg},
+    manifest::{Image, Scope},
+    record::{Choices, Record, Stage},
+};
+use installwerk_ui::{
+    egui::Context,
+    shell::{self, Options, View},
+    wizard::{Host, Installed, Job, Outcome, Pictures, Purpose, Wizard, Work, window_size},
+};
+use std::{
+    cell::RefCell,
+    collections::BTreeMap,
+    path::{Path, PathBuf},
+    rc::Rc,
+    sync::{
+        Arc, Mutex,
+        atomic::{AtomicBool, Ordering},
+    },
+    thread,
+    time::{Duration, Instant},
+};
+
+/// What the wizard needs to know about this run.
+pub struct Session {
+    pub package: Package,
+    pub exe: PathBuf,
+    pub previous: Option<Record>,
+    pub choices: Choices,
+    pub log: Log,
+    /// This is the uninstaller.
+    pub removing: bool,
+}
+
+/// The window could not be opened. Nothing has happened, so the terminal can take over.
+pub struct NoWindow {
+    pub error: Error,
+    pub session: Box<Session>,
+}
+
+/// Shows the wizard and returns how it ended; `None` if the window was closed before anything was done.
+pub fn run(session: Session) -> Result<Option<Outcome>, NoWindow> {
+    let manifest = Arc::new(session.package.manifest.clone());
+    let read = |image: &Option<Image>| {
+        let image = image.as_ref()?;
+        Some((image.width, image.height, session.package.read(&image.data).ok()?))
+    };
+    let pictures = Pictures { icon: read(&manifest.design.icon), banner: read(&manifest.design.banner) };
+    let purpose = if session.removing {
+        Purpose::Remove
+    } else {
+        Purpose::Install(
+            session
+                .previous
+                .as_ref()
+                .map(|r| Installed { version: r.app.version.clone(), choices: r.choices.clone() }),
+        )
+    };
+    let options = Options {
+        title: manifest.app.name.clone(),
+        size: window_size(&manifest, &purpose),
+        min_size: None,
+        icon: pictures.icon.clone(),
+    };
+    let choices = session.choices.clone();
+    let result = Rc::new(RefCell::new(None));
+    let session = Arc::new(session);
+    let (window, shared) = (Rc::clone(&result), Arc::clone(&session));
+    let shown = shell::run(options, move |ctx| {
+        let host = Real::new(shared);
+        Box::new(Window {
+            wizard: Wizard::new(ctx, manifest, pictures, purpose, choices, host),
+            result: window,
+        })
+    });
+    match shown {
+        Ok(()) => Ok(result.take()),
+        Err(error) => match Arc::try_unwrap(session) {
+            Ok(session) => Err(NoWindow { error, session: Box::new(session) }),
+            Err(_) => unreachable!("without a window nobody else uses the session"),
+        },
+    }
+}
+
+/// Passes the outcome on when the window closes.
+struct Window {
+    wizard: Wizard<Real>,
+    result: Rc<RefCell<Option<Outcome>>>,
+}
+
+impl View for Window {
+    fn ui(&mut self, ui: &mut installwerk_ui::egui::Ui) {
+        self.wizard.ui(ui);
+        *self.result.borrow_mut() = self.wizard.outcome().cloned();
+    }
+
+    fn close_requested(&mut self) -> bool {
+        self.wizard.close_requested()
+    }
+
+    fn finished(&self) -> bool {
+        self.wizard.finished()
+    }
+
+    fn title(&mut self) -> Option<String> {
+        self.wizard.title()
+    }
+}
+
+struct Real {
+    session: Arc<Session>,
+    shared: Arc<Shared>,
+    choices: Choices,
+    /// Answers about folders, so that the disk is not asked for every frame.
+    problems: RefCell<BTreeMap<(PathBuf, bool), Option<Reason>>>,
+    space: RefCell<BTreeMap<PathBuf, Option<u64>>>,
+    picked: Arc<Mutex<Option<PathBuf>>>,
+}
+
+/// Progress and result of the thread that does the work.
+struct Shared {
+    work: Mutex<Work>,
+    cancel: AtomicBool,
+    ctx: Mutex<Option<Context>>,
+    drawn: Mutex<Instant>,
+}
+
+impl Shared {
+    fn change(&self, urgent: bool, change: impl FnOnce(&mut Work)) {
+        change(&mut self.work.lock().unwrap_or_else(|e| e.into_inner()));
+        let mut drawn = self.drawn.lock().unwrap_or_else(|e| e.into_inner());
+        if urgent || drawn.elapsed() > Duration::from_millis(30) {
+            *drawn = Instant::now();
+            if let Some(ctx) = &*self.ctx.lock().unwrap_or_else(|e| e.into_inner()) {
+                ctx.request_repaint();
+            }
+        }
+    }
+}
+
+impl Observer for Shared {
+    fn stage(&self, stage: Stage) {
+        self.change(true, |w| w.stage = stage);
+    }
+
+    fn progress(&self, done: u64, total: u64) {
+        self.change(false, |w| w.fraction = if total == 0 { 1.0 } else { done as f32 / total as f32 });
+    }
+
+    fn cancelled(&self) -> bool {
+        self.cancel.load(Ordering::Relaxed)
+    }
+}
+
+impl Real {
+    fn new(session: Arc<Session>) -> Self {
+        Real {
+            choices: session.choices.clone(),
+            session,
+            shared: Arc::new(Shared {
+                work: Mutex::default(),
+                cancel: AtomicBool::new(false),
+                ctx: Mutex::default(),
+                drawn: Mutex::new(Instant::now()),
+            }),
+            problems: RefCell::default(),
+            space: RefCell::default(),
+            picked: Arc::default(),
+        }
+    }
+}
+
+impl Host for Real {
+    fn default_folder(&self, scope: Scope) -> PathBuf {
+        default_folder(&self.session.package.manifest, scope).unwrap_or_default()
+    }
+
+    fn free_space(&self, folder: &Path) -> Option<u64> {
+        let mut known = self.space.borrow_mut();
+        *known
+            .entry(folder.to_owned())
+            .or_insert_with(|| folder.ancestors().find(|p| p.is_dir()).and_then(sys::free_space))
+    }
+
+    fn problem_with(&self, folder: &Path, scope: Scope, language: &Language) -> Option<String> {
+        let machine = scope == Scope::Machine;
+        let mut known = self.problems.borrow_mut();
+        let reason = known.entry((folder.to_owned(), machine)).or_insert_with(|| check_folder(folder, scope));
+        reason.as_ref().map(|r| message(r, &self.session.package.manifest, language))
+    }
+
+    fn can_browse(&self) -> bool {
+        sys::can_pick_folder()
+    }
+
+    fn browse(&mut self, current: &Path, ctx: &Context) {
+        let start = current.ancestors().find(|p| p.is_dir()).unwrap_or(Path::new("")).to_owned();
+        let name =
+            self.session.package.manifest.install.user_folder.rsplit('/').next().unwrap_or("").to_owned();
+        let (picked, ctx) = (Arc::clone(&self.picked), ctx.clone());
+        sys::pick_folder(start, move |folder| {
+            // People choose the place for the program, not a folder that only belongs to it.
+            let own = name.contains('{') || folder.file_name().is_some_and(|f| *f == *name);
+            let folder = if own { folder } else { folder.join(name) };
+            *picked.lock().unwrap_or_else(|e| e.into_inner()) = Some(folder);
+            ctx.request_repaint();
+        });
+    }
+
+    fn browsed(&mut self) -> Option<PathBuf> {
+        self.picked.lock().unwrap_or_else(|e| e.into_inner()).take()
+    }
+
+    fn start(&mut self, job: Job, ctx: &Context) {
+        *self.shared.ctx.lock().unwrap_or_else(|e| e.into_inner()) = Some(ctx.clone());
+        if let Job::Install(choices) = &job {
+            self.choices = choices.clone();
+        }
+        let (session, shared) = (Arc::clone(&self.session), Arc::clone(&self.shared));
+        let language = Language::new(&self.choices.language, &session.package.manifest.texts);
+        thread::spawn(move || {
+            let result = work(&session, &shared, job, &language);
+            shared.change(true, |w| w.result = Some(result));
+        });
+    }
+
+    fn cancel(&mut self) {
+        self.shared.cancel.store(true, Ordering::Relaxed);
+    }
+
+    fn work(&self) -> Work {
+        self.shared.work.lock().unwrap_or_else(|e| e.into_inner()).clone()
+    }
+
+    fn launch(&mut self) {
+        let folders = Folders::new(self.choices.scope, self.choices.folder.clone());
+        let main = self.session.package.manifest.app.main.as_deref();
+        if let Some(program) = main.and_then(|m| folders.resolve(m).ok())
+            && let Err(e) = sys::launch(&program, &self.choices.folder)
+        {
+            self.session.log.write(format!("cannot start {}: {e}", program.display()));
+        }
+    }
+
+    fn show_log(&mut self) {
+        let _ = sys::open(&self.session.log.path().to_string_lossy());
+    }
+
+    fn open_website(&mut self, address: &str) {
+        // Only real web addresses; the builder checks this as well.
+        if address.starts_with("https://") || address.starts_with("http://") {
+            let _ = sys::open(address);
+        }
+    }
+}
+
+fn work(session: &Session, shared: &Shared, job: Job, language: &Language) -> Outcome {
+    let manifest = &session.package.manifest;
+    let failed = |error: &Error, undone| {
+        session.log.write(format!("failed: {error:#}"));
+        Outcome::Failed { message: describe(error, manifest, language), undone }
+    };
+    match job {
+        Job::Install(choices) => {
+            let installer = Installer {
+                package: &session.package,
+                runtime: &session.exe,
+                observer: shared,
+                log: &session.log,
+            };
+            match installer.install(&choices) {
+                Ok(done) => Outcome::Done { restart: done.restart },
+                Err(Failed { error, .. }) if error.downcast_ref() == Some(&Reason::Cancelled) => {
+                    Outcome::Cancelled
+                }
+                Err(Failed { error, problems }) => failed(&error, problems.is_empty()),
+            }
+        }
+        Job::Remove { delete_settings } => {
+            let Some(record) = &session.previous else { return Outcome::Done { restart: false } };
+            let state = Folders::new(record.choices.scope, PathBuf::new()).state(&record.app.id);
+            match engine::uninstall(record, &state, delete_settings, shared, &session.log) {
+                Ok(left) if left.is_empty() => Outcome::Done { restart: false },
+                Ok(left) => Outcome::Left(left.iter().map(|p| p.display().to_string()).collect()),
+                Err(e) => failed(&e, true),
+            }
+        }
+    }
+}
+
+/// Looks for reasons why a folder cannot be used, before anything is started.
+fn check_folder(folder: &Path, scope: Scope) -> Option<Reason> {
+    if !folder.is_absolute() || folder.parent().is_none() || folder.is_file() {
+        return Some(Reason::Folder(folder.to_owned()));
+    }
+    let existing = folder.ancestors().find(|p| p.exists())?;
+    if !existing.is_dir() {
+        return Some(Reason::Folder(folder.to_owned()));
+    }
+    // Shared installations are written with administrator rights, whatever this process may do.
+    (scope == Scope::User && !sys::is_writable(existing)).then(|| Reason::Access(existing.to_owned()))
+}
+
+/// Explains an error in the language of the user.
+pub fn describe(error: &Error, manifest: &Manifest, language: &Language) -> String {
+    if engine::is_damaged(error) {
+        return language.get(Msg::ErrorDamaged).to_owned();
+    }
+    match error.downcast_ref::<Reason>() {
+        Some(reason) => message(reason, manifest, language),
+        None => format!("{error:#}"),
+    }
+}
+
+fn message(reason: &Reason, manifest: &Manifest, language: &Language) -> String {
+    let path = |p: &Path| p.display().to_string();
+    let version = manifest.app.version.as_str();
+    match reason {
+        Reason::Cancelled => language.get(Msg::CancelledText).to_owned(),
+        Reason::Newer(old) => language.fill(Msg::ErrorNewer, &[("old", old), ("version", version)]),
+        Reason::Space { needed, free } => {
+            language.fill(Msg::ErrorSpace, &[("needed", &size(*needed)), ("free", &size(*free))])
+        }
+        Reason::Access(p) => language.fill(Msg::ErrorAccess, &[("path", &path(p))]),
+        Reason::InUse(p) => language.fill(Msg::ErrorInUse, &[("path", &path(p))]),
+        Reason::Occupied(p) => language.fill(Msg::ErrorOccupied, &[("path", &path(p))]),
+        Reason::Folder(_) => language.get(Msg::ErrorFolder).to_owned(),
+        Reason::NeedsAdmin => language.get(Msg::ErrorAdmin).to_owned(),
+    }
+}

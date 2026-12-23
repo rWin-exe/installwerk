@@ -6,6 +6,7 @@ use crate::{
     load::Loaded,
     project::{self, Asked, Offer, PerSystem},
 };
+use image::{ImageReader, RgbaImage, imageops::FilterType};
 use installwerk_core::{
     Arch, Manifest, Os, Platform, Text,
     container::{Content, Source},
@@ -13,11 +14,16 @@ use installwerk_core::{
     manifest::{self, Entry, Place, Scope, Shortcut, When},
     placeholder,
 };
-use std::collections::{BTreeMap, BTreeSet};
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    path::Path,
+};
 
 /// An installer that only lacks the compressed files.
 pub struct Compiled {
     pub manifest: Manifest,
+    pub icon: Option<RgbaImage>,
+    pub banner: Option<RgbaImage>,
     /// Files that are installed under the same condition: position in `manifest.entries` and contents.
     pub groups: Vec<Vec<(usize, Source)>>,
 }
@@ -75,6 +81,19 @@ pub fn compile(loaded: &Loaded, target: Platform) -> (Option<Compiled>, Vec<Diag
     ((!failed).then_some(compiled), c.messages)
 }
 
+/// Reads a picture and shrinks it to a size that is sharp enough for every screen.
+fn picture(folder: &Path, name: &str, width: u32, height: u32) -> Result<RgbaImage, String> {
+    let reader = ImageReader::open(folder.join(name)).map_err(|e| e.to_string())?;
+    let image =
+        reader.with_guessed_format().map_err(|e| e.to_string())?.decode().map_err(|e| e.to_string())?;
+    let image = if image.width() > width || image.height() > height {
+        image.resize(width, height, FilterType::Lanczos3)
+    } else {
+        image
+    };
+    Ok(image.into_rgba8())
+}
+
 struct Compiler<'a> {
     loaded: &'a Loaded,
     target: Platform,
@@ -98,7 +117,10 @@ impl Compiler<'_> {
         self.install(&mut m);
         self.shortcuts(&mut m);
         self.unused_parts(&mut m);
-        Compiled { manifest: m, groups }
+        let icon = project.app.icon.as_ref().and_then(|name| self.picture(name, "app.icon", 1024, 1024));
+        let banner =
+            project.design.banner.as_ref().and_then(|name| self.picture(name, "design.banner", 960, 2400));
+        Compiled { manifest: m, icon, banner, groups }
     }
 
     fn app(&mut self, m: &mut Manifest) {
@@ -208,9 +230,7 @@ impl Compiler<'_> {
                 None
             }
             Ok(bytes) => match String::from_utf8(bytes) {
-                Ok(text) => {
-                    Some(text.trim_start_matches('\u{feff}').replace("\r\n", "\n").trim_end().to_owned())
-                }
+                Ok(text) => Some(reflow(text.trim_start_matches('\u{feff}'))),
                 Err(_) => {
                     self.messages.push(
                         Diagnostic::error(
@@ -265,6 +285,19 @@ impl Compiler<'_> {
             }
         };
         self.messages.push(d);
+    }
+
+    fn picture(&mut self, name: &str, field: &str, width: u32, height: u32) -> Option<RgbaImage> {
+        if self.messages.iter().any(|m| m.field == field && m.severity == Severity::Error) {
+            return None;
+        }
+        match picture(&self.loaded.folder, name, width, height) {
+            Ok(image) => Some(image),
+            Err(e) => {
+                self.messages.push(Diagnostic::error(field, format!("\"{name}\" cannot be read: {e}")));
+                None
+            }
+        }
     }
 
     fn design(&mut self, m: &mut Manifest) {
@@ -715,6 +748,27 @@ impl Compiler<'_> {
     }
 }
 
+/// Licence files usually break their lines after 70 or 80 letters. In a window that looks ragged, so lines
+/// that obviously belong together are joined.
+fn reflow(text: &str) -> String {
+    let mut out: Vec<String> = Vec::new();
+    let mut joinable = false;
+    for line in text.lines().map(str::trim_end) {
+        let continues = joinable && line.starts_with(|c: char| c.is_alphanumeric() || "\"'(„“".contains(c));
+        // "2. Conditions" and "a) …" start something new.
+        let numbered = line.split([' ', '\t']).next().is_some_and(|w| w.len() < 5 && w.ends_with(['.', ')']));
+        match out.last_mut() {
+            Some(last) if continues && !numbered => {
+                last.push(' ');
+                last.push_str(line);
+            }
+            _ => out.push(line.to_owned()),
+        }
+        joinable = line.chars().count() >= 55;
+    }
+    out.join("\n").trim_end().to_owned()
+}
+
 fn some(text: String, otherwise: &str) -> String {
     if text.is_empty() { otherwise.into() } else { text }
 }
@@ -876,6 +930,21 @@ mod tests {
     fn names_that_windows_does_not_know_are_reported() {
         let names = errors(&["dist/a:b.txt"], &format!("{APP}[[files]]\nfrom = \"dist\"\n"), "windows");
         assert!(names.contains("Windows does not allow"), "{names}");
+    }
+
+    #[test]
+    fn hard_line_breaks_in_licences_disappear() {
+        let text = "MIT License\n\nCopyright (c) 2026\n\n\
+                    Permission is hereby granted, free of charge, to any person obtaining a copy\n\
+                    of this software and associated documentation files, to deal in it.\n\n\
+                    1. The first condition is long enough to look like a line that was broken\n\
+                    2. The second one starts on its own line\n   indented text stays where it is\n";
+        let expected = "MIT License\n\nCopyright (c) 2026\n\n\
+                    Permission is hereby granted, free of charge, to any person obtaining a copy \
+                    of this software and associated documentation files, to deal in it.\n\n\
+                    1. The first condition is long enough to look like a line that was broken\n\
+                    2. The second one starts on its own line\n   indented text stays where it is";
+        assert_eq!(reflow(text), expected);
     }
 
     #[test]

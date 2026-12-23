@@ -12,8 +12,8 @@ gilt erst als fertig, wenn alles unter „Fertig, wenn“ auf echten Systemen ge
 | 0 | Fundament | fertig |
 | 1 | Projektdatei | fertig |
 | 2 | Paket und Installationskern | fertig |
-| 3 | Setup-Assistent | in Arbeit |
-| 4 | Überall bauen | offen |
+| 3 | Setup-Assistent | fertig |
+| 4 | Überall bauen | in Arbeit |
 | 5 | Systemintegration | offen |
 | 6 | Studio, der visuelle Editor | offen |
 | 7 | Voraussetzungen und eigene Seiten | offen |

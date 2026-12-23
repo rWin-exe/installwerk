@@ -10,6 +10,7 @@ repository.workspace = true
 [dependencies]
 anyhow.workspace = true
 globset = "0.4"
+image.workspace = true
 installwerk-core = { workspace = true, features = ["write"] }
 schemars = "1"
 serde.workspace = true

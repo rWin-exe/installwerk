@@ -12,6 +12,8 @@ anyhow.workspace = true
 egui.workspace = true
 egui-winit = { version = "0.38", default-features = false, features = ["accesskit", "clipboard", "x11", "wayland"] }
 installwerk-core.workspace = true
+# Same version as egui uses; answers whether a font contains a character.
+skrifa = { version = "0.49", default-features = false }
 softbuffer = { version = "0.4", default-features = false, features = ["x11", "x11-dlopen", "wayland", "wayland-dlopen"] }
 winit = { version = "0.30", default-features = false, features = ["rwh_06", "x11", "wayland", "wayland-dlopen", "wayland-csd-adwaita-notitle"] }
 

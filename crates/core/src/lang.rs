@@ -80,6 +80,7 @@ messages! {
     InstalledTitle "installed_title"
     InstalledText "installed_text"
     RepairText "repair_text"
+    CustomizeText "customize_text"
     RemoveText "remove_text"
 
     // Licence
@@ -147,6 +148,8 @@ messages! {
     ErrorFolder "error_folder"
     ErrorAccess "error_access"
     ErrorInUse "error_in_use"
+    ErrorOccupied "error_occupied"
+    ErrorAdmin "error_admin"
     ErrorSystem "error_system"
     RunningTitle "running_title"
     RunningText "running_text"

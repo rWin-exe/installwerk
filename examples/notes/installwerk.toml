@@ -1,0 +1,59 @@
+# A complete example. Try it with: installwerk build examples/notes
+
+[app]
+id = "example.acme-notes"
+name = "Acme Notes"
+version = "1.4.0"
+publisher = "Acme"
+description = { en = "Notes that stay on your computer: fast, simple and without an account.", de = "Notizen, die auf deinem Computer bleiben: schnell, einfach und ohne Konto." }
+website = "https://acme.example"
+copyright = "© 2026 Acme"
+main = "notes"
+icon = "assets/icon.png"
+license = { en = "assets/license.en.txt", de = "assets/license.de.txt" }
+
+[[files]]
+from = "dist/{os}"
+component = "program"
+
+[[files]]
+from = "shared/settings.ini"
+component = "program"
+keep = true
+
+[[files]]
+from = "shared/manual"
+to = "{app}/manual"
+component = "manual"
+
+[[files]]
+from = "shared/templates"
+to = "{app}/templates"
+component = "templates"
+
+[[components]]
+id = "program"
+name = "Acme Notes"
+description = { en = "The program itself", de = "Das Programm selbst" }
+required = true
+
+[[components]]
+id = "manual"
+name = { en = "Manual", de = "Handbuch" }
+description = { en = "Read it without an internet connection", de = "Auch ohne Internetverbindung lesbar" }
+
+[[components]]
+id = "templates"
+name = { en = "Templates", de = "Vorlagen" }
+description = { en = "Shopping list, meeting, diary", de = "Einkaufszettel, Besprechung, Tagebuch" }
+
+[shortcuts]
+desktop = "suggested"
+autostart = "optional"
+
+[design]
+accent = "#2563eb"
+banner = "assets/banner.png"
+
+[build]
+targets = ["windows-x64", "macos", "linux-x64"]

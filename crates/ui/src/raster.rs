@@ -30,18 +30,18 @@ pub struct Renderer {
 
 impl Renderer {
     /// Applies changed textures. To be called before [`paint`](Self::paint).
-    pub fn update(&mut self, delta: &TexturesDelta) {
-        for (id, changes) in &delta.set {
-            for change in changes {
-                self.change(*id, change);
+    pub fn update(&mut self, delta: &mut TexturesDelta) {
+        for (id, changes) in std::mem::take(&mut delta.set) {
+            for change in &changes {
+                self.change(id, change);
             }
         }
     }
 
     /// Drops textures that are no longer needed. To be called after [`paint`](Self::paint).
-    pub fn free(&mut self, delta: &TexturesDelta) {
-        for id in &delta.free {
-            self.textures.remove(id);
+    pub fn free(&mut self, mut delta: TexturesDelta) {
+        for id in std::mem::take(&mut delta.free) {
+            self.textures.remove(&id);
         }
     }
 
