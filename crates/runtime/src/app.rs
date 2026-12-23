@@ -22,7 +22,7 @@ use installwerk_core::{
 };
 use installwerk_ui::wizard::Outcome;
 use std::{
-    io::IsTerminal,
+    io::{IsTerminal, Write},
     path::{Path, PathBuf},
 };
 
@@ -129,6 +129,11 @@ fn run(args: &Args) -> Result<u8> {
             println!("The file is complete and undamaged.");
         }
         Action::Extract(folder) => engine::extract(&package, folder)?,
+        Action::Licenses => {
+            let text = manifest.notices.as_ref().map(|n| package.read(n)).transpose()?.unwrap_or_default();
+            // Written in one go; somebody who only looks at the beginning is no reason to fail.
+            let _ = std::io::stdout().write_all(&text);
+        }
         Action::Uninstall => {
             let record = engine::installed(manifest)?.context("the program is not installed")?;
             let state = Folders::new(record.choices.scope, PathBuf::new()).state(&manifest.app.id);

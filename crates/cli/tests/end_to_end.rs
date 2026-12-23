@@ -95,6 +95,7 @@ fn from_folder_to_installer_and_back() {
     assert_eq!(t.run(&one, &["--dry-run", "--folder", &folder]), 0);
     assert!(!app.exists(), "a dry run changes nothing");
     assert_eq!(t.run(&one, &["--slient"]), 2);
+    assert!(String::from_utf8_lossy(&t.command(&one, &["--licenses"]).stdout).contains("Inter (font)"));
     assert_eq!(t.run(&one, &["--silent", "--folder", &folder]), 0);
     let installed = app.join(format!("acme-notes{EXE}"));
     assert!(t.command(&installed, &["--version"]).status.success(), "the installed program runs");

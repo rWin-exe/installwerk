@@ -1,0 +1,56 @@
+name: Installwerk
+description: Build installers for Windows, macOS and Linux from one project file
+branding:
+  icon: package
+  color: blue
+
+inputs:
+  project:
+    description: Folder of the project, or the project file
+    default: "."
+  arguments:
+    description: Further options of "installwerk build", for example --target windows-x64
+    default: ""
+  version:
+    description: Version of Installwerk, for example 1.0.0
+    default: latest
+
+runs:
+  using: composite
+  steps:
+    - shell: bash
+      env:
+        VERSION: ${{ inputs.version }}
+      run: |
+        case "$RUNNER_OS-$RUNNER_ARCH" in
+          Linux-X64) system=linux-x64.tar.gz ;;
+          Linux-ARM64) system=linux-arm64.tar.gz ;;
+          Windows-X64) system=windows-x64.zip ;;
+          Windows-ARM64) system=windows-arm64.zip ;;
+          macOS-*) system=macos.zip ;;
+          *) echo "::error::There is no Installwerk for $RUNNER_OS on $RUNNER_ARCH"; exit 1 ;;
+        esac
+        pages=https://github.com/rWin-exe/installwerk/releases
+        if [ "$VERSION" = latest ]; then
+          VERSION=$(curl -fsSLI --retry 3 -o /dev/null -w '%{url_effective}' "$pages/latest")
+          VERSION=${VERSION##*/v}
+        fi
+        folder="$RUNNER_TEMP/installwerk"
+        mkdir -p "$folder"
+        curl -fsSL --retry 3 -o "$folder/archive" "$pages/download/v$VERSION/Installwerk-Portable-$VERSION-$system"
+        case "$RUNNER_OS" in
+          Linux) tar -xzf "$folder/archive" -C "$folder" ;;
+          Windows) "$SYSTEMROOT/System32/tar.exe" -xf "$(cygpath -w "$folder/archive")" -C "$(cygpath -w "$folder")" ;;
+          macOS) ditto -x -k "$folder/archive" "$folder" ;;
+        esac
+        program=$(find "$folder" -type f \( -name installwerk -o -name installwerk.exe \) | head -n 1)
+        folder=$(dirname "$program")
+        if [ "$RUNNER_OS" = Windows ]; then folder=$(cygpath -w "$folder"); fi
+        echo "$folder" >> "$GITHUB_PATH"
+
+    - shell: bash
+      env:
+        PROJECT: ${{ inputs.project }}
+        ARGUMENTS: ${{ inputs.arguments }}
+      # The arguments are several words on purpose.
+      run: installwerk build "$PROJECT" $ARGUMENTS

@@ -1,0 +1,31 @@
+# Installwerk packs itself. `cargo run -p installwerk-builder --example prepare` fills the folder `dist`.
+
+[app]
+name = "Installwerk"
+id = "installwerk"
+version = "{env:INSTALLWERK_VERSION}"
+publisher = "Installwerk"
+website = "https://github.com/rWin-exe/installwerk"
+license = "../LICENSE"
+icon = "../crates/studio/assets/icon.png"
+main = { windows = "installwerk-studio.exe", macos = "Installwerk.app", linux = "installwerk-studio" }
+
+[app.description]
+en = "Builds modern installers for Windows, macOS and Linux."
+de = "Erstellt moderne Installer für Windows, macOS und Linux."
+
+[[files]]
+from = "dist/{target}"
+
+[environment]
+commands = [
+  { windows = "installwerk.exe", macos = "Installwerk.app/Contents/MacOS/installwerk", linux = "installwerk" },
+]
+
+[build]
+targets = ["windows-x64", "windows-arm64", "macos", "linux-x64", "linux-arm64"]
+formats = ["installer", "portable", "dmg", "deb", "rpm"]
+
+[publish]
+url = "https://github.com/rWin-exe/installwerk/releases/download/v{version}"
+managers = ["winget", "homebrew", "scoop"]

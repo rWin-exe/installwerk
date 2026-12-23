@@ -44,6 +44,9 @@ pub struct Manifest {
     /// Signature of the uninstaller on Windows: its two fields in the head, then what is appended.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub uninstaller_signature: Option<Data>,
+    /// Licences of the libraries that the installer itself contains.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub notices: Option<Data>,
     /// Where to look for new versions.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub updates: Option<Updates>,

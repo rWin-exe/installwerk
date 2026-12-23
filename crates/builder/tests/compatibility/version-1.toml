@@ -1,0 +1,215 @@
+# A project from the time of version 1.0 that uses every setting. It must keep working, so this file is never
+# changed; settings of later versions belong into a file of their own.
+
+[app]
+id = "acme.everything"
+name = "Everything"
+version = "1.0.0"
+publisher = "Acme"
+description = { en = "Uses every setting", de = "Benutzt jede Einstellung" }
+website = "https://acme.example"
+support = "https://acme.example/help"
+copyright = "© Acme"
+main = { windows = "tool.exe", macos = "tool", linux = "tool" }
+icon = "icon.png"
+license = { en = "license.txt", de = "license.txt" }
+
+[install]
+scope = "ask"
+folder = { windows = "{programs}/Everything", linux = "{programs}/everything" }
+ask_folder = true
+allow_downgrade = false
+
+[[files]]
+from = "dist/**"
+to = "{app}"
+exclude = ["*.log", "server.json"]
+executable = true
+
+[[files]]
+from = "dist/server.json"
+rename = "config.json"
+fill = true
+keep = true
+only = ["windows", "linux-x64"]
+component = "server"
+
+[[files]]
+from = "dist/extra.txt"
+option = "extra"
+
+[[components]]
+id = "server"
+name = "Server"
+description = { en = "Runs in the background" }
+required = false
+selected = true
+
+[[options]]
+id = "extra"
+label = "Something extra"
+selected = true
+
+[shortcuts]
+menu = true
+desktop = "optional"
+autostart = "suggested"
+
+[[shortcuts.extra]]
+name = "Safe mode"
+target = "tool"
+args = ["--safe"]
+menu = true
+desktop = false
+autostart = false
+only = "linux"
+component = "server"
+
+[[file_types]]
+extension = "every"
+name = "Everything file"
+open_with = "tool"
+mime = "application/x-every"
+only = ["linux", "windows"]
+
+[[links]]
+scheme = "every"
+open_with = "tool"
+option = "extra"
+
+[environment]
+commands = ["tool"]
+variables = { EVERY_HOME = "{app}" }
+
+[[registry]]
+key = 'Software\Acme\Everything'
+name = "Folder"
+value = "{app}"
+component = "server"
+
+[[registry]]
+key = 'Software\Acme\Everything'
+name = "Number"
+value = 7
+
+[[services]]
+name = "every-server"
+label = "Everything server"
+description = "Answers questions"
+program = "tool"
+args = ["--serve"]
+start = "manual"
+only = ["macos", "linux"]
+component = "server"
+
+[[commands]]
+run = "{app}/tool"
+args = ["--port", "{answer:port}"]
+moment = "after"
+optional = true
+undo = { run = "{app}/tool", args = ["--forget"] }
+only = "linux"
+
+[requirements]
+windows = "11 24H2"
+macos = "13"
+glibc = "2.28"
+memory = 2
+software = ["vcredist", "webview2", "dotnet-10", "dotnet-desktop-10", "aspnetcore-10"]
+deb = ["ffmpeg"]
+rpm = ["ffmpeg >= 6"]
+
+[[software]]
+name = "Database"
+url = "https://acme.example/database.exe"
+sha256 = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+args = ["/quiet"]
+only = "windows"
+
+[software.found]
+registry = 'HKLM\Software\Database\Version'
+version = "3.1"
+
+[[software]]
+name = "Helper"
+from = "dist/extra.txt"
+only = "linux"
+
+[software.found]
+path = "/usr/bin/helper"
+
+[[software]]
+name = "Other helper"
+from = "dist/extra.txt"
+found = { command = "helper" }
+only = "linux"
+
+[[pages]]
+title = { en = "Server", de = "Server" }
+text = "How others reach it"
+component = "server"
+
+[[pages.fields]]
+id = "port"
+label = "Port"
+help = "Usually 8080"
+type = "number"
+default = 8080
+required = true
+min = 1
+max = 65535
+
+[[pages.fields]]
+id = "mode"
+label = "Mode"
+type = "choice"
+choices = ["calm", { value = "quick", label = { en = "Quick", de = "Schnell" } }]
+default = "calm"
+
+[[pages.fields]]
+id = "secret"
+label = "Password"
+type = "password"
+
+[[pages.fields]]
+id = "place"
+label = "Folder"
+type = "folder"
+default = "{documents}"
+
+[[pages.fields]]
+id = "news"
+label = "Newsletter"
+type = "checkbox"
+default = true
+
+[design]
+theme = "dark"
+style = "express"
+accent = "#0d9488"
+banner = "icon.png"
+background = "icon.png"
+languages = ["en", "de", "zh-TW"]
+
+[build]
+output = "out"
+name = "{name}-Setup-{version}-{target}"
+formats = ["installer", "portable", "dmg", "deb", "rpm"]
+targets = ["windows-x64", "windows-arm64", "macos", "linux-x64", "linux-arm64"]
+compression = "small"
+
+[publish]
+url = "https://acme.example/{version}"
+managers = ["winget", "homebrew", "scoop"]
+updates = "daily"
+news = { en = "license.txt", de = "license.txt" }
+feed = "https://acme.example/everything.update.json"
+key = "d759793bbc13a2819a827c76adb6fba8a49aee007f49f2d0992d99b825ad2c48"
+
+[signing]
+windows = 'signtool sign /a "{file}"'
+macos = 'codesign --sign "{env:IDENTITY}" "{file}"'
+linux = 'gpg --detach-sign "{file}"'
+
+[texts.en]
+next = "Go on"

@@ -1,0 +1,171 @@
+# Builds Installwerk with itself. A tag such as v1.0.0 leads to a draft of the release, which somebody has to
+# look at and publish. On other occasions the results can be tried out as artifacts of the run.
+name: Release
+
+on:
+  push:
+    tags: ["v*"]
+    branches: [main]
+    paths:
+      - .github/workflows/release.yml
+      - .github/workflows/runtimes.yml
+      - crates/builder/examples/prepare.rs
+      - setup/**
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: always
+  CARGO_INCREMENTAL: 0
+  MACOSX_DEPLOYMENT_TARGET: "11.0"
+
+jobs:
+  runtimes:
+    uses: ./.github/workflows/runtimes.yml
+
+  programs:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { system: windows-x64, os: windows-latest, targets: x86_64-pc-windows-msvc }
+          - { system: windows-arm64, os: windows-latest, targets: aarch64-pc-windows-msvc }
+          - { system: linux-x64, os: ubuntu-latest, targets: x86_64-unknown-linux-gnu }
+          - { system: linux-arm64, os: ubuntu-latest, targets: aarch64-unknown-linux-gnu }
+          - { system: macos, os: macos-latest, targets: x86_64-apple-darwin aarch64-apple-darwin }
+    runs-on: ${{ matrix.os }}
+    defaults:
+      run:
+        shell: bash
+    env:
+      TARGETS: ${{ matrix.targets }}
+    steps:
+      - uses: actions/checkout@v7
+      - run: rustup toolchain install stable --profile minimal --target "${TARGETS// /,}" && rustup default stable
+      - uses: actions/cache@v6
+        with:
+          path: |
+            ~/.cargo/registry
+            target
+          key: program-${{ matrix.system }}-${{ hashFiles('Cargo.lock') }}
+          restore-keys: program-${{ matrix.system }}-
+      - if: runner.os != 'Linux'
+        run: |
+          for target in $TARGETS; do
+            cargo build --release -p installwerk -p installwerk-studio --target "$target"
+          done
+      # Works on every distribution since 2018.
+      - if: runner.os == 'Linux'
+        run: |
+          pip install --break-system-packages cargo-zigbuild ziglang
+          cargo zigbuild --release -p installwerk -p installwerk-studio --target "$TARGETS.2.28"
+      - run: |
+          mkdir out
+          for program in installwerk installwerk-studio; do
+            if [ "$RUNNER_OS" = macOS ]; then
+              lipo -create -output "out/$program" target/{x86_64,aarch64}-apple-darwin/release/$program
+            else
+              cp target/$TARGETS/release/$program* out/
+            fi
+          done
+          rm -f out/*.d out/*.pdb
+          ls -l out
+      - uses: actions/upload-artifact@v7
+        with:
+          name: program-${{ matrix.system }}
+          path: out/*
+
+  package:
+    needs: [runtimes, programs]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - run: rustup toolchain install stable --profile minimal && rustup default stable
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: runtime-*
+          path: runtimes
+          merge-multiple: true
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: program-*
+          path: programs
+      - run: for folder in programs/program-*; do mv "$folder" "programs/${folder#programs/program-}"; done
+      - run: |
+          version=$(grep -m1 '^version' Cargo.toml | cut -d'"' -f2)
+          case "$GITHUB_REF" in
+            refs/tags/v*) [ "$GITHUB_REF" = "refs/tags/v$version" ] || { echo "the tag does not fit version $version"; exit 1; } ;;
+          esac
+          echo "INSTALLWERK_VERSION=$version" >> "$GITHUB_ENV"
+      - run: cargo run -q -p installwerk-builder --example prepare -- programs runtimes "$INSTALLWERK_VERSION"
+      - run: cargo run -q --release -p installwerk -- build setup
+      - uses: actions/upload-artifact@v7
+        with:
+          name: installwerk
+          path: setup/out/
+
+  # What people are going to do: install it, build something with it, and remove it again.
+  try:
+    needs: package
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: ubuntu-latest, file: "Installwerk-Setup-*-linux-x64.run" }
+          - { os: ubuntu-24.04-arm, file: "Installwerk-Setup-*-linux-arm64.run" }
+          - { os: windows-latest, file: "Installwerk-Setup-*-windows-x64.exe" }
+          - { os: macos-latest, file: "Installwerk-Setup-*-macos.zip" }
+    runs-on: ${{ matrix.os }}
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with:
+          name: installwerk
+          path: files
+      - run: |
+          set -e
+          setup=$(ls files/${{ matrix.file }})
+          case "$RUNNER_OS" in
+            macOS)
+              ditto -x -k "$setup" unpacked
+              setup="unpacked/Install Installwerk.app/Contents/MacOS/installer" ;;
+            Linux) chmod +x "$setup" ;;
+          esac
+          "$setup" --silent --scope user --folder "$RUNNER_TEMP/Installwerk"
+          case "$RUNNER_OS" in
+            macOS) program="$RUNNER_TEMP/Installwerk/Installwerk.app/Contents/MacOS/installwerk" ;;
+            *) program="$RUNNER_TEMP/Installwerk/installwerk" ;;
+          esac
+          "$program" --version
+          "$program" build examples/notes --target windows-x64 --target macos --target linux-x64
+          "$setup" --uninstall --silent
+          test ! -e "$RUNNER_TEMP/Installwerk"
+
+  draft:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: try
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with:
+          name: installwerk
+          path: files
+      - env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          (cd files && find . -maxdepth 1 -type f -exec sha256sum {} + | sort -k2 > checksums.txt)
+          zip -qr descriptions.zip files/winget files/homebrew files/scoop
+          gh release create "$GITHUB_REF_NAME" --draft --title "Installwerk ${GITHUB_REF_NAME#v}" \
+            --notes-file CHANGELOG.md $(find files -maxdepth 1 -type f) descriptions.zip

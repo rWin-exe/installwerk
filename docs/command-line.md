@@ -27,6 +27,7 @@ setup --silent --folder "/opt/notes" --components "+docs,-examples"
 | `--extract PATH` | Unpack the files without installing them |
 | `--uninstall` | Remove the installed program |
 | `--delete-settings` | With `--uninstall`: also delete settings |
+| `--licenses` | Show the licences of the software in this installer |
 | `--version`, `--help` | Show version or help |
 
 ## Updates

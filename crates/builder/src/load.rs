@@ -74,6 +74,12 @@ pub fn parse(text: &str) -> Result<Project, Diagnostic> {
 fn explain(message: &str, source: &str) -> Diagnostic {
     let words: Vec<&str> = message.split('`').skip(1).step_by(2).collect();
     let list = |w: &[&str]| w.join(", ");
+    // The first part of a list was taken for the first setting of the section.
+    if source.starts_with("[[") && !message.starts_with("missing field") {
+        let name = source.trim_start_matches('[').split(']').next().unwrap_or_default();
+        return Diagnostic::error("", say!("there can only be one section of this kind"))
+            .help(say!("write it with single brackets: [{}]", name));
+    }
     if message.starts_with("unknown field") && !words.is_empty() {
         let (name, known) = (words[0], &words[1..]);
         let d = Diagnostic::error("", say!("\"{}\" is not a known setting here", name));
@@ -99,8 +105,22 @@ fn explain(message: &str, source: &str) -> Diagnostic {
         };
     }
     if message.contains("expected a string") && !source.starts_with('"') {
-        return Diagnostic::error("", say!("a text is expected here"))
-            .help(say!("put it in quotes: \"{}\"", source.trim()));
+        let d = Diagnostic::error("", say!("a text is expected here"));
+        return if source.starts_with(['{', '[']) {
+            d.help(say!("only a single text is possible here, for example \"Notes\""))
+        } else {
+            d.help(say!("put it in quotes: \"{}\"", source.trim()))
+        };
+    }
+    if message.contains("expected a boolean") {
+        return Diagnostic::error("", say!("true or false is expected here"));
+    }
+    if message.contains("expected a sequence") {
+        let d = Diagnostic::error("", say!("a list is expected here"));
+        return d.help(say!("put it in square brackets: [{}]", source.trim()));
+    }
+    if ["expected u", "expected i", "expected an integer"].iter().any(|e| message.contains(e)) {
+        return Diagnostic::error("", say!("a whole number is expected here"));
     }
     if message.contains("duplicate key") {
         return Diagnostic::error("", say!("this setting appears twice"))
@@ -193,6 +213,11 @@ mod tests {
             (format!("{HEAD}scope = \"user\"\n"), 4, "belongs into the section [install]"),
             (format!("{HEAD}colour = \"red\"\n"), 4, "possible settings: id, name"),
             (format!("{HEAD}[install]\nscope = \"all\"\n"), 5, "possible values: user, machine, ask"),
+            (format!("{HEAD}[install]\nask_folder = [1]\n"), 5, "true or false is expected here"),
+            (format!("{HEAD}[build]\ntargets = true\n"), 5, "a list is expected here"),
+            (format!("{HEAD}[[requirements]]\nwindows = \"10\"\n"), 4, "single brackets: [requirements]"),
+            (format!("{HEAD}[requirements]\nmemory = \"2\"\n"), 5, "a whole number is expected here"),
+            (format!("{HEAD}[install]\nfolder = 1\n"), 5, "expected a text or a table"),
             ("[app]\nversion = \"1.0\"\n".to_owned(), 1, "\"name\" is missing"),
             ("[app]\nname = \"Notes\"\nversion = 1.0\n".to_owned(), 3, "put it in quotes: \"1.0\""),
             (

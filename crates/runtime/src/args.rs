@@ -33,6 +33,8 @@ pub enum Action {
     Extract(PathBuf),
     Help,
     Version,
+    /// Licences of the libraries in the installer itself.
+    Licenses,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -147,6 +149,7 @@ The uninstaller that stays on the computer also knows:
   --offer-update         Look quietly once a day and open a window if there is something new
 
   --version              Show the version
+  --licenses             Show the licences of the software in this installer
   --help                 Show this help
 
 Exit codes: 0 success, 1 failed and undone, 2 wrong command line, 3 cancelled,
@@ -224,6 +227,7 @@ impl Args {
                 "--check-update" => out.action = Action::CheckUpdate,
                 "--offer-update" => out.action = Action::OfferUpdate,
                 "--version" => out.action = Action::Version,
+                "--licenses" => out.action = Action::Licenses,
                 "--help" | "-h" | "/?" => out.action = Action::Help,
                 _ => return Err(format!("unknown option {text}; --help shows all of them")),
             }

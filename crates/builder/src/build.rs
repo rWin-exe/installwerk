@@ -28,6 +28,9 @@ use std::{
     path::{Path, PathBuf},
 };
 
+/// A test keeps this list complete.
+const NOTICES: &str = include_str!("notices.txt");
+
 /// The folder with the prebuilt programs that every installer starts with, one per system.
 #[derive(Clone, Debug)]
 pub struct Runtimes(Option<PathBuf>);
@@ -39,7 +42,10 @@ impl Runtimes {
 
     /// Next to the running program or, for people who develop Installwerk, in the source folder.
     pub fn find() -> Runtimes {
-        let beside = std::env::current_exe().ok().and_then(|e| Some(e.parent()?.join("runtimes")));
+        // The command in the terminal may be a link. On macOS, the folder is among the resources.
+        let program = std::env::current_exe().and_then(fs::canonicalize).ok();
+        let folder = program.as_deref().and_then(Path::parent);
+        let beside = folder.into_iter().flat_map(|f| [f.join("runtimes"), f.join("../Resources/runtimes")]);
         let source = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../runtimes");
         let wanted = std::env::var_os("INSTALLWERK_RUNTIMES").map(PathBuf::from);
         Runtimes(wanted.into_iter().chain(beside).chain([source]).find(|p| p.is_dir()))
@@ -268,6 +274,8 @@ fn write_package<W: Write>(
         let source = Source { name: "signature".into(), content: Content::Bytes(signature) };
         manifest.uninstaller_signature = writer.add_group(&[source], &mut |_| {})?.pop();
     }
+    let notices = Source { name: "notices".into(), content: Content::Bytes(NOTICES.into()) };
+    manifest.notices = writer.add_group(&[notices], &mut |_| {})?.pop();
     sources.push(Source { name: "uninstaller".into(), content: Content::Bytes(uninstaller) });
     // Linux desktops want the icon as a file of its own.
     let icon_file = icon.filter(|_| manifest.platform.is_some_and(|p| p.os == Os::Linux));

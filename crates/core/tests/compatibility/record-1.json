@@ -1,0 +1,34 @@
+{
+  "app": {
+    "id": "acme.notes",
+    "name": "Acme Notes",
+    "version": "1.0.0",
+    "publisher": "Acme",
+    "description": { "de": "Notizen", "en": "Notes" },
+    "website": "https://acme.example",
+    "support": "",
+    "copyright": "",
+    "main": "{app}/notes"
+  },
+  "choices": {
+    "scope": "machine",
+    "folder": "/opt/acme-notes",
+    "components": ["program", "manual"],
+    "options": ["shortcut-desktop"],
+    "language": "de",
+    "answers": { "port": "8080" }
+  },
+  "known": ["program", "manual", "templates", "shortcut-desktop"],
+  "installed_at": "2026-12-23T18:00:00Z",
+  "items": [
+    { "folder": "/opt/acme-notes" },
+    { "file": "/opt/acme-notes/notes" },
+    { "keep": "/opt/acme-notes/settings.ini" },
+    { "registry": { "key": "HKLM\\Software\\Acme", "name": "Folder" } },
+    { "registrykey": "HKLM\\Software\\Acme" },
+    { "searchpath": { "folder": "/opt/acme-notes", "everyone": true } },
+    { "line": { "file": "/home/anna/.profile", "text": "export A=1" } },
+    { "service": { "name": "acme-sync", "everyone": true } },
+    { "undo": { "program": "/opt/acme-notes/notes", "args": ["--forget"] } }
+  ]
+}
