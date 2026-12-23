@@ -69,11 +69,13 @@ für macOS und Pakete im Format `.deb` oder `.rpm`.
 
 ## Dokumente
 
-- [Umsetzungsplan](ROADMAP.de.md) – Ziele, Aufbau und Meilensteine
+- [Dein erster Installer](docs/de/anleitung.md) – Schritt für Schritt
+- [Rezepte](docs/de/rezepte.md) – Lösungen für häufige Aufgaben, fertig zum Kopieren
 - [Referenz der Projektdatei](docs/reference.md) (englisch) – jede Einstellung
 - [Veröffentlichen](docs/publishing.md) (englisch) – Formen, Signaturen, Paketverwaltungen und Updates
 - [Befehlszeile fertiger Installer](docs/command-line.md) (englisch) – stille Installation und Rückgabewerte
 - [Entwurfsentscheidungen](docs/decisions.md) (englisch) – warum die Dinge so sind, wie sie sind
+- [Umsetzungsplan](ROADMAP.de.md) – Ziele, Aufbau und Meilensteine
 - [Mitmachen](CONTRIBUTING.md) · [Sicherheit](SECURITY.md) · [Änderungen](CHANGELOG.md) (englisch)
 
 ## Lizenz

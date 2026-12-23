@@ -13,12 +13,12 @@
   "choices": {
     "scope": "machine",
     "folder": "/opt/acme-notes",
-    "components": ["program", "manual"],
+    "components": ["manual", "program"],
     "options": ["shortcut-desktop"],
     "language": "de",
     "answers": { "port": "8080" }
   },
-  "known": ["program", "manual", "templates", "shortcut-desktop"],
+  "known": ["manual", "program", "shortcut-desktop", "templates"],
   "installed_at": "2026-12-23T18:00:00Z",
   "items": [
     { "folder": "/opt/acme-notes" },

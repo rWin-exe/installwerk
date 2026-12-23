@@ -16,7 +16,15 @@ For people who maintain Installwerk itself.
 4. `descriptions.zip` in the release contains the descriptions for WinGet, Homebrew and Scoop. Hand them in at
    the collections of these package managers.
 
-The [action](../action.yml) for other projects always loads the latest published release.
+5. The [action](../action.yml) for other projects is used as `rWin-exe/installwerk@v1`. Move that tag to the
+   new version:
+
+   ```sh
+   git tag -f v1
+   git push -f origin v1
+   ```
+
+The action always loads the latest published release.
 
 ## Signatures and updates
 

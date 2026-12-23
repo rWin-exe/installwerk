@@ -1,0 +1,4 @@
+title: Installwerk
+description: Modern installers for Windows, macOS and Linux
+theme: jekyll-theme-primer
+exclude: [releasing.md]

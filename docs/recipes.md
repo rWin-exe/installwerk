@@ -1,0 +1,193 @@
+# Recipes
+
+Short answers to common questions, ready to be copied into `installwerk.toml`. Everything can also be set in the
+Studio. All settings are described in the [reference](reference.md).
+
+## Files
+
+**Leave something out**
+
+```toml
+[[files]]
+from = "dist"
+exclude = ["*.pdb", "logs/**"]
+```
+
+**Install settings that belong to the user.** They are never overwritten, and people are asked before they are
+deleted.
+
+```toml
+[[files]]
+from = "defaults/settings.ini"
+to = "{config}/Acme Notes"
+keep = true
+```
+
+**Files for a single system**
+
+```toml
+[[files]]
+from = "extras/shell-extension.dll"
+only = "windows"
+```
+
+**Let people choose parts of the program**
+
+```toml
+[[components]]
+id = "manual"
+name = { en = "Manual", de = "Handbuch" }
+description = { en = "Can be read without an internet connection", de = "Ohne Internetverbindung lesbar" }
+
+[[files]]
+from = "manual"
+to = "{app}/manual"
+component = "manual"
+```
+
+## Integration
+
+**Offer an icon on the desktop**
+
+```toml
+[shortcuts]
+desktop = "optional"    # "suggested" ticks it beforehand
+```
+
+**Open files with the program**
+
+```toml
+[[file_types]]
+extension = "note"
+name = { en = "Acme note", de = "Acme-Notiz" }
+```
+
+**Start from the terminal**
+
+```toml
+[environment]
+commands = ["notes"]
+```
+
+**Run in the background, even if nobody is logged in**
+
+```toml
+[install]
+scope = "machine"
+
+[[services]]
+name = "acme-sync"
+label = "Acme synchronisation"
+program = "sync"
+args = ["--quiet"]
+```
+
+**Run a command after copying the files**
+
+```toml
+[[commands]]
+run = "{app}/notes"
+args = ["--create-database"]
+undo = { run = "{app}/notes", args = ["--delete-database"] }
+```
+
+## Requirements
+
+**Install .NET or the Visual C++ runtime if it is missing**
+
+```toml
+[requirements]
+windows = "10 22H2"
+software = ["vcredist", "dotnet-desktop-10"]
+```
+
+**Bring a driver or another program along**
+
+```toml
+[[software]]
+name = "Acme driver"
+from = "drivers/setup.exe"
+args = ["/quiet"]
+found = { registry = 'HKLM\Software\Acme\Driver\Version', version = "2.1" }
+```
+
+## Questions of your own
+
+```toml
+[[pages]]
+title = { en = "Your server", de = "Dein Server" }
+
+[[pages.fields]]
+id = "address"
+label = { en = "Address", de = "Adresse" }
+default = "localhost"
+required = true
+
+[[pages.fields]]
+id = "port"
+label = "Port"
+type = "number"
+default = 8080
+min = 1
+max = 65535
+
+[[files]]
+from = "templates/server.json"
+to = "{app}"
+fill = true
+```
+
+The template `server.json` contains the names of the answers. Quotes and backslashes are written as the format of
+the file needs them.
+
+```json
+{ "address": "{answer:address}", "port": {answer:port} }
+```
+
+## Look
+
+```toml
+[design]
+theme = "auto"
+accent = "#0d9488"
+banner = "assets/banner.png"
+style = "express"            # a single page instead of several
+languages = ["en", "de", "fr"]
+```
+
+**Say something in other words**
+
+```toml
+[texts.en]
+welcome_text = "Good to see you. {name} {version} takes a minute to install."
+```
+
+`installwerk texts en` lists all texts.
+
+## Building
+
+**Take the version from the build**
+
+```toml
+[app]
+name = "Acme Notes"
+version = "{env:VERSION}"
+```
+
+**Build with every push on GitHub**
+
+```yaml
+- uses: rWin-exe/installwerk@v1
+  env:
+    VERSION: 1.4.0
+  with:
+    project: .
+```
+
+**Install on many computers without questions**
+
+```sh
+Acme-Notes-Setup-1.4.0-windows-x64.exe --silent --scope machine --components "+manual"
+```
+
+[More about this](command-line.md), including files with prepared answers.

@@ -67,11 +67,13 @@ project also becomes a portable archive, a disk image for macOS, and a `.deb` or
 
 ## Documents
 
-- [Roadmap](ROADMAP.md) – goals, architecture and milestones
+- [Your first installer](docs/guide.md) – step by step
+- [Recipes](docs/recipes.md) – how to do common things, ready to be copied
 - [Project file reference](docs/reference.md) – every setting
 - [Publishing](docs/publishing.md) – forms, signatures, package managers and updates
 - [Command line of finished installers](docs/command-line.md) – silent installation and exit codes
 - [Design decisions](docs/decisions.md) – why things are the way they are
+- [Roadmap](ROADMAP.md) – goals, architecture and milestones
 - [Contributing](CONTRIBUTING.md) · [Security](SECURITY.md) · [Changelog](CHANGELOG.md)
 
 ## Licence

@@ -18,8 +18,8 @@ finished only when everything under "Done when" has been checked on real systems
 | 6 | Studio, the visual editor | done |
 | 7 | Requirements and custom pages | done |
 | 8 | More package formats | done |
-| 9 | Signing and updates | in progress |
-| 10 | Version 1.0 | open |
+| 9 | Signing and updates | done |
+| 10 | Version 1.0 | in progress |
 
 ## Goal
 
@@ -184,11 +184,11 @@ wizard can be completed without a mouse.
 
 ### 10 · Version 1.0
 
-- [ ] Installwerk installs itself with Installwerk
-- [ ] Documentation site with guide, reference and recipes
-- [ ] Ready-made action for continuous integration
+- [x] Installwerk installs itself with Installwerk
+- [x] Documentation with guide, reference and recipes, in English and partly in German
+- [x] Ready-made action for continuous integration
 - [ ] Review of security, accessibility and translations
-- [ ] Stable project file: projects written for 1.0 keep working
+- [x] Stable project file: projects written for 1.0 keep working
 
 ## Risks and how they are handled
 
