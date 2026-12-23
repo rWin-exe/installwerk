@@ -45,6 +45,10 @@ strip = true
 lto = "thin"
 strip = true
 
+# Line numbers are enough to find mistakes, and the programs stay small.
+[profile.dev]
+debug = "line-tables-only"
+
 # Compression in debug builds would be painfully slow otherwise.
 [profile.dev.package.lzma-rust2]
 opt-level = 3

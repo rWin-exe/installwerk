@@ -14,8 +14,8 @@ gilt erst als fertig, wenn alles unter „Fertig, wenn“ auf echten Systemen ge
 | 2 | Paket und Installationskern | fertig |
 | 3 | Setup-Assistent | fertig |
 | 4 | Überall bauen | fertig |
-| 5 | Systemintegration | in Arbeit |
-| 6 | Studio, der visuelle Editor | offen |
+| 5 | Systemintegration | fertig |
+| 6 | Studio, der visuelle Editor | in Arbeit |
 | 7 | Voraussetzungen und eigene Seiten | offen |
 | 8 | Weitere Paketformate | offen |
 | 9 | Signaturen und Updates | offen |

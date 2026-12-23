@@ -14,8 +14,8 @@ finished only when everything under "Done when" has been checked on real systems
 | 2 | Package and engine | done |
 | 3 | Setup wizard | done |
 | 4 | Build anywhere | done |
-| 5 | System integration | in progress |
-| 6 | Studio, the visual editor | open |
+| 5 | System integration | done |
+| 6 | Studio, the visual editor | in progress |
 | 7 | Requirements and custom pages | open |
 | 8 | More package formats | open |
 | 9 | Signing and updates | open |
@@ -136,14 +136,14 @@ wizard can be completed without a mouse.
 
 ### 5 · System integration
 
-- [ ] Shortcuts in menu, desktop and autostart
-- [ ] File types and link schemes (`myapp://`)
-- [ ] `PATH`, environment variables, Windows registry
-- [ ] Background services on all three systems
-- [ ] Commands before and after installation, each with an optional counterpart for uninstalling
-- [ ] Running programs are detected by their exact path, closed on request
-- [ ] Just me or all users; only the engine runs with administrator rights, never the window
-- [ ] "Start now" launches the program with normal rights
+- [x] Shortcuts in menu, desktop and autostart
+- [x] File types and link schemes (`myapp://`)
+- [x] `PATH`, environment variables, Windows registry
+- [x] Background services on all three systems
+- [x] Commands before and after installation, each with an optional counterpart for uninstalling
+- [x] Running programs are detected by their exact path, closed on request
+- [x] Just me or all users; only the engine runs with administrator rights, never the window
+- [x] "Start now" launches the program with normal rights
 
 **Done when** each entry has a test that installs, checks, removes and compares with the state before.
 

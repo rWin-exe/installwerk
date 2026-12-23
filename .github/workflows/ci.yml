@@ -75,7 +75,9 @@ jobs:
           pattern: runtime-*
           path: runtimes
           merge-multiple: true
-      - run: cargo test -p installwerk --test end_to_end --test integration
+      - run: cargo test -p installwerk --test end_to_end --test integration --test services
+        env:
+          INSTALLWERK_TEST_ADMIN: 1
       - run: >
           cargo run -q -p installwerk -- build examples/notes
           --target windows-x64 --target windows-arm64 --target macos --target linux-x64 --target linux-arm64

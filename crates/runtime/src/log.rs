@@ -23,9 +23,16 @@ enum Target {
 impl Log {
     /// Starts a new log. A file that cannot be created is no reason to stop.
     pub fn create(path: PathBuf) -> Log {
-        let file = path.parent().map(std::fs::create_dir_all).transpose().and_then(|_| File::create(&path));
-        let target = Mutex::new(file.map_or(Target::Nowhere, Target::File));
-        Log { path, target }
+        let open = |path: &Path| {
+            path.parent().map(std::fs::create_dir_all).transpose().and_then(|_| File::create(path)).ok()
+        };
+        // The file may belong to another user of the computer; then this one gets a name of its own.
+        let own = path.with_extension(format!("{}.log", std::process::id()));
+        let (path, file) = match open(&path) {
+            Some(file) => (path, Some(file)),
+            None => (own.clone(), open(&own)),
+        };
+        Log { path, target: Mutex::new(file.map_or(Target::Nowhere, Target::File)) }
     }
 
     /// A log that another process writes.
