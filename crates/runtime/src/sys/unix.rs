@@ -1,5 +1,7 @@
 //! What macOS and Linux have in common.
 
+use anyhow::{Context, Result};
+use installwerk_core::record::Item;
 use std::{
     ffi::{CStr, CString, OsStr},
     io,
@@ -98,4 +100,87 @@ pub fn start_detached(program: &Path, args: &[&str], folder: &Path) -> io::Resul
         command.current_dir(folder);
     }
     command.spawn().map(|_| ())
+}
+
+/// Commands of the installation have no window here anyway.
+pub fn hide_window(_: &mut std::process::Command) {}
+
+/// Contents of a registry value. There is no registry on these systems.
+#[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
+pub struct RawValue;
+
+pub fn write_raw_value(_: &str, _: &str, _: &RawValue) -> Result<()> {
+    Ok(())
+}
+
+/// Marks lines in files of others, so that everybody can see where they come from.
+const MARK: &str = "  # added by an installer";
+
+pub fn has_line(file: &Path, text: &str) -> bool {
+    std::fs::read_to_string(file).is_ok_and(|t| t.lines().any(|l| l.trim_end_matches(MARK).trim() == text))
+}
+
+/// Adds a line at the end of a text file.
+pub fn add_line(file: &Path, text: &str) -> io::Result<()> {
+    let mut contents = match std::fs::read_to_string(file) {
+        Ok(contents) => contents,
+        Err(e) if e.kind() == io::ErrorKind::NotFound => String::new(),
+        Err(e) => return Err(e),
+    };
+    if !contents.is_empty() && !contents.ends_with('\n') {
+        contents.push('\n');
+    }
+    contents.push_str(&format!("{text}{MARK}\n"));
+    std::fs::write(file, contents)
+}
+
+/// Removes our line again. A file that contained nothing else disappears.
+pub fn remove_line(file: &Path, text: &str) -> io::Result<()> {
+    let contents = match std::fs::read_to_string(file) {
+        Ok(contents) => contents,
+        Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(()),
+        Err(e) => return Err(e),
+    };
+    let line = format!("{text}{MARK}");
+    let kept: String = contents.lines().filter(|l| *l != line).map(|l| format!("{l}\n")).collect();
+    if kept.is_empty() { std::fs::remove_file(file) } else { std::fs::write(file, kept) }
+}
+
+/// Removes items that are not simply files.
+pub fn remove_item(item: &Item) -> Result<()> {
+    match item {
+        Item::Line { file, text } => {
+            remove_line(file, text).with_context(|| format!("cannot change {}", file.display()))
+        }
+        Item::Service { name, everyone } => super::remove_service(name, *everyone),
+        // Everything else exists only on Windows.
+        _ => Ok(()),
+    }
+}
+
+/// The person who started an installation with administrator rights: number, group and personal folder.
+pub fn invoking_user() -> Option<(u32, u32, PathBuf)> {
+    let id = ["PKEXEC_UID", "SUDO_UID"].iter().find_map(|v| std::env::var(v).ok()?.parse::<u32>().ok());
+    let id = id.or_else(super::console_user).filter(|id| *id != 0)?;
+    // SAFETY: the returned record is read immediately, before anything else can replace it.
+    unsafe {
+        let user = libc::getpwuid(id);
+        if user.is_null() || (*user).pw_dir.is_null() {
+            return None;
+        }
+        let home = OsStr::from_bytes(CStr::from_ptr((*user).pw_dir).to_bytes()).into();
+        Some((id, (*user).pw_gid, home))
+    }
+}
+
+/// Programs that are running and whose file is inside of a folder.
+pub fn running_in(folder: &Path) -> Vec<(u32, PathBuf)> {
+    let own = std::process::id();
+    super::processes().into_iter().filter(|(id, path)| *id != own && path.starts_with(folder)).collect()
+}
+
+/// Asks a program to end and ends it after a while if it does not react.
+pub fn end_process(id: u32, force: bool) {
+    // SAFETY: has no preconditions; a wrong number only leads to an error.
+    unsafe { libc::kill(id as i32, if force { libc::SIGKILL } else { libc::SIGTERM }) };
 }

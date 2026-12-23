@@ -11,7 +11,7 @@ use installwerk_core::{
     Arch, Manifest, Os, Platform, Text,
     container::{Content, Source},
     lang::{self, Msg},
-    manifest::{self, Entry, Place, Scope, Shortcut, When},
+    manifest::{self, Entry, Place, RegistryData, Scope, Shortcut, When},
     placeholder,
 };
 use std::{
@@ -116,6 +116,7 @@ impl Compiler<'_> {
         }
         self.install(&mut m);
         self.shortcuts(&mut m);
+        self.integration(&mut m);
         self.unused_parts(&mut m);
         let icon = project.app.icon.as_ref().and_then(|name| self.picture(name, "app.icon", 1024, 1024));
         let banner =
@@ -561,8 +562,8 @@ impl Compiler<'_> {
         let clean = wanted.replace('\\', "/");
         let clean = clean.trim_start_matches("{app}/").trim_start_matches("./").trim_end_matches('/');
         let endings: &[&str] = match os {
-            Os::Windows => &["", ".exe", ".bat", ".cmd"],
-            Os::Macos => &["", ".app"],
+            Os::Windows => &[".exe", ".bat", ".cmd", ""],
+            Os::Macos => &[".app", ""],
             Os::Linux => &[""],
         };
         let exists = |path: &str| {
@@ -726,9 +727,276 @@ impl Compiler<'_> {
         m.shortcuts.push(Shortcut { place, name, target: target.into(), args: args.to_vec(), when });
     }
 
+    /// File types, links, environment, registry, services and commands.
+    fn integration(&mut self, m: &mut Manifest) {
+        let project = &self.loaded.project;
+        let main = m.app.main.clone();
+        let bundle = main.as_ref().is_some_and(|p| p.ends_with(".app"));
+        for (i, t) in project.file_types.iter().enumerate() {
+            let field = format!("file_types[{i}]");
+            let Some(when) = self.applies(&field, &t.only, &t.component, &t.option) else { continue };
+            let extension = t.extension.trim_start_matches('.').to_lowercase();
+            if extension.is_empty()
+                || !extension.chars().all(|c| c.is_ascii_alphanumeric() || "_+-".contains(c))
+            {
+                self.messages.push(
+                    Diagnostic::error(
+                        format!("{field}.extension"),
+                        format!("\"{}\" is not a file ending", t.extension),
+                    )
+                    .help("write only the part behind the last dot, for example \"note\""),
+                );
+            }
+            let mime = t.mime.clone().unwrap_or_else(|| {
+                format!("application/x-{}-{extension}", some(slug(&project.app.name), "file"))
+            });
+            if self.target.os == Os::Macos {
+                self.described_in_bundle(&field, bundle, "file types");
+                continue;
+            }
+            let Some(target) = self.opener(m, &t.open_with, &main, &field) else { continue };
+            m.file_types.push(manifest::FileType { extension, name: t.name.clone(), mime, target, when });
+        }
+        for (i, l) in project.links.iter().enumerate() {
+            let field = format!("links[{i}]");
+            let Some(when) = self.applies(&field, &l.only, &l.component, &l.option) else { continue };
+            let scheme = l.scheme.trim_end_matches("://").trim_end_matches(':').to_lowercase();
+            let valid = scheme.starts_with(|c: char| c.is_ascii_lowercase())
+                && scheme.chars().all(|c| c.is_ascii_alphanumeric() || "+.-".contains(c));
+            if !valid {
+                self.messages.push(
+                    Diagnostic::error(
+                        format!("{field}.scheme"),
+                        format!("\"{}\" cannot be used for links", l.scheme),
+                    )
+                    .help("use letters, digits and hyphens, for example \"acme-notes\""),
+                );
+            } else if ["http", "https", "file", "mailto", "ftp", "tel", "javascript", "data"]
+                .contains(&scheme.as_str())
+            {
+                self.messages.push(
+                    Diagnostic::error(
+                        format!("{field}.scheme"),
+                        format!("\"{scheme}\" belongs to other programs"),
+                    )
+                    .help("choose a name of your own, for example \"acme-notes\""),
+                );
+            }
+            if self.target.os == Os::Macos {
+                self.described_in_bundle(&field, bundle, "links");
+                continue;
+            }
+            let Some(target) = self.opener(m, &l.open_with, &main, &field) else { continue };
+            m.url_schemes.push(manifest::UrlScheme { scheme, target, when });
+        }
+        for (i, command) in project.environment.commands.iter().enumerate() {
+            let field = format!("environment.commands[{i}]");
+            let Some(target) = self.program(m, command, &field) else { continue };
+            let name = target.rsplit('/').next().unwrap_or(&target);
+            let name = [".exe", ".bat", ".cmd"].iter().fold(name, |n, e| n.strip_suffix(e).unwrap_or(n));
+            m.terminal.push(manifest::Terminal {
+                name: name.to_owned(),
+                target: target.clone(),
+                when: When::default(),
+            });
+        }
+        for (name, value) in &project.environment.variables {
+            let field = format!("environment.variables.{name}");
+            if name.is_empty() || !name.chars().all(|c| c.is_ascii_alphanumeric() || c == '_') {
+                self.messages.push(
+                    Diagnostic::error(&field, format!("\"{name}\" cannot be the name of a variable"))
+                        .help("use letters, digits and underscores, for example ACME_HOME"),
+                );
+            }
+            if name.eq_ignore_ascii_case("PATH") {
+                self.messages.push(
+                    Diagnostic::error(&field, "PATH must not be replaced")
+                        .help("list your programs in environment.commands instead"),
+                );
+            }
+            let value = self.fill(value, &field);
+            m.variables.push(manifest::Variable { name: name.clone(), value, when: When::default() });
+        }
+        if self.target.os == Os::Windows {
+            for (i, r) in project.registry.iter().enumerate() {
+                let field = format!("registry[{i}]");
+                let when = project::when(&project::Systems::default(), &r.component, &r.option);
+                self.condition(&when, &field);
+                let key = r.key.replace('/', "\\").trim_matches('\\').to_owned();
+                let root = key.split('\\').next().unwrap_or_default();
+                if root.to_uppercase().starts_with("HK") && !["HKCU", "HKLM"].contains(&root) {
+                    self.messages.push(
+                        Diagnostic::error(format!("{field}.key"), format!("\"{root}\" is not possible here"))
+                            .help("start with HKCU\\, HKLM\\ or directly with Software\\"),
+                    );
+                }
+                if root == "HKLM" && project.install.scope != project::Scope::Machine {
+                    self.messages.push(
+                        Diagnostic::error(format!("{field}.key"), "HKLM needs administrator rights")
+                            .help("leave the beginning out, so that the key fits whoever the program is installed for, or set scope = \"machine\""),
+                    );
+                }
+                let data = match &r.value {
+                    RegistryData::Text(t) => RegistryData::Text(self.fill(t, &format!("{field}.value"))),
+                    RegistryData::List(l) => RegistryData::List(
+                        l.iter().map(|t| self.fill(t, &format!("{field}.value"))).collect(),
+                    ),
+                    RegistryData::Number(n) => RegistryData::Number(*n),
+                };
+                m.registry.push(manifest::RegistryValue { key, name: r.name.clone(), data, when });
+            }
+        }
+        for (i, s) in project.services.iter().enumerate() {
+            let field = format!("services[{i}]");
+            let Some(when) = self.applies(&field, &s.only, &s.component, &s.option) else { continue };
+            if s.name.is_empty() || !s.name.chars().all(|c| c.is_ascii_alphanumeric() || "._-".contains(c)) {
+                self.messages.push(
+                    Diagnostic::error(
+                        format!("{field}.name"),
+                        format!("\"{}\" cannot be the name of a service", s.name),
+                    )
+                    .help("use letters, digits and hyphens, for example \"acme-sync\""),
+                );
+            }
+            if self.target.os == Os::Windows && project.install.scope != project::Scope::Machine {
+                self.messages.push(
+                    Diagnostic::error(
+                        &field,
+                        "Windows allows background services only with administrator rights",
+                    )
+                    .help("set scope = \"machine\" in the section [install]"),
+                );
+            }
+            let Some(target) = self.program(m, &s.program, &format!("{field}.program")) else { continue };
+            m.services.push(manifest::Service {
+                name: s.name.clone(),
+                label: some(s.label.clone(), &s.name),
+                description: s.description.clone(),
+                target,
+                args: self.fill_all(&s.args, &format!("{field}.args")),
+                automatic: s.start == project::Start::Automatic,
+                when,
+            });
+        }
+        for (i, c) in project.commands.iter().enumerate() {
+            let field = format!("commands[{i}]");
+            let Some(when) = self.applies(&field, &c.only, &c.component, &c.option) else { continue };
+            let before = c.moment == project::Moment::Before;
+            let Some(run) = self.command(m, &c.run, &c.args, &field) else { continue };
+            if before && run.program.starts_with("{app}/") {
+                self.messages.push(
+                    Diagnostic::error(
+                        format!("{field}.moment"),
+                        "your own programs do not exist before the files are copied",
+                    )
+                    .help("leave \"moment\" out or use a program of the system"),
+                );
+            }
+            let undo =
+                c.undo.as_ref().and_then(|u| self.command(m, &u.run, &u.args, &format!("{field}.undo")));
+            m.commands.push(manifest::Command { run, before, optional: c.optional, undo, when });
+        }
+    }
+
+    /// The condition of an entry, or nothing if it is not meant for this system.
+    fn applies(
+        &mut self,
+        field: &str,
+        only: &project::Systems,
+        component: &Option<String>,
+        option: &Option<String>,
+    ) -> Option<When> {
+        let when = project::when(only, component, option);
+        self.condition(&when, field);
+        let fits = when.only.is_empty() || when.only.iter().any(|p| p.applies_to(self.target));
+        fits.then(|| self.narrow(&when))
+    }
+
+    fn described_in_bundle(&mut self, field: &str, bundle: bool, what: &str) {
+        let help = if bundle {
+            "make sure that the Info.plist of your application contains them, or add only = [\"windows\", \"linux\"]"
+        } else {
+            "only application bundles (.app) can have them there; add only = [\"windows\", \"linux\"]"
+        };
+        self.messages.push(
+            Diagnostic::hint(field, format!("on macOS {what} are described inside of the application"))
+                .help(help),
+        );
+    }
+
+    /// The program for file types and links.
+    fn opener(
+        &mut self,
+        m: &Manifest,
+        own: &Option<PerSystem>,
+        main: &Option<String>,
+        field: &str,
+    ) -> Option<String> {
+        if let Some(own) = own {
+            return self.program(m, own, &format!("{field}.open_with"));
+        }
+        if main.is_none() && self.loaded.project.app.main.is_none() {
+            self.messages.push(
+                Diagnostic::error(field, "it is not clear which program to open")
+                    .help("add main = \"…\" to [app] or open_with = \"…\" here"),
+            );
+        }
+        main.clone()
+    }
+
+    /// A program of the project or, if there is none of that name, one of the system.
+    fn command(
+        &mut self,
+        m: &Manifest,
+        run: &PerSystem,
+        args: &[String],
+        field: &str,
+    ) -> Option<manifest::Run> {
+        let name = run.get(self.target.os)?.to_owned();
+        let count = self.messages.len();
+        let program = match self.program(m, run, &format!("{field}.run")) {
+            Some(program) => program,
+            None => {
+                self.messages.truncate(count);
+                if name.contains('{') { self.path(&name, &format!("{field}.run")) } else { name }
+            }
+        };
+        Some(manifest::Run { program, args: self.fill_all(args, &format!("{field}.args")) })
+    }
+
+    fn fill_all(&mut self, list: &[String], field: &str) -> Vec<String> {
+        list.iter().map(|t| self.fill(t, field)).collect()
+    }
+
+    /// Fills in what is known while building and checks the rest.
+    fn fill(&mut self, text: &str, field: &str) -> String {
+        let folder = |name: &str| placeholder::FOLDERS.iter().any(|(n, _)| *n == name);
+        let app = &self.loaded.project.app;
+        let filled = placeholder::expand(text, |name| match name {
+            "name" => Some(placeholder::escape(&app.name)),
+            "id" => Some(self.id.clone()),
+            "publisher" => Some(placeholder::escape(&app.publisher)),
+            n if folder(n) => Some(format!("{{{n}}}")),
+            n => files::build_value(n, self.target, &self.version).map(|v| placeholder::escape(&v)),
+        });
+        filled.unwrap_or_else(|e| {
+            let names: Vec<String> = placeholder::FOLDERS.iter().map(|(n, _)| format!("{{{n}}}")).collect();
+            self.messages.push(Diagnostic::error(field, e.to_string()).help(format!(
+                "possible are {} and {{name}}, {{version}}, {{id}}; write {{{{ for a brace",
+                names.join(", ")
+            )));
+            String::new()
+        })
+    }
+
     /// Components without any files for this system would only confuse people.
     fn unused_parts(&mut self, m: &mut Manifest) {
-        let whens = || m.entries.iter().map(|e| &e.when).chain(m.shortcuts.iter().map(|s| &s.when));
+        let whens = || {
+            let entries = m.entries.iter().map(|e| &e.when).chain(m.shortcuts.iter().map(|s| &s.when));
+            let types = m.file_types.iter().map(|t| &t.when).chain(m.url_schemes.iter().map(|s| &s.when));
+            let registry = m.registry.iter().map(|r| &r.when).chain(m.services.iter().map(|s| &s.when));
+            entries.chain(types).chain(registry).chain(m.commands.iter().map(|c| &c.when))
+        };
         let components: BTreeSet<String> = whens().filter_map(|w| w.component.clone()).collect();
         let options: BTreeSet<String> = whens().filter_map(|w| w.option.clone()).collect();
         for (i, c) in self.loaded.project.components.iter().enumerate() {
@@ -930,6 +1198,56 @@ mod tests {
     fn names_that_windows_does_not_know_are_reported() {
         let names = errors(&["dist/a:b.txt"], &format!("{APP}[[files]]\nfrom = \"dist\"\n"), "windows");
         assert!(names.contains("Windows does not allow"), "{names}");
+    }
+
+    #[test]
+    fn integration_is_complete_and_checked() {
+        let files = ["dist/notes.exe", "dist/notes"];
+        let base = format!("{APP}main = \"notes\"\n[[files]]\nfrom = \"dist\"\n");
+        let good = format!(
+            "{base}[[file_types]]\nextension = \".Note\"\nname = \"Acme note\"\n[[links]]\nscheme = \"acme://\"\n\
+             [environment]\ncommands = [\"notes\"]\nvariables = {{ ACME = \"{{app}}/{{version}}\" }}\n\
+             [[registry]]\nkey = \"Software/Acme\"\nname = \"Number\"\nvalue = 7\n\
+             [[commands]]\nrun = \"notes\"\nargs = [\"--init\"]\nundo = {{ run = \"cleanup-tool\" }}\n"
+        );
+        for (target, program) in [("windows", "{app}/notes.exe"), ("linux", "{app}/notes")] {
+            let (compiled, messages) = run(&files, &good, target);
+            let m = compiled.unwrap_or_else(|| panic!("{messages:?}")).manifest;
+            assert_eq!(
+                (m.file_types[0].extension.as_str(), m.file_types[0].target.as_str()),
+                ("note", program)
+            );
+            assert_eq!(m.file_types[0].mime, "application/x-acme-notes-note");
+            assert_eq!(m.url_schemes[0].scheme, "acme");
+            assert_eq!(m.terminal[0].name, "notes");
+            assert_eq!(m.variables[0].value, "{app}/1.0");
+            assert_eq!(m.registry.len(), usize::from(target == "windows"));
+            assert_eq!(m.commands[0].run.program, program);
+            assert_eq!(m.commands[0].undo.as_ref().unwrap().program, "cleanup-tool");
+        }
+        let (_, hints) = run(&files, &good, "macos");
+        assert!(hints.iter().any(|h| h.message.contains("on macOS file types are described")), "{hints:?}");
+
+        for (extra, expected) in [
+            ("[[file_types]]\nextension = \"my file\"\nname = \"x\"\n", "not a file ending"),
+            (
+                "[[file_types]]\nextension = \"x\"\nname = \"x\"\nopen_with = \"note\"\n",
+                "did you mean \"notes.exe\"?",
+            ),
+            ("[[links]]\nscheme = \"https\"\n", "belongs to other programs"),
+            ("[environment]\nvariables = { Path = \"x\" }\n", "environment.commands instead"),
+            ("[environment]\nvariables = { A = \"{ap}\" }\n", "unknown placeholder {ap}"),
+            ("[[registry]]\nkey = \"HKLM\\\\Software\"\nvalue = 1\n", "needs administrator rights"),
+            ("[[registry]]\nkey = \"HKCR\\\\x\"\nvalue = 1\n", "\"HKCR\" is not possible here"),
+            ("[[services]]\nname = \"sync\"\nprogram = \"notes\"\n", "scope = \"machine\""),
+            (
+                "[[commands]]\nrun = \"notes\"\nmoment = \"before\"\n",
+                "do not exist before the files are copied",
+            ),
+        ] {
+            let found = errors(&files, &format!("{base}{extra}"), "windows");
+            assert!(found.contains(expected), "expected {expected:?} in {found}");
+        }
     }
 
     #[test]

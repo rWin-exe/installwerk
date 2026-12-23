@@ -5,7 +5,7 @@
 
 use installwerk_core::{
     Platform, Text,
-    manifest::{Style, Theme, When},
+    manifest::{RegistryData, Style, Theme, When},
 };
 use schemars::JsonSchema;
 use serde::{Deserialize, Deserializer, Serialize, de};
@@ -32,6 +32,24 @@ pub struct Project {
     /// Where the main program can be started from.
     #[serde(default)]
     pub shortcuts: Shortcuts,
+    /// Files that are opened with your program.
+    #[serde(default)]
+    pub file_types: Vec<FileType>,
+    /// Links that open your program, for example `acme-notes://…`.
+    #[serde(default)]
+    pub links: Vec<Link>,
+    /// Terminal commands and environment variables.
+    #[serde(default)]
+    pub environment: Environment,
+    /// Values in the Windows registry. Your program only needs this for things that others look up there.
+    #[serde(default)]
+    pub registry: Vec<RegistryValue>,
+    /// Programs that run in the background, even if nobody is logged in.
+    #[serde(default)]
+    pub services: Vec<Service>,
+    /// Programs that run as part of the installation, for everything that has no section of its own.
+    #[serde(default)]
+    pub commands: Vec<Command>,
     /// Look and languages of the installer.
     #[serde(default)]
     pub design: Design,
@@ -315,6 +333,155 @@ pub struct Shortcut {
     pub option: Option<String>,
 }
 
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct FileType {
+    /// Ending without the dot, for example `note`.
+    pub extension: String,
+    /// Description, for example `Acme note`.
+    #[schemars(with = "TextSchema")]
+    pub name: Text,
+    /// The program that opens the files. Defaults to the main program.
+    pub open_with: Option<PerSystem>,
+    /// Technical name of the type, for example `application/x-acme-note`. Only needed if there is an
+    /// official one.
+    pub mime: Option<String>,
+    /// Only on these systems, for example `"windows"` or `["macos", "linux-x64"]`.
+    #[serde(default, skip_serializing_if = "Systems::is_empty")]
+    pub only: Systems,
+    /// Only if this component is selected.
+    pub component: Option<String>,
+    /// Only if this option is ticked.
+    pub option: Option<String>,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct Link {
+    /// The part before the colon, for example `acme-notes`.
+    pub scheme: String,
+    /// The program that opens the links. Defaults to the main program.
+    pub open_with: Option<PerSystem>,
+    /// Only on these systems, for example `"windows"` or `["macos", "linux-x64"]`.
+    #[serde(default, skip_serializing_if = "Systems::is_empty")]
+    pub only: Systems,
+    /// Only if this component is selected.
+    pub component: Option<String>,
+    /// Only if this option is ticked.
+    pub option: Option<String>,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(default, deny_unknown_fields)]
+pub struct Environment {
+    /// Programs that people can start in the terminal by their name, for example `["notes"]`.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub commands: Vec<PerSystem>,
+    /// Variables with their values, for example `{ ACME_HOME = "{app}" }`.
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    pub variables: BTreeMap<String, String>,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct RegistryValue {
+    /// The key, for example `Software\\Acme\\Notes`. It belongs to the user or to the computer, depending on
+    /// who the program is installed for. Start with `HKCU\\` or `HKLM\\` to decide yourself.
+    pub key: String,
+    /// Name of the value; leave it out for the default value.
+    #[serde(default)]
+    pub name: String,
+    /// A text, a number or a list of texts.
+    #[schemars(with = "RegistryDataSchema")]
+    pub value: RegistryData,
+    /// Only if this component is selected.
+    pub component: Option<String>,
+    /// Only if this option is ticked.
+    pub option: Option<String>,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct Service {
+    /// Technical name without spaces, for example `acme-sync`.
+    pub name: String,
+    /// Name shown to people. Defaults to the technical name.
+    #[serde(default)]
+    pub label: String,
+    /// One sentence that says what it does.
+    #[serde(default)]
+    pub description: String,
+    /// The program, relative to the installation folder.
+    pub program: PerSystem,
+    /// Arguments passed to the program.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub args: Vec<String>,
+    /// When it starts.
+    #[serde(default)]
+    pub start: Start,
+    /// Only on these systems, for example `"windows"` or `["macos", "linux-x64"]`.
+    #[serde(default, skip_serializing_if = "Systems::is_empty")]
+    pub only: Systems,
+    /// Only if this component is selected.
+    pub component: Option<String>,
+    /// Only if this option is ticked.
+    pub option: Option<String>,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "lowercase")]
+pub enum Start {
+    /// Right after the installation and then together with the computer.
+    #[default]
+    Automatic,
+    /// Only when somebody starts it.
+    Manual,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct Command {
+    /// One of your programs, or a program of the system such as `systemctl`.
+    pub run: PerSystem,
+    /// Arguments passed to the program.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub args: Vec<String>,
+    /// Before or after the files are copied.
+    #[serde(default)]
+    pub moment: Moment,
+    /// Continue even if the command fails. Otherwise a failure undoes the installation.
+    #[serde(default)]
+    pub optional: bool,
+    /// Takes the effect back when uninstalling: `{ run = "notes", args = ["--cleanup"] }`.
+    pub undo: Option<Undo>,
+    /// Only on these systems, for example `"windows"` or `["macos", "linux-x64"]`.
+    #[serde(default, skip_serializing_if = "Systems::is_empty")]
+    pub only: Systems,
+    /// Only if this component is selected.
+    pub component: Option<String>,
+    /// Only if this option is ticked.
+    pub option: Option<String>,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "lowercase")]
+pub enum Moment {
+    /// Before anything is copied. Only programs of the system can be used then.
+    Before,
+    /// When all files are in place.
+    #[default]
+    After,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct Undo {
+    pub run: PerSystem,
+    /// Arguments passed to the program.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub args: Vec<String>,
+}
+
 /// `true`, `false`, `"optional"` (people can tick it) or `"suggested"` (ticked, people can remove it).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(untagged, expecting = "expected true, false, \"optional\" or \"suggested\"")]
@@ -409,6 +576,15 @@ pub fn schema() -> serde_json::Value {
 enum TextSchema {
     Same(String),
     PerLanguage(BTreeMap<String, String>),
+}
+
+#[derive(JsonSchema)]
+#[serde(untagged)]
+#[allow(dead_code)]
+enum RegistryDataSchema {
+    Number(u32),
+    Text(String),
+    List(Vec<String>),
 }
 
 #[derive(JsonSchema)]

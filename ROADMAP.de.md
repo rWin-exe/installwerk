@@ -13,8 +13,8 @@ gilt erst als fertig, wenn alles unter „Fertig, wenn“ auf echten Systemen ge
 | 1 | Projektdatei | fertig |
 | 2 | Paket und Installationskern | fertig |
 | 3 | Setup-Assistent | fertig |
-| 4 | Überall bauen | in Arbeit |
-| 5 | Systemintegration | offen |
+| 4 | Überall bauen | fertig |
+| 5 | Systemintegration | in Arbeit |
 | 6 | Studio, der visuelle Editor | offen |
 | 7 | Voraussetzungen und eigene Seiten | offen |
 | 8 | Weitere Paketformate | offen |

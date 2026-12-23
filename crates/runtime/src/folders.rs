@@ -21,12 +21,17 @@ impl Folders {
         Folders { scope, app }
     }
 
-    /// Turns `{app}/bin/notes` into a path in the notation of this system.
-    pub fn resolve(&self, template: &str) -> Result<PathBuf> {
-        let text = placeholder::expand(template, |name| {
+    /// Fills the placeholders of a text, for example of an argument.
+    pub fn fill(&self, template: &str) -> Result<String> {
+        placeholder::expand(template, |name| {
             let folder = if name == "app" { Some(self.app.clone()) } else { sys::folder(name, self.scope) };
             folder.map(|f| f.to_string_lossy().into_owned())
-        })?;
+        })
+    }
+
+    /// Turns `{app}/bin/notes` into a path in the notation of this system.
+    pub fn resolve(&self, template: &str) -> Result<PathBuf> {
+        let text = self.fill(template)?;
         let path: PathBuf = Path::new(&text).components().collect();
         // A package must never be able to reach outside of the folders it names.
         ensure!(

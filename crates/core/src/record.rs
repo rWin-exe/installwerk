@@ -5,7 +5,7 @@
 
 use crate::{
     Manifest,
-    manifest::{App, Scope},
+    manifest::{App, Run, Scope},
 };
 use anyhow::{Context, Result};
 use serde::{Deserialize, Serialize};
@@ -71,12 +71,37 @@ pub enum Item {
     File(PathBuf),
     /// Belongs to the user: stays unless they agree to delete it.
     Keep(PathBuf),
+    /// A value in the Windows registry.
+    Registry {
+        key: String,
+        name: String,
+    },
+    /// A key that was created for such values.
+    RegistryKey(String),
+    /// A folder that was added to the search path for programs.
+    SearchPath {
+        folder: PathBuf,
+        everyone: bool,
+    },
+    /// A line that was added to a text file of the system.
+    Line {
+        file: PathBuf,
+        text: String,
+    },
+    Service {
+        name: String,
+        everyone: bool,
+    },
+    /// Takes the effect of a command back.
+    Undo(Run),
 }
 
 impl Item {
-    pub fn path(&self) -> &Path {
+    /// The place on the disk, if it is a file or folder of its own.
+    pub fn path(&self) -> Option<&Path> {
         match self {
-            Item::Folder(p) | Item::File(p) | Item::Keep(p) => p,
+            Item::Folder(p) | Item::File(p) | Item::Keep(p) => Some(p),
+            _ => None,
         }
     }
 }

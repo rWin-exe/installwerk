@@ -189,7 +189,15 @@ fn write_package<W: Write>(
     let icon = pictures.iter().find(|(name, _)| *name == "icon").map(|(_, image)| image);
     let uninstaller = uninstaller(&manifest, icon)?;
     sources.push(Source { name: "uninstaller".into(), content: Content::Bytes(uninstaller) });
+    // Linux desktops want the icon as a file of its own.
+    let icon_file = icon.filter(|_| manifest.platform.is_some_and(|p| p.os == Os::Linux));
+    if let Some(icon) = icon_file {
+        sources.push(Source { name: "icon.png".into(), content: Content::Bytes(windows::png(icon)?) });
+    }
     let mut stored = writer.add_group(&sources, &mut |_| {})?;
+    if icon_file.is_some() {
+        manifest.icon_file = stored.pop();
+    }
     manifest.uninstaller = stored.pop();
     for ((name, image), data) in pictures.iter().zip(stored) {
         let image = Some(Image { width: image.width(), height: image.height(), data });

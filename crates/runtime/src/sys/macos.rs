@@ -1,7 +1,12 @@
 //! macOS.
 
 pub use super::unix::*;
-use installwerk_core::manifest::Scope;
+use crate::engine::action::{Action, Setting};
+use anyhow::{Context, Result, ensure};
+use installwerk_core::{
+    manifest::{Data, Place, Scope},
+    record::Item,
+};
 use std::path::{Path, PathBuf};
 
 pub fn folder(name: &str, scope: Scope) -> Option<PathBuf> {
@@ -72,4 +77,196 @@ pub fn native_arch() -> installwerk_core::Arch {
         )
     };
     if ok == 0 && translated == 1 { Arch::Arm64 } else { Arch::compiled() }
+}
+
+/// Integration for macOS. File types and links are described inside of application bundles by their authors, so
+/// there is nothing to do for them here.
+pub fn integrate(setting: &Setting, _: &mut dyn FnMut(&Data) -> Result<Vec<u8>>) -> Result<Vec<Action>> {
+    let m = setting.manifest;
+    let id = m.app.id.as_str();
+    let everyone = setting.everyone();
+    let library = if everyone { PathBuf::from("/Library") } else { home().join("Library") };
+    let mut actions = Vec::new();
+    let file =
+        |path: PathBuf, text: String| Action::File { path, bytes: text.into_bytes(), executable: false };
+
+    let desktop = if everyone { invoking_user().map(|(_, _, home)| home) } else { Some(home()) };
+    for (i, s) in m.shortcuts.iter().filter(|s| setting.allows(&s.when)).enumerate() {
+        let target = setting.folders.resolve(&s.target)?;
+        let bundle = target.extension().is_some_and(|e| e == "app");
+        match (s.place, &desktop) {
+            (Place::Desktop, Some(home)) => {
+                let name = s.name.get(setting.language()).replace(['/', ':'], "-");
+                let name = if bundle { format!("{name}.app") } else { name };
+                actions.push(Action::Link { path: home.join("Desktop").join(name), target });
+            }
+            (Place::Autostart, _) => {
+                let label = format!("{id}.autostart.{i}");
+                let target = target.to_string_lossy().into_owned();
+                let mut command = if bundle { vec!["/usr/bin/open".into(), target] } else { vec![target] };
+                if bundle && !s.args.is_empty() {
+                    command.push("--args".into());
+                }
+                for arg in &s.args {
+                    command.push(setting.folders.fill(arg)?);
+                }
+                let path = library.join(format!("LaunchAgents/{label}.plist"));
+                actions.push(file(path, agent(&label, &command, true, false)));
+            }
+            _ => {}
+        }
+    }
+
+    let profile = home().join(".zprofile");
+    let commands: Vec<_> = m.terminal.iter().filter(|t| setting.allows(&t.when)).collect();
+    if !commands.is_empty() {
+        let bin = folder("bin", setting.choices.scope).expect("known folder");
+        for command in commands {
+            let target = setting.folders.resolve(&command.target)?;
+            actions.push(Action::Link { path: bin.join(&command.name), target });
+        }
+        let known = std::env::var_os("PATH").is_some_and(|p| std::env::split_paths(&p).any(|p| p == bin));
+        if !everyone && !known {
+            let text = "export PATH=\"$HOME/.local/bin:$PATH\"".to_owned();
+            actions.push(Action::Line { file: profile.clone(), text });
+        }
+    }
+    for v in m.variables.iter().filter(|v| setting.allows(&v.when)) {
+        let text = format!("export {}='{}'", v.name, setting.folders.fill(&v.value)?.replace('\'', "'\\''"));
+        let file = if everyone { "/etc/zprofile".into() } else { profile.clone() };
+        actions.push(Action::Line { file, text });
+    }
+    for s in m.services.iter().filter(|s| setting.allows(&s.when)) {
+        let mut command = vec![setting.folders.resolve(&s.target)?.to_string_lossy().into_owned()];
+        for arg in &s.args {
+            command.push(setting.folders.fill(arg)?);
+        }
+        actions.push(file(service_file(&s.name, everyone), agent(&s.name, &command, s.automatic, true)));
+        actions.push(Action::Service(Service { name: s.name.clone(), automatic: s.automatic, everyone }));
+    }
+    Ok(actions)
+}
+
+/// The description that macOS wants for programs it starts by itself.
+fn agent(label: &str, command: &[String], automatic: bool, keep_alive: bool) -> String {
+    let safe = |s: &str| s.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;");
+    let parts: String = command.iter().map(|c| format!("\t\t<string>{}</string>\n", safe(c))).collect();
+    let restart = if keep_alive {
+        "\t<key>KeepAlive</key>\n\t<dict>\n\t\t<key>SuccessfulExit</key>\n\t\t<false/>\n\t</dict>\n"
+    } else {
+        ""
+    };
+    format!(
+        "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n\
+         <!DOCTYPE plist PUBLIC \"-//Apple//DTD PLIST 1.0//EN\" \"http://www.apple.com/DTDs/PropertyList-1.0.dtd\">\n\
+         <plist version=\"1.0\">\n<dict>\n\t<key>Label</key>\n\t<string>{}</string>\n\
+         \t<key>ProgramArguments</key>\n\t<array>\n{parts}\t</array>\n\t<key>RunAtLoad</key>\n\t<{automatic}/>\n\
+         {restart}</dict>\n</plist>\n",
+        safe(label)
+    )
+}
+
+/// A background service managed by launchd. Its description is an ordinary file.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Service {
+    pub name: String,
+    pub automatic: bool,
+    pub everyone: bool,
+}
+
+fn service_file(name: &str, everyone: bool) -> PathBuf {
+    let folder =
+        if everyone { PathBuf::from("/Library/LaunchDaemons") } else { home().join("Library/LaunchAgents") };
+    folder.join(format!("{name}.plist"))
+}
+
+fn domain(everyone: bool) -> String {
+    // SAFETY: has no preconditions.
+    if everyone { "system".into() } else { format!("gui/{}", unsafe { libc::getuid() }) }
+}
+
+fn launchctl(args: &[&str]) -> Result<bool> {
+    let output =
+        std::process::Command::new("/bin/launchctl").args(args).output().context("cannot use launchd")?;
+    Ok(output.status.success())
+}
+
+impl Service {
+    /// The description file is replaced through the journal, so there is nothing else to remember.
+    pub fn current(&self) -> Result<Option<String>> {
+        Ok(None)
+    }
+
+    pub fn install(&self) -> Result<()> {
+        // An older version of the description may still be loaded.
+        let _ = stop_service(&self.name, self.everyone);
+        start_service(&self.name, self.everyone)
+    }
+}
+
+pub fn restore_service(name: &str, everyone: bool, _: &str) -> Result<()> {
+    start_service(name, everyone)
+}
+
+pub fn is_service_running(name: &str, everyone: bool) -> bool {
+    launchctl(&["print", &format!("{}/{name}", domain(everyone))]).unwrap_or(false)
+}
+
+pub fn start_service(name: &str, everyone: bool) -> Result<()> {
+    let file = service_file(name, everyone);
+    ensure!(
+        launchctl(&["bootstrap", &domain(everyone), &file.to_string_lossy()])?,
+        "launchd refused the service"
+    );
+    Ok(())
+}
+
+pub fn stop_service(name: &str, everyone: bool) -> Result<()> {
+    launchctl(&["bootout", &format!("{}/{name}", domain(everyone))])?;
+    // Ending takes a moment, and starting again fails until then.
+    for _ in 0..50 {
+        if !is_service_running(name, everyone) {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(100));
+    }
+    Ok(())
+}
+
+pub fn remove_service(name: &str, everyone: bool) -> Result<()> {
+    stop_service(name, everyone)
+}
+
+/// Makes the file types and links of new application bundles known at once.
+pub fn refresh(items: &[Item]) {
+    let register = "/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister";
+    for path in items.iter().filter_map(Item::path) {
+        if path.extension().is_some_and(|e| e == "app") && path.is_dir() {
+            let _ = std::process::Command::new(register).arg("-f").arg(path).output();
+        }
+    }
+}
+
+/// The person in front of the screen.
+pub fn console_user() -> Option<u32> {
+    use std::os::unix::fs::MetadataExt;
+    std::fs::metadata("/dev/console").ok().map(|m| m.uid())
+}
+
+/// All running programs whose file can be seen.
+pub fn processes() -> Vec<(u32, PathBuf)> {
+    use std::{ffi::OsStr, os::unix::ffi::OsStrExt};
+    let mut ids = vec![0i32; 8192];
+    // SAFETY: the buffer has the announced size.
+    let count = unsafe { libc::proc_listallpids(ids.as_mut_ptr().cast(), size_of_val(&ids[..]) as i32) };
+    ids.truncate(count.max(0) as usize);
+    ids.into_iter()
+        .filter(|id| *id > 0)
+        .filter_map(|id| {
+            let mut buffer = [0u8; libc::PROC_PIDPATHINFO_MAXSIZE as usize];
+            // SAFETY: the buffer has the announced size.
+            let len = unsafe { libc::proc_pidpath(id, buffer.as_mut_ptr().cast(), buffer.len() as u32) };
+            (len > 0).then(|| (id as u32, PathBuf::from(OsStr::from_bytes(&buffer[..len as usize]))))
+        })
+        .collect()
 }

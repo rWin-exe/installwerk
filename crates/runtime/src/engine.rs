@@ -1,5 +1,6 @@
 //! Installing, upgrading, repairing and uninstalling.
 
+pub mod action;
 pub mod journal;
 pub mod plan;
 pub mod reason;
@@ -8,9 +9,10 @@ use crate::{
     folders::Folders,
     log::{Log, timestamp},
 };
+use action::{Action, Setting};
 use anyhow::{Context, Error, Result, ensure};
 use installwerk_core::{
-    Manifest,
+    Manifest, Os, Platform,
     container::{Damaged, Package},
     record::{Choices, Item, RECORD_FILE, Record, Stage},
     version,
@@ -93,7 +95,30 @@ impl Installer<'_> {
         if let Some(record) = &previous {
             self.check_version(record)?;
         }
-        Plan::new(self.manifest(), choices, previous.as_ref())
+        Plan::new(self.manifest(), choices, previous.as_ref(), &self.actions(choices, &state)?)
+    }
+
+    fn setting<'a>(&'a self, choices: &'a Choices, state: &Path) -> Setting<'a> {
+        Setting {
+            manifest: self.manifest(),
+            choices,
+            folders: Folders::new(choices.scope, choices.folder.clone()),
+            state: state.to_owned(),
+            platform: Platform::new(Os::current(), Some(crate::sys::native_arch())),
+        }
+    }
+
+    /// Commands that run before any file is copied.
+    fn first_actions(&self, choices: &Choices, state: &Path) -> Result<Vec<Action>> {
+        commands(&self.setting(choices, state), true)
+    }
+
+    /// Everything besides the files of the package, in the order in which it is done.
+    pub fn actions(&self, choices: &Choices, state: &Path) -> Result<Vec<Action>> {
+        let setting = self.setting(choices, state);
+        let mut actions = crate::sys::integrate(&setting, &mut |data| self.package.read(data))?;
+        actions.extend(commands(&setting, false)?);
+        Ok(actions)
     }
 
     fn check_version(&self, record: &Record) -> Result<()> {
@@ -111,8 +136,11 @@ impl Installer<'_> {
         let state = Folders::new(choices.scope, choices.folder.clone()).state(&app.id);
         let mut journal = Journal::open(&state, self.log)?;
         match self.run(choices, &state, &mut journal) {
-            Ok(plan) => {
+            Ok((plan, old)) => {
                 let left = journal.finish(self.log)?;
+                self.remove_old_items(&plan, &old, &choices.folder);
+                // The system updates its lists only as long as the folders exist.
+                crate::sys::refresh(&[old, plan.items].concat());
                 for folder in &plan.old_folders {
                     let _ = fs::remove_dir(folder);
                 }
@@ -132,13 +160,14 @@ impl Installer<'_> {
         }
     }
 
-    fn run(&self, choices: &Choices, state: &Path, journal: &mut Journal) -> Result<Plan> {
+    fn run(&self, choices: &Choices, state: &Path, journal: &mut Journal) -> Result<(Plan, Vec<Item>)> {
         let previous = Record::load(state)?;
         if let Some(record) = &previous {
             self.check_version(record)?;
             self.log.write(format!("version {} is installed", record.app.version));
         }
-        let plan = Plan::new(self.manifest(), choices, previous.as_ref())?;
+        let actions = self.actions(choices, state)?;
+        let mut plan = Plan::new(self.manifest(), choices, previous.as_ref(), &actions)?;
         plan.check_space(&choices.folder)?;
         self.log.write(format!(
             "{} files to write, {} unchanged, {} obsolete",
@@ -150,6 +179,21 @@ impl Installer<'_> {
         let changes = plan.changes();
         journal.announce(changes.iter().cloned())?;
         self.checkpoint()?;
+
+        // Services hold on to their files, and commands may prepare the ground.
+        let owned = previous.as_ref().map_or(&[][..], |r| &r.items);
+        for item in owned {
+            if let Item::Service { name, everyone } = item
+                && crate::sys::is_service_running(name, *everyone)
+            {
+                journal.announce([journal::Change::Stopped { name: name.clone(), everyone: *everyone }])?;
+                crate::sys::stop_service(name, *everyone).with_context(|| format!("cannot stop {name}"))?;
+            }
+        }
+        for action in self.first_actions(choices, state)? {
+            action.apply(journal, &mut plan.items, owned, self.log)?;
+            self.checkpoint()?;
+        }
 
         self.observer.stage(Stage::Files);
         for folder in &plan.folders {
@@ -165,6 +209,16 @@ impl Installer<'_> {
         }
 
         self.observer.stage(Stage::System);
+        for action in &actions {
+            action.apply(journal, &mut plan.items, owned, self.log)?;
+            self.checkpoint()?;
+        }
+        // Keys that an earlier version created are still ours.
+        for item in previous.iter().flat_map(|r| &r.items) {
+            if matches!(item, Item::RegistryKey(_)) && !plan.items.contains(item) {
+                plan.items.push(item.clone());
+            }
+        }
         for change in &changes {
             if let journal::Change::Aside { path, backup } = change
                 && plan.obsolete.contains(path)
@@ -177,7 +231,22 @@ impl Installer<'_> {
         self.observer.stage(Stage::Cleanup);
         self.remember(choices, state, &plan, journal)?;
         self.checkpoint()?;
-        Ok(plan)
+        Ok((plan, previous.map(|r| r.items).unwrap_or_default()))
+    }
+
+    /// Integrations of the old version that the new one no longer has. The new version is valid already, so
+    /// problems are only noted.
+    fn remove_old_items(&self, plan: &Plan, old: &[Item], folder: &Path) {
+        for item in old.iter().rev().filter(|i| i.path().is_none() && !plan.items.contains(i)) {
+            // The new version has replaced the commands, so there is nothing to take back.
+            if matches!(item, Item::Undo(_)) {
+                continue;
+            }
+            self.log.write(format!("removing {item:?}"));
+            if let Err(e) = action::remove(item, folder, self.log) {
+                self.log.write(format!("not removed: {e:#}"));
+            }
+        }
     }
 
     fn checkpoint(&self) -> Result<()> {
@@ -271,6 +340,19 @@ impl Installer<'_> {
     }
 }
 
+fn commands(setting: &Setting, before: bool) -> Result<Vec<Action>> {
+    let mine = setting.manifest.commands.iter().filter(|c| c.before == before && setting.allows(&c.when));
+    mine.map(|command| {
+        Ok(Action::Run {
+            run: setting.run(&command.run)?,
+            undo: command.undo.as_ref().map(|u| setting.run(u)).transpose()?,
+            optional: command.optional,
+            folder: setting.choices.folder.clone(),
+        })
+    })
+    .collect()
+}
+
 /// Moves an existing file out of the way.
 fn put_aside(path: &Path, backup: Option<&Path>) -> Result<()> {
     match backup {
@@ -308,23 +390,19 @@ pub fn uninstall(
     let total = record.items.len() as u64;
     for (done, item) in record.items.iter().rev().enumerate() {
         observer.progress(done as u64, total);
-        let path = item.path();
-        let result = match item {
-            Item::Keep(_) if !delete_settings => {
-                log.write(format!("keeping {}", path.display()));
-                continue;
-            }
-            Item::File(_) | Item::Keep(_) => remove_file(path),
-            Item::Folder(_) => {
-                // Folders with files of the user stay.
-                let _ = fs::remove_dir(path);
-                Ok(())
-            }
-        };
-        if let Err(e) = result {
-            log.write(format!("cannot delete {}: {e}", path.display()));
-            if !crate::sys::delete_later(path) {
-                left.push(path.to_owned());
+        if let (Item::Keep(path), false) = (item, delete_settings) {
+            log.write(format!("keeping {}", path.display()));
+            continue;
+        }
+        // Folders come last, when the system has updated its lists.
+        if matches!(item, Item::Folder(_)) {
+            continue;
+        }
+        if let Err(e) = action::remove(item, &record.choices.folder, log) {
+            log.write(format!("not removed: {e:#}"));
+            match item.path() {
+                Some(path) if !crate::sys::delete_later(path) => left.push(path.to_owned()),
+                _ => {}
             }
         }
     }
@@ -337,7 +415,8 @@ pub fn uninstall(
     let _ = remove_file(&state.join(UNINSTALLER_LOOKS));
     remove_file(&state.join(RECORD_FILE)).map_err(|e| explain(e, "delete", state))?;
     journal.remove()?;
-    // Some folders could not be empty as long as the record was in them.
+    crate::sys::refresh(&record.items);
+    // Folders with files of the user are not empty and stay.
     for item in record.items.iter().rev() {
         if let Item::Folder(path) = item {
             let _ = fs::remove_dir(path);

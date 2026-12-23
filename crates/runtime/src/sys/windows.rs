@@ -1,5 +1,19 @@
 //! Windows.
 
+#[path = "windows/integration.rs"]
+mod integration;
+#[path = "windows/process.rs"]
+mod process;
+#[path = "windows/registry.rs"]
+mod registry;
+#[path = "windows/service.rs"]
+mod service;
+
+pub use integration::*;
+pub use process::*;
+pub use registry::*;
+pub use service::*;
+
 use installwerk_core::manifest::Scope;
 use std::{
     ffi::OsString,

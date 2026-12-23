@@ -1,6 +1,7 @@
 //! Working out what has to be done, without doing it.
 
 use super::{
+    action::Action,
     journal::Change,
     reason::{Reason, explain},
 };
@@ -62,7 +63,12 @@ enum Present {
 }
 
 impl Plan {
-    pub fn new(manifest: &Manifest, choices: &Choices, previous: Option<&Record>) -> Result<Plan> {
+    pub fn new(
+        manifest: &Manifest,
+        choices: &Choices,
+        previous: Option<&Record>,
+        actions: &[Action],
+    ) -> Result<Plan> {
         let folders = Folders::new(choices.scope, choices.folder.clone());
         let platform = Platform::new(Os::current(), Some(sys::native_arch()));
         let mut plan = Plan::default();
@@ -111,6 +117,11 @@ impl Plan {
                 plan.links.push(PlannedLink { path, target: target.clone(), backup });
             }
         }
+        // Files that are made here instead of being copied need folders and must not count as obsolete.
+        let made: Vec<Item> = actions.iter().filter_map(Action::item).collect();
+        for path in made.iter().filter_map(Item::path) {
+            needed.insert(path.to_owned());
+        }
         plan.files.sort_by(|a, b| {
             (a.data.group, a.data.offset, &a.path).cmp(&(b.data.group, b.data.offset, &b.path))
         });
@@ -148,7 +159,7 @@ impl Plan {
         // What the old version had and the new one does not.
         for item in previous.iter().flat_map(|r| &r.items) {
             match item {
-                Item::File(path) if !wanted.contains_key(path) => {
+                Item::File(path) if !wanted.contains_key(path) && !made.contains(item) => {
                     if matches!(present(path), Ok(Present::File(_) | Present::Link)) {
                         plan.obsolete.push(path.clone());
                     }
@@ -213,7 +224,7 @@ fn backup(path: &Path, present: &Present) -> Option<PathBuf> {
 
 /// A name in the same folder that is not taken. Staying in the folder means staying on the same drive,
 /// so putting the file aside and back is a mere renaming that cannot fail halfway.
-fn free_name(path: &Path) -> PathBuf {
+pub(super) fn free_name(path: &Path) -> PathBuf {
     let name = path.file_name().unwrap_or_default().to_string_lossy().into_owned();
     (0..)
         .map(|n| {

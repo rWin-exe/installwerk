@@ -20,6 +20,17 @@ pub struct Manifest {
     pub entries: Vec<Entry>,
     pub groups: Vec<Group>,
     pub shortcuts: Vec<Shortcut>,
+    pub file_types: Vec<FileType>,
+    pub url_schemes: Vec<UrlScheme>,
+    /// Programs that can be used in the terminal.
+    pub terminal: Vec<Terminal>,
+    pub variables: Vec<Variable>,
+    pub registry: Vec<RegistryValue>,
+    pub services: Vec<Service>,
+    pub commands: Vec<Command>,
+    /// Icon in the format that the desktop of the system needs as a file.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub icon_file: Option<Data>,
     /// Package that is attached to the uninstaller, so that it looks like the installer.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub uninstaller: Option<Data>,
@@ -207,6 +218,105 @@ pub struct Shortcut {
     pub args: Vec<String>,
     #[serde(default, skip_serializing_if = "When::is_always")]
     pub when: When,
+}
+
+/// Files with this ending are opened with the program.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct FileType {
+    /// Without the dot.
+    pub extension: String,
+    pub name: Text,
+    pub mime: String,
+    pub target: String,
+    #[serde(default, skip_serializing_if = "When::is_always")]
+    pub when: When,
+}
+
+/// Links such as `acme-notes://…` are opened with the program.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct UrlScheme {
+    pub scheme: String,
+    pub target: String,
+    #[serde(default, skip_serializing_if = "When::is_always")]
+    pub when: When,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Terminal {
+    /// What people type.
+    pub name: String,
+    pub target: String,
+    #[serde(default, skip_serializing_if = "When::is_always")]
+    pub when: When,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Variable {
+    pub name: String,
+    pub value: String,
+    #[serde(default, skip_serializing_if = "When::is_always")]
+    pub when: When,
+}
+
+/// A value in the Windows registry.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct RegistryValue {
+    /// `HKCU\…`, `HKLM\…`, or without root for the one that fits the scope.
+    pub key: String,
+    /// Empty for the default value of the key.
+    pub name: String,
+    pub data: RegistryData,
+    #[serde(default, skip_serializing_if = "When::is_always")]
+    pub when: When,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(untagged)]
+pub enum RegistryData {
+    Number(u32),
+    Text(String),
+    List(Vec<String>),
+}
+
+/// A program that runs in the background without anybody being logged in.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Service {
+    /// Technical name, unique on the computer.
+    pub name: String,
+    pub label: String,
+    pub description: String,
+    pub target: String,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub args: Vec<String>,
+    /// Start together with the computer.
+    pub automatic: bool,
+    #[serde(default, skip_serializing_if = "When::is_always")]
+    pub when: When,
+}
+
+/// A program that runs as part of the installation.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Command {
+    pub run: Run,
+    /// Run before any file is copied instead of afterwards.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub before: bool,
+    /// Continue even if it fails.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub optional: bool,
+    /// Takes the effect back; used when uninstalling and when the installation fails.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub undo: Option<Run>,
+    #[serde(default, skip_serializing_if = "When::is_always")]
+    pub when: When,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+pub struct Run {
+    /// A path with placeholders or the name of a program that belongs to the system.
+    pub program: String,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub args: Vec<String>,
 }
 
 /// Where the contents of a file are found inside the package.

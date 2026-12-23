@@ -98,6 +98,84 @@ Further shortcuts, for example to a manual or a second program.
 | `component` | Only if this component is selected. |  |
 | `option` | Only if this option is ticked. |  |
 
+## `[[file_types]]`
+
+Files that are opened with your program.
+
+| Setting | Meaning | Default |
+|---|---|---|
+| `extension` | Ending without the dot, for example `note`. | **required** |
+| `name` | Description, for example `Acme note`. | **required** |
+| `open_with` | The program that opens the files. Defaults to the main program. |  |
+| `mime` | Technical name of the type, for example `application/x-acme-note`. Only needed if there is an official one. |  |
+| `only` | Only on these systems, for example `"windows"` or `["macos", "linux-x64"]`. |  |
+| `component` | Only if this component is selected. |  |
+| `option` | Only if this option is ticked. |  |
+
+## `[[links]]`
+
+Links that open your program, for example `acme-notes://…`.
+
+| Setting | Meaning | Default |
+|---|---|---|
+| `scheme` | The part before the colon, for example `acme-notes`. | **required** |
+| `open_with` | The program that opens the links. Defaults to the main program. |  |
+| `only` | Only on these systems, for example `"windows"` or `["macos", "linux-x64"]`. |  |
+| `component` | Only if this component is selected. |  |
+| `option` | Only if this option is ticked. |  |
+
+## `[environment]`
+
+Terminal commands and environment variables.
+
+| Setting | Meaning | Default |
+|---|---|---|
+| `commands` | Programs that people can start in the terminal by their name, for example `["notes"]`. |  |
+| `variables` | Variables with their values, for example `{ ACME_HOME = "{app}" }`. |  |
+
+## `[[registry]]`
+
+Values in the Windows registry. Your program only needs this for things that others look up there.
+
+| Setting | Meaning | Default |
+|---|---|---|
+| `key` | The key, for example `Software\\Acme\\Notes`. It belongs to the user or to the computer, depending on who the program is installed for. Start with `HKCU\\` or `HKLM\\` to decide yourself. | **required** |
+| `name` | Name of the value; leave it out for the default value. |  |
+| `value` | A text, a number or a list of texts. | **required** |
+| `component` | Only if this component is selected. |  |
+| `option` | Only if this option is ticked. |  |
+
+## `[[services]]`
+
+Programs that run in the background, even if nobody is logged in.
+
+| Setting | Meaning | Default |
+|---|---|---|
+| `name` | Technical name without spaces, for example `acme-sync`. | **required** |
+| `label` | Name shown to people. Defaults to the technical name. |  |
+| `description` | One sentence that says what it does. |  |
+| `program` | The program, relative to the installation folder. | **required** |
+| `args` | Arguments passed to the program. |  |
+| `start` | When it starts.<br>`automatic`: Right after the installation and then together with the computer.<br>`manual`: Only when somebody starts it. | `"automatic"` |
+| `only` | Only on these systems, for example `"windows"` or `["macos", "linux-x64"]`. |  |
+| `component` | Only if this component is selected. |  |
+| `option` | Only if this option is ticked. |  |
+
+## `[[commands]]`
+
+Programs that run as part of the installation, for everything that has no section of its own.
+
+| Setting | Meaning | Default |
+|---|---|---|
+| `run` | One of your programs, or a program of the system such as `systemctl`. | **required** |
+| `args` | Arguments passed to the program. |  |
+| `moment` | Before or after the files are copied.<br>`before`: Before anything is copied. Only programs of the system can be used then.<br>`after`: When all files are in place. | `"after"` |
+| `optional` | Continue even if the command fails. Otherwise a failure undoes the installation. | `false` |
+| `undo` | Takes the effect back when uninstalling: `{ run = "notes", args = ["--cleanup"] }`. |  |
+| `only` | Only on these systems, for example `"windows"` or `["macos", "linux-x64"]`. |  |
+| `component` | Only if this component is selected. |  |
+| `option` | Only if this option is ticked. |  |
+
 ## `[design]`
 
 Look and languages of the installer.

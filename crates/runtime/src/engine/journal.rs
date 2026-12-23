@@ -3,6 +3,7 @@
 
 use crate::{log::Log, sys};
 use anyhow::{Context, Result, bail};
+use installwerk_core::{manifest::Run, record::Item};
 use serde::{Deserialize, Serialize};
 use std::{
     fs::{self, File},
@@ -24,6 +25,34 @@ pub enum Change {
         path: PathBuf,
         backup: PathBuf,
     },
+    /// A registry value with its former contents.
+    Registry {
+        key: String,
+        name: String,
+        before: Option<sys::RawValue>,
+    },
+    RegistryKey(String),
+    SearchPath {
+        folder: PathBuf,
+        everyone: bool,
+    },
+    Line {
+        file: PathBuf,
+        text: String,
+    },
+    /// A service with its former configuration.
+    Service {
+        name: String,
+        everyone: bool,
+        before: Option<String>,
+    },
+    /// A service that was running and had to stop.
+    Stopped {
+        name: String,
+        everyone: bool,
+    },
+    /// The command that takes back what another one did.
+    Ran(Run),
 }
 
 #[derive(Serialize, Deserialize)]
@@ -118,7 +147,7 @@ impl Journal {
     pub fn undo(&mut self, log: &Log) -> Vec<String> {
         let mut problems = Vec::new();
         for change in std::mem::take(&mut self.changes).into_iter().rev() {
-            if let Err(e) = undo(&change) {
+            if let Err(e) = undo(&change, log) {
                 log.write(format!("cannot undo {change:?}: {e}"));
                 problems.push(format!("{change:?}: {e}"));
             }
@@ -159,7 +188,35 @@ impl Journal {
     }
 }
 
-fn undo(change: &Change) -> io::Result<()> {
+fn undo(change: &Change, log: &Log) -> Result<()> {
+    let item = match change {
+        Change::Registry { key, name, before: Some(before) } => {
+            return sys::write_raw_value(key, name, before).context("cannot restore the registry");
+        }
+        Change::Registry { key, name, before: None } => {
+            Item::Registry { key: key.clone(), name: name.clone() }
+        }
+        Change::RegistryKey(key) => Item::RegistryKey(key.clone()),
+        Change::SearchPath { folder, everyone } => {
+            Item::SearchPath { folder: folder.clone(), everyone: *everyone }
+        }
+        Change::Line { file, text } => Item::Line { file: file.clone(), text: text.clone() },
+        Change::Service { name, everyone, before: Some(before) } => {
+            return sys::restore_service(name, *everyone, before).context("cannot restore the service");
+        }
+        Change::Service { name, everyone, before: None } => {
+            Item::Service { name: name.clone(), everyone: *everyone }
+        }
+        Change::Stopped { name, everyone } => {
+            return sys::start_service(name, *everyone).context("cannot start the service again");
+        }
+        Change::Ran(run) => Item::Undo(run.clone()),
+        Change::NewFile(_) | Change::NewFolder(_) | Change::Aside { .. } => return Ok(undo_file(change)?),
+    };
+    super::action::remove(&item, Path::new(""), log)
+}
+
+fn undo_file(change: &Change) -> io::Result<()> {
     match change {
         Change::NewFile(path) => remove_file(path),
         Change::NewFolder(path) => match fs::remove_dir(path) {
@@ -177,6 +234,7 @@ fn undo(change: &Change) -> io::Result<()> {
             remove_file(path)?;
             retry(|| fs::rename(backup, path))
         }
+        _ => Ok(()),
     }
 }
 

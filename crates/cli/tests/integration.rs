@@ -1,0 +1,358 @@
+//! Everything a program can leave in a system: menu entries, file types, links, commands and so on. The test
+//! installs, looks at each of them, uninstalls and compares with the state before.
+
+use std::{
+    collections::BTreeMap,
+    env, fs,
+    path::{Path, PathBuf},
+    process::Command,
+};
+use tempfile::TempDir;
+
+const EXE: &str = env::consts::EXE_SUFFIX;
+
+/// Uses the runtime in `INSTALLWERK_RUNTIMES` or compiles it.
+fn runtimes(dir: &Path) -> PathBuf {
+    if let Some(folder) = env::var_os("INSTALLWERK_RUNTIMES") {
+        return folder.into();
+    }
+    let status = Command::new(env!("CARGO")).args(["build", "-q", "-p", "installwerk-runtime"]).status();
+    assert!(status.unwrap().success());
+    let built = Path::new(env!("CARGO_BIN_EXE_installwerk")).parent().unwrap();
+    let folder = dir.join("runtimes");
+    fs::create_dir_all(&folder).unwrap();
+    let name = match env::consts::OS {
+        "macos" => "macos".to_owned(),
+        os => format!("{os}-{}{EXE}", if cfg!(target_arch = "aarch64") { "arm64" } else { "x64" }),
+    };
+    fs::copy(built.join(format!("installwerk-runtime{EXE}")), folder.join(name)).unwrap();
+    folder
+}
+
+struct Computer {
+    dir: TempDir,
+    id: String,
+    scope: &'static str,
+}
+
+impl Computer {
+    fn path(&self, name: &str) -> PathBuf {
+        self.dir.path().join(name)
+    }
+
+    fn run(&self, program: &Path, args: &[&str]) -> (i32, String) {
+        let mut command = Command::new(program);
+        command.args(args).current_dir(self.dir.path());
+        if cfg!(unix) {
+            command.env("HOME", self.path("home")).env_remove("XDG_DATA_HOME").env_remove("XDG_CONFIG_HOME");
+        }
+        let out = command.output().unwrap_or_else(|e| panic!("{}: {e}", program.display()));
+        let text = [out.stdout, out.stderr].map(|b| String::from_utf8_lossy(&b).into_owned()).concat();
+        (out.status.code().unwrap(), text)
+    }
+
+    /// Builds the installer for the project `toml`; `{id}` and `{scope}` are filled in.
+    fn build(&self, version: &str, toml: &str) -> PathBuf {
+        let toml = toml.replace("ID", &self.id).replace("SCOPE", self.scope).replace("VERSION", version);
+        fs::write(self.path("installwerk.toml"), toml).unwrap();
+        let mut command = Command::new(env!("CARGO_BIN_EXE_installwerk"));
+        command.args(["build", "--fast"]).current_dir(self.dir.path());
+        let out = command.env("INSTALLWERK_RUNTIMES", runtimes(self.dir.path())).output().unwrap();
+        assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+        let mut files = fs::read_dir(self.path("out")).unwrap().map(|e| e.unwrap().path());
+        let file = files.find(|p| p.to_string_lossy().contains(&format!("-{version}-"))).unwrap();
+        if file.extension().is_none_or(|e| e != "zip") {
+            return file;
+        }
+        let folder = self.path(&format!("unpacked-{version}"));
+        fs::create_dir_all(&folder).unwrap();
+        assert!(
+            Command::new("unzip").arg("-q").arg(&file).arg("-d").arg(&folder).status().unwrap().success()
+        );
+        fs::read_dir(&folder).unwrap().next().unwrap().unwrap().path().join("Contents/MacOS/installer")
+    }
+
+    fn uninstall(&self) {
+        let state = match (env::consts::OS, self.scope) {
+            ("windows", "user") => PathBuf::from(env::var_os("LOCALAPPDATA").unwrap()).join("Installwerk"),
+            ("windows", _) => PathBuf::from(env::var_os("CommonProgramFiles").unwrap()).join("Installwerk"),
+            ("macos", "user") => self.path("home/Library/Application Support/Installwerk"),
+            ("macos", _) => "/Library/Application Support/Installwerk".into(),
+            (_, "user") => self.path("home/.local/share/installwerk"),
+            _ => "/var/lib/installwerk".into(),
+        };
+        let program = state.join(&self.id).join(format!("uninstall{EXE}"));
+        assert_eq!(self.run(&program, &["--silent", "--delete-settings"]).0, 0);
+    }
+}
+
+/// All files below a folder with their contents.
+fn snapshot(folder: &Path) -> BTreeMap<PathBuf, Vec<u8>> {
+    let mut all = BTreeMap::new();
+    for entry in fs::read_dir(folder).into_iter().flatten().flatten() {
+        let path = entry.path();
+        if entry.file_type().unwrap().is_dir() {
+            all.insert(path.clone(), Vec::new());
+            all.extend(snapshot(&path));
+        } else {
+            all.insert(path.clone(), fs::read(&path).unwrap_or_default());
+        }
+    }
+    all
+}
+
+const PROJECT: &str = r#"
+[app]
+id = "ID"
+name = "Acme Notes"
+version = "VERSION"
+publisher = "Acme"
+description = { en = "Simple notes", de = "Einfache Notizen" }
+main = "notes"
+icon = "icon.png"
+
+[install]
+scope = "SCOPE"
+
+[[files]]
+from = "dist/{os}"
+
+[shortcuts]
+desktop = true
+autostart = true
+
+[[file_types]]
+extension = "acmenote"
+name = { en = "Acme note", de = "Acme-Notiz" }
+only = ["windows", "linux"]
+
+[[links]]
+scheme = "acme-notes-test"
+only = ["windows", "linux"]
+
+[environment]
+commands = ["notes"]
+variables = { ACME_NOTES_TEST = "{app}" }
+
+[[registry]]
+key = "Software\\Acme\\Notes Test"
+name = "Folder"
+value = "{app}"
+
+[[registry]]
+key = "Software\\Acme\\Notes Test"
+name = "Count"
+value = 3
+
+[[commands]]
+run = "notes"
+args = ["{app}/ran.txt"]
+undo = { run = "notes", args = ["{app}/ran.txt", "delete"] }
+"#;
+
+fn computer(name: &str, scope: &'static str) -> Computer {
+    let id = format!("installwerk-test-{name}-{}", std::process::id());
+    let c = Computer { dir: tempfile::tempdir().unwrap(), id, scope };
+    fs::create_dir_all(c.path("home/Desktop")).unwrap();
+    fs::create_dir_all(c.path("dist/windows")).unwrap();
+    for file in ["home/.profile", "home/.zprofile"] {
+        fs::write(c.path(file), "# mine\n").unwrap();
+    }
+    // The command writes a file, the counterpart deletes it.
+    let script = "#!/bin/sh\nif [ \"$2\" = delete ]; then rm \"$1\"; else echo done > \"$1\"; fi\n";
+    for os in ["linux", "macos"] {
+        fs::create_dir_all(c.path(&format!("dist/{os}"))).unwrap();
+        fs::write(c.path(&format!("dist/{os}/notes")), script).unwrap();
+    }
+    let script = "@echo off\r\nif \"%2\"==\"delete\" (del \"%~f1\") else (echo done> \"%~f1\")\r\n";
+    fs::write(c.path("dist/windows/notes.cmd"), script).unwrap();
+    let icon = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples/notes/assets/icon.png");
+    fs::copy(icon, c.path("icon.png")).unwrap();
+    c
+}
+
+#[test]
+fn everything_appears_and_disappears() {
+    let c = computer("system", "user");
+    let home = c.path("home");
+    let before = (snapshot(&home), system_state());
+    let app = c.path("Acme Notes");
+    let setup = c.build("1.0", PROJECT);
+    let install = || c.run(&setup, &["--silent", "--folder", app.to_str().unwrap()]);
+    assert_eq!(install(), (0, String::new()));
+    assert_eq!(fs::read_to_string(app.join("ran.txt")).unwrap().trim(), "done");
+    check_present(&c, &app);
+
+    // A repair neither duplicates nor loses anything.
+    let installed = (snapshot(&home), system_state());
+    assert_eq!(install().0, 0);
+    let again = (snapshot(&home), system_state());
+    let files = |s: &BTreeMap<PathBuf, Vec<u8>>| s.keys().cloned().collect::<Vec<_>>();
+    assert_eq!(files(&installed.0), files(&again.0));
+    assert_eq!(installed.1, again.1);
+
+    // The next version drops most of it.
+    let start = PROJECT.find("[shortcuts]").unwrap();
+    let small = format!("{}\n[shortcuts]\nmenu = false\ndesktop = false\n", &PROJECT[..start]);
+    let two = c.build("2.0", &small);
+    assert_eq!(c.run(&two, &["--silent"]).0, 0);
+    check_absent(&c);
+
+    // And back, to uninstall the full version.
+    assert_eq!(c.run(&setup, &["--silent"]).0, 5, "no downgrade");
+    let three = c.build("3.0", PROJECT);
+    assert_eq!(c.run(&three, &["--silent"]).0, 0);
+    check_present(&c, &app);
+    c.uninstall();
+    assert_eq!((snapshot(&home), system_state()), before);
+}
+
+/// If a command fails, nothing of all this remains.
+#[test]
+fn a_failing_command_undoes_everything() {
+    let c = computer("failing", "user");
+    let home = c.path("home");
+    let before = (snapshot(&home), system_state());
+    let app = c.path("Acme Notes");
+    let failing =
+        format!("{PROJECT}\n[[commands]]\nrun = \"notes\"\nargs = [\"{{app}}/missing/folder/x\"]\n");
+    let setup = c.build("1.0", &failing);
+    let (code, text) = c.run(&setup, &["--silent", "--folder", app.to_str().unwrap()]);
+    if cfg!(windows) && code == 0 {
+        // Batch files report success although they could not write; then there is nothing to test.
+        c.uninstall();
+        return;
+    }
+    assert_eq!(code, 1, "{text}");
+    assert!(text.contains("failed"), "{text}");
+    assert_eq!((snapshot(&home), system_state()), before);
+    assert!(!app.exists());
+}
+
+#[cfg(all(unix, not(target_os = "macos")))]
+fn system_state() {}
+
+#[cfg(all(unix, not(target_os = "macos")))]
+fn check_present(c: &Computer, app: &Path) {
+    let home = c.path("home");
+    let entry = home.join(format!(".local/share/applications/{}.desktop", c.id));
+    let text = fs::read_to_string(&entry).unwrap();
+    let app = app.display();
+    for expected in [
+        "Name=Acme Notes\n".to_owned(),
+        "Comment=Simple notes\n".into(),
+        "Comment[de]=Einfache Notizen\n".into(),
+        format!("Exec=\"{app}/notes\" %U\n"),
+        format!("Icon={}\n", c.id),
+        "MimeType=application/x-acme-notes-acmenote;x-scheme-handler/acme-notes-test;\n".into(),
+        "[Desktop Action uninstall]\n".into(),
+    ] {
+        assert!(text.contains(&expected), "expected {expected:?} in {text}");
+    }
+    if let Ok(out) = Command::new("desktop-file-validate").arg(&entry).output() {
+        assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stdout));
+    }
+    let png = fs::read(home.join(format!(".local/share/icons/hicolor/256x256/apps/{}.png", c.id))).unwrap();
+    assert!(png.starts_with(b"\x89PNG"));
+    let mime = fs::read_to_string(home.join(format!(".local/share/mime/packages/{}.xml", c.id))).unwrap();
+    assert!(mime.contains("<glob pattern=\"*.acmenote\"/>") && mime.contains("xml:lang=\"de\">Acme-Notiz<"));
+    assert!(home.join("Desktop/Acme Notes.desktop").exists());
+    assert!(
+        home.join(format!(".config/autostart/{}-2.desktop", c.id)).exists(),
+        "{:?}",
+        snapshot(&home).keys()
+    );
+    assert_eq!(fs::read_link(home.join(".local/bin/notes")).unwrap(), Path::new(&format!("{app}/notes")));
+    let profile = fs::read_to_string(home.join(".profile")).unwrap();
+    assert!(profile.starts_with("# mine\nexport PATH=\"$HOME/.local/bin:$PATH\""), "{profile}");
+    assert_eq!(profile.matches(&format!("export ACME_NOTES_TEST='{app}'")).count(), 1, "{profile}");
+}
+
+#[cfg(all(unix, not(target_os = "macos")))]
+fn check_absent(c: &Computer) {
+    let home = c.path("home");
+    assert_eq!(fs::read_to_string(home.join(".profile")).unwrap(), "# mine\n");
+    for gone in ["Desktop/Acme Notes.desktop", ".local/bin/notes", ".local/share/applications", ".config"] {
+        assert!(home.join(gone).symlink_metadata().is_err(), "{gone} is still there");
+    }
+}
+
+#[cfg(target_os = "macos")]
+fn system_state() {}
+
+#[cfg(target_os = "macos")]
+fn check_present(c: &Computer, app: &Path) {
+    let home = c.path("home");
+    assert_eq!(fs::read_link(home.join("Desktop/Acme Notes")).unwrap(), app.join("notes"));
+    assert_eq!(fs::read_link(home.join(".local/bin/notes")).unwrap(), app.join("notes"));
+    let mut agents = fs::read_dir(home.join("Library/LaunchAgents")).unwrap();
+    let agent = agents.next().unwrap().unwrap().path();
+    assert!(Command::new("plutil").arg("-lint").arg(&agent).status().unwrap().success());
+    let profile = fs::read_to_string(home.join(".zprofile")).unwrap();
+    assert!(profile.starts_with("# mine\nexport PATH="), "{profile}");
+    assert_eq!(profile.matches("export ACME_NOTES_TEST='").count(), 1, "{profile}");
+}
+
+#[cfg(target_os = "macos")]
+fn check_absent(c: &Computer) {
+    let home = c.path("home");
+    assert_eq!(fs::read_to_string(home.join(".zprofile")).unwrap(), "# mine\n");
+    for gone in ["Desktop/Acme Notes", ".local/bin/notes", "Library/LaunchAgents"] {
+        assert!(home.join(gone).symlink_metadata().is_err(), "{gone} is still there");
+    }
+}
+
+/// Everything in the registry that the test could have changed.
+#[cfg(windows)]
+fn system_state() -> Vec<String> {
+    let query = |args: &[&str]| {
+        let out = Command::new("reg").arg("query").args(args).output().unwrap();
+        String::from_utf8_lossy(&out.stdout).into_owned()
+    };
+    let programs = query(&["HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall", "/s"]);
+    vec![
+        query(&["HKCU\\Environment"]),
+        query(&["HKCU\\Software\\Acme", "/s"]),
+        query(&["HKCU\\Software\\Classes", "/s", "/f", "acme"]),
+        programs.lines().filter(|l| !l.contains("InstallDate")).collect::<Vec<_>>().join("\n"),
+    ]
+}
+
+#[cfg(windows)]
+fn check_present(c: &Computer, app: &Path) {
+    let [environment, acme, classes, programs] = system_state().try_into().unwrap();
+    let app = app.to_string_lossy();
+    assert!(environment.lines().any(|l| l.contains("Path") && l.contains(&*app)), "{environment}");
+    assert!(environment.contains("ACME_NOTES_TEST"), "{environment}");
+    assert!(acme.contains("Folder") && acme.contains("0x3"), "{acme}");
+    for part in ["acme-notes-test", "URL Protocol", ".acmenote", "notes.cmd\\\" \\\"%1"] {
+        assert!(classes.contains(&part.replace("\\\"", "\"")), "expected {part} in {classes}");
+    }
+    assert!(programs.contains(&c.id) && programs.contains("QuietUninstallString"), "{programs}");
+    for folder in shortcut_folders() {
+        assert!(folder.join("Acme Notes.lnk").exists(), "no shortcut in {}", folder.display());
+    }
+}
+
+#[cfg(windows)]
+fn shortcut_folders() -> [PathBuf; 3] {
+    let menu =
+        PathBuf::from(env::var_os("APPDATA").unwrap()).join("Microsoft\\Windows\\Start Menu\\Programs");
+    let desktop = Command::new("powershell")
+        .args(["-NoProfile", "-Command", "[Environment]::GetFolderPath('Desktop')"])
+        .output()
+        .unwrap();
+    let desktop = String::from_utf8_lossy(&desktop.stdout).trim().to_owned();
+    [menu.join("Startup"), menu, desktop.into()]
+}
+
+#[cfg(windows)]
+fn check_absent(_: &Computer) {
+    let [environment, acme, classes, _] = system_state().try_into().unwrap();
+    assert!(!environment.contains("ACME_NOTES_TEST") && !environment.contains("Acme Notes"), "{environment}");
+    assert!(!acme.contains("Notes Test"), "{acme}");
+    assert!(!classes.contains("acme-notes-test"), "{classes}");
+    for folder in shortcut_folders() {
+        assert!(!folder.join("Acme Notes.lnk").exists());
+    }
+}

@@ -51,6 +51,51 @@
         "autostart": false
       }
     },
+    "file_types": {
+      "description": "Files that are opened with your program.",
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/FileType"
+      },
+      "default": []
+    },
+    "links": {
+      "description": "Links that open your program, for example `acme-notes://…`.",
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/Link"
+      },
+      "default": []
+    },
+    "environment": {
+      "description": "Terminal commands and environment variables.",
+      "$ref": "#/$defs/Environment",
+      "default": {}
+    },
+    "registry": {
+      "description": "Values in the Windows registry. Your program only needs this for things that others look up there.",
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/RegistryValue"
+      },
+      "default": []
+    },
+    "services": {
+      "description": "Programs that run in the background, even if nobody is logged in.",
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/Service"
+      },
+      "default": []
+    },
+    "commands": {
+      "description": "Programs that run as part of the installation, for everything that has no section of its own.",
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/Command"
+      },
+      "default": []
+    },
     "design": {
       "description": "Look and languages of the installer.",
       "$ref": "#/$defs/Design",
@@ -528,6 +573,341 @@
       "required": [
         "name",
         "target"
+      ]
+    },
+    "FileType": {
+      "type": "object",
+      "properties": {
+        "extension": {
+          "description": "Ending without the dot, for example `note`.",
+          "type": "string"
+        },
+        "name": {
+          "description": "Description, for example `Acme note`.",
+          "$ref": "#/$defs/TextSchema"
+        },
+        "open_with": {
+          "description": "The program that opens the files. Defaults to the main program.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/PerSystem"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "mime": {
+          "description": "Technical name of the type, for example `application/x-acme-note`. Only needed if there is an\nofficial one.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "only": {
+          "description": "Only on these systems, for example `\"windows\"` or `[\"macos\", \"linux-x64\"]`.",
+          "$ref": "#/$defs/Systems"
+        },
+        "component": {
+          "description": "Only if this component is selected.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "option": {
+          "description": "Only if this option is ticked.",
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "extension",
+        "name"
+      ]
+    },
+    "Link": {
+      "type": "object",
+      "properties": {
+        "scheme": {
+          "description": "The part before the colon, for example `acme-notes`.",
+          "type": "string"
+        },
+        "open_with": {
+          "description": "The program that opens the links. Defaults to the main program.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/PerSystem"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "only": {
+          "description": "Only on these systems, for example `\"windows\"` or `[\"macos\", \"linux-x64\"]`.",
+          "$ref": "#/$defs/Systems"
+        },
+        "component": {
+          "description": "Only if this component is selected.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "option": {
+          "description": "Only if this option is ticked.",
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "scheme"
+      ]
+    },
+    "Environment": {
+      "type": "object",
+      "properties": {
+        "commands": {
+          "description": "Programs that people can start in the terminal by their name, for example `[\"notes\"]`.",
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/PerSystem"
+          }
+        },
+        "variables": {
+          "description": "Variables with their values, for example `{ ACME_HOME = \"{app}\" }`.",
+          "type": "object",
+          "additionalProperties": {
+            "type": "string"
+          }
+        }
+      },
+      "additionalProperties": false
+    },
+    "RegistryValue": {
+      "type": "object",
+      "properties": {
+        "key": {
+          "description": "The key, for example `Software\\\\Acme\\\\Notes`. It belongs to the user or to the computer, depending on\nwho the program is installed for. Start with `HKCU\\\\` or `HKLM\\\\` to decide yourself.",
+          "type": "string"
+        },
+        "name": {
+          "description": "Name of the value; leave it out for the default value.",
+          "type": "string",
+          "default": ""
+        },
+        "value": {
+          "description": "A text, a number or a list of texts.",
+          "$ref": "#/$defs/RegistryDataSchema"
+        },
+        "component": {
+          "description": "Only if this component is selected.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "option": {
+          "description": "Only if this option is ticked.",
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "key",
+        "value"
+      ]
+    },
+    "RegistryDataSchema": {
+      "anyOf": [
+        {
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        },
+        {
+          "type": "string"
+        },
+        {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      ]
+    },
+    "Service": {
+      "type": "object",
+      "properties": {
+        "name": {
+          "description": "Technical name without spaces, for example `acme-sync`.",
+          "type": "string"
+        },
+        "label": {
+          "description": "Name shown to people. Defaults to the technical name.",
+          "type": "string",
+          "default": ""
+        },
+        "description": {
+          "description": "One sentence that says what it does.",
+          "type": "string",
+          "default": ""
+        },
+        "program": {
+          "description": "The program, relative to the installation folder.",
+          "$ref": "#/$defs/PerSystem"
+        },
+        "args": {
+          "description": "Arguments passed to the program.",
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "start": {
+          "description": "When it starts.",
+          "$ref": "#/$defs/Start",
+          "default": "automatic"
+        },
+        "only": {
+          "description": "Only on these systems, for example `\"windows\"` or `[\"macos\", \"linux-x64\"]`.",
+          "$ref": "#/$defs/Systems"
+        },
+        "component": {
+          "description": "Only if this component is selected.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "option": {
+          "description": "Only if this option is ticked.",
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "name",
+        "program"
+      ]
+    },
+    "Start": {
+      "oneOf": [
+        {
+          "description": "Right after the installation and then together with the computer.",
+          "type": "string",
+          "const": "automatic"
+        },
+        {
+          "description": "Only when somebody starts it.",
+          "type": "string",
+          "const": "manual"
+        }
+      ]
+    },
+    "Command": {
+      "type": "object",
+      "properties": {
+        "run": {
+          "description": "One of your programs, or a program of the system such as `systemctl`.",
+          "$ref": "#/$defs/PerSystem"
+        },
+        "args": {
+          "description": "Arguments passed to the program.",
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "moment": {
+          "description": "Before or after the files are copied.",
+          "$ref": "#/$defs/Moment",
+          "default": "after"
+        },
+        "optional": {
+          "description": "Continue even if the command fails. Otherwise a failure undoes the installation.",
+          "type": "boolean",
+          "default": false
+        },
+        "undo": {
+          "description": "Takes the effect back when uninstalling: `{ run = \"notes\", args = [\"--cleanup\"] }`.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Undo"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "only": {
+          "description": "Only on these systems, for example `\"windows\"` or `[\"macos\", \"linux-x64\"]`.",
+          "$ref": "#/$defs/Systems"
+        },
+        "component": {
+          "description": "Only if this component is selected.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "option": {
+          "description": "Only if this option is ticked.",
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "run"
+      ]
+    },
+    "Moment": {
+      "oneOf": [
+        {
+          "description": "Before anything is copied. Only programs of the system can be used then.",
+          "type": "string",
+          "const": "before"
+        },
+        {
+          "description": "When all files are in place.",
+          "type": "string",
+          "const": "after"
+        }
+      ]
+    },
+    "Undo": {
+      "type": "object",
+      "properties": {
+        "run": {
+          "$ref": "#/$defs/PerSystem"
+        },
+        "args": {
+          "description": "Arguments passed to the program.",
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "run"
       ]
     },
     "Design": {

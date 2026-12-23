@@ -13,8 +13,8 @@ finished only when everything under "Done when" has been checked on real systems
 | 1 | Project file | done |
 | 2 | Package and engine | done |
 | 3 | Setup wizard | done |
-| 4 | Build anywhere | in progress |
-| 5 | System integration | open |
+| 4 | Build anywhere | done |
+| 5 | System integration | in progress |
 | 6 | Studio, the visual editor | open |
 | 7 | Requirements and custom pages | open |
 | 8 | More package formats | open |
@@ -125,12 +125,12 @@ wizard can be completed without a mouse.
 
 ### 4 · Build anywhere
 
-- [ ] Windows: `.exe` with icon, version details and manifest, for x64 and ARM64
-- [ ] macOS: app bundle for Intel and Apple Silicon
-- [ ] Linux: one executable file for x64 and ARM64
-- [ ] Icons converted from one PNG or SVG
-- [ ] Same input, same output: reproducible builds
-- [ ] Continuous test: build on each system for all systems, then install, upgrade and uninstall there
+- [x] Windows: `.exe` with icon, version details and manifest, for x64 and ARM64
+- [x] macOS: app bundle for Intel and Apple Silicon
+- [x] Linux: one executable file for x64 and ARM64
+- [x] Icons in all formats and sizes from one PNG
+- [x] Same input, same output: reproducible builds
+- [x] Continuous test: build on each system for all systems, then install, upgrade and uninstall there
 
 **Done when** installers built on Linux, Windows and macOS install and uninstall cleanly on all three.
 
