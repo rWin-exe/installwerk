@@ -11,6 +11,7 @@ on:
       - .github/workflows/release.yml
       - .github/workflows/runtimes.yml
       - crates/builder/examples/prepare.rs
+      - crates/runtime/**
       - setup/**
   workflow_dispatch:
 

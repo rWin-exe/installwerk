@@ -296,7 +296,8 @@ fn interrupting_after_any_step_changes_nothing() {
                 match result {
                     Ok(Ok(_)) => break,
                     Ok(Err(failed)) => {
-                        assert_eq!(failed.error.downcast_ref(), Some(&Reason::Cancelled));
+                        let reason = failed.error.downcast_ref();
+                        assert_eq!(reason, Some(&Reason::Cancelled), "{:#}", failed.error);
                         assert_eq!(failed.problems, Vec::<String>::new());
                     }
                     Err(_) => {

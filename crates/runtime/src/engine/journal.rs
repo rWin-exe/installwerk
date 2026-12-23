@@ -10,7 +10,7 @@ use std::{
     io::{self, Write},
     path::{Path, PathBuf},
     thread,
-    time::Duration,
+    time::{Duration, Instant},
 };
 
 /// A change together with everything needed to undo it.
@@ -64,6 +64,8 @@ enum Line {
 }
 
 const NAME: &str = "journal";
+/// How long to wait for the lock.
+const PATIENCE: Duration = Duration::from_secs(2);
 
 pub struct Journal {
     file: File,
@@ -92,8 +94,14 @@ impl Journal {
             .write(true)
             .open(&path)
             .with_context(|| format!("cannot write {}", path.display()))?;
-        if file.try_lock().is_err() {
-            bail!("another installation of this program is still running");
+        // A program that is just being started has copies of all open files for a moment, and with them the
+        // lock. Only whoever keeps it for longer is another installation.
+        let start = Instant::now();
+        while file.try_lock().is_err() {
+            if start.elapsed() > PATIENCE {
+                bail!("another installation of this program is still running");
+            }
+            thread::sleep(Duration::from_millis(10));
         }
         let mut text = String::new();
         io::Read::read_to_string(&mut file, &mut text).context("cannot read the journal")?;
