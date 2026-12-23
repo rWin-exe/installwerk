@@ -146,7 +146,8 @@ fn forms_and_publishing() {
     fs::write(&project, text).unwrap();
     let mut person = studio(Theme::Light, "de", Some(&project));
     person.screen.resize(vec2(1320.0, 1240.0), 1.0);
-    person.click("Bauen");
+    // A click on "Bauen" could also mean the button that starts building.
+    person.view.editor().unwrap().show_area(Area::Build);
     check(&mut person, "publish-light-de");
 }
 
