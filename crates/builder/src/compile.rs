@@ -120,6 +120,7 @@ pub fn compile(loaded: &Loaded, target: Platform) -> (Option<Compiled>, Vec<Diag
 pub fn draft(loaded: &Loaded, target: Platform) -> (Compiled, Vec<Diagnostic>) {
     let mut c = Compiler { loaded, target, version: String::new(), id: String::new(), messages: Vec::new() };
     let compiled = c.run();
+    c.messages.extend(crate::packages::check(&compiled, &loaded.project));
     (compiled, c.messages)
 }
 

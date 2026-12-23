@@ -2,6 +2,7 @@
 //! installer, placeholders, translated texts and version comparison.
 
 pub mod container;
+pub mod freedesktop;
 pub mod lang;
 pub mod manifest;
 pub mod placeholder;

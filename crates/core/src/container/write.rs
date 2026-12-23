@@ -32,6 +32,7 @@ pub struct Source {
     pub content: Content,
 }
 
+#[derive(Clone, Debug)]
 pub enum Content {
     File(PathBuf),
     Bytes(Vec<u8>),

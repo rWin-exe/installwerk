@@ -5,6 +5,7 @@ use installwerk_builder::{
     Diagnostic, Loaded,
     build::{self, Built, Runtimes},
     compile, files,
+    project::Format,
 };
 use installwerk_core::{Manifest, Platform, container::Level};
 use std::{
@@ -136,6 +137,7 @@ fn check(request: Request) -> Report {
 #[derive(Clone)]
 pub struct Job {
     pub target: Platform,
+    pub format: Format,
     pub fraction: f32,
     pub result: Option<Result<Built, String>>,
 }
@@ -155,13 +157,14 @@ impl Build {
         self.jobs().iter().any(|j| j.result.is_none())
     }
 
-    /// Builds for all `targets`. With `start` the installer is opened afterwards.
-    pub fn run(&self, loaded: Loaded, targets: Vec<Platform>, start: bool, ctx: &Context) {
-        let new = targets.iter().map(|t| Job { target: *t, fraction: 0.0, result: None });
+    /// Builds everything that the project wants. With `start` the installer is opened afterwards.
+    pub fn run(&self, loaded: Loaded, start: bool, ctx: &Context) {
+        let wanted = build::jobs(&loaded);
+        let new = wanted.iter().map(|(t, f)| Job { target: *t, format: *f, fraction: 0.0, result: None });
         *self.jobs.lock().unwrap_or_else(|e| e.into_inner()) = new.collect();
         let (jobs, ctx) = (Arc::clone(&self.jobs), ctx.clone());
         thread::spawn(move || {
-            for (i, target) in targets.into_iter().enumerate() {
+            for (i, (target, format)) in wanted.into_iter().enumerate() {
                 let change = |change: &dyn Fn(&mut Job)| {
                     if let Some(job) = jobs.lock().unwrap_or_else(|e| e.into_inner()).get_mut(i) {
                         change(job);
@@ -171,7 +174,7 @@ impl Build {
                 let level = start.then_some(Level::Fast);
                 let result = Runtimes::find()
                     .and_then(|runtimes| {
-                        build::build(&loaded, target, level, &runtimes, &mut |done, total| {
+                        build::build(&loaded, target, format, level, &runtimes, &mut |done, total| {
                             let fraction = if total == 0 { 1.0 } else { done as f32 / total as f32 };
                             change(&|job| job.fraction = fraction);
                         })
@@ -190,8 +193,14 @@ impl Build {
 fn launch(path: &std::path::Path) {
     use std::process::{Command, Stdio};
     let mut command = if cfg!(target_os = "macos") {
+        // The installer is an application inside of an archive.
+        let folder = path.with_extension("");
+        let _ = std::fs::remove_dir_all(&folder);
+        let _ = Command::new("/usr/bin/ditto").args(["-x", "-k"]).arg(path).arg(&folder).status();
+        let inside = std::fs::read_dir(&folder).into_iter().flatten().flatten().map(|e| e.path());
+        let app = inside.into_iter().find(|p| p.extension().is_some_and(|e| e == "app"));
         let mut command = Command::new("/usr/bin/open");
-        command.arg(path);
+        command.arg(app.unwrap_or_else(|| path.to_owned()));
         command
     } else {
         Command::new(path)

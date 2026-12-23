@@ -82,6 +82,21 @@ pub fn expand_known(input: &str, mut lookup: impl FnMut(&str) -> Option<String>)
     out + rest
 }
 
+/// Paths on Windows contain backslashes, and people may answer with quotes. Both must not break the file.
+pub fn escape_for(ending: &str, value: &str) -> String {
+    match ending {
+        "json" | "toml" | "yaml" | "yml" | "js" => {
+            let quoted = serde_json::to_string(value).unwrap_or_default();
+            quoted[1..quoted.len() - 1].to_owned()
+        }
+        "xml" | "config" | "html" | "plist" => {
+            let pairs = [("&", "&amp;"), ("<", "&lt;"), (">", "&gt;"), ("\"", "&quot;")];
+            pairs.iter().fold(value.to_owned(), |text, (from, to)| text.replace(from, to))
+        }
+        _ => value.to_owned(),
+    }
+}
+
 /// Protects braces in a text that is inserted into a pattern.
 pub fn escape(text: &str) -> String {
     text.replace('{', "{{").replace('}', "}}")
@@ -161,6 +176,13 @@ mod tests {
         assert_eq!(run("{app}/bin?{answer:port}").unwrap(), "/opt/notes/bin?8080");
         assert_eq!(run("a {{literal}} brace").unwrap(), "a {literal} brace");
         assert_eq!(names("{a}/{b}").unwrap(), ["a", "b"]);
+    }
+
+    #[test]
+    fn values_fit_the_format_of_the_file() {
+        assert_eq!(escape_for("json", "C:\\a \"b\""), "C:\\\\a \\\"b\\\"");
+        assert_eq!(escape_for("xml", "a & <b>"), "a &amp; &lt;b&gt;");
+        assert_eq!(escape_for("ini", "C:\\a"), "C:\\a");
     }
 
     #[test]

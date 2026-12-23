@@ -170,8 +170,8 @@ wizard can be completed without a mouse.
 
 ### 8 · More package formats
 
-- [ ] Portable `.zip` and `.tar.gz`
-- [ ] `.deb` and `.rpm`, written without system tools
+- [x] Portable `.zip` and `.tar.gz`
+- [x] `.deb` and `.rpm`, written without system tools; needed libraries are found automatically
 - [ ] `.dmg` with background image
 - [ ] Manifests for the common package managers
 

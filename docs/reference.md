@@ -190,6 +190,8 @@ What the computer has to offer.
 | `glibc` | Oldest Linux that works, measured by its C library, for example `2.35`. Usually taken from your program. |  |
 | `memory` | Memory in gigabytes. People with less are warned but can go on. |  |
 | `software` | Common software that your program needs on Windows. If it is missing, it is loaded from its publisher. For example `["vcredist", "dotnet-desktop-10"]`. Known are `vcredist`, `webview2` and, with any version at the end, `dotnet-10`, `dotnet-desktop-10` and `aspnetcore-10`. |  |
+| `deb` | Packages that Debian and Ubuntu have to install as well, for example `ffmpeg`. Only for `deb`. The common libraries that your programs use are found automatically. |  |
+| `rpm` | Packages that Fedora, openSUSE and Red Hat have to install as well, for example `ffmpeg`. Only for `rpm`. The libraries that your programs use are found automatically. |  |
 
 ## `[[software]]`
 
@@ -253,6 +255,7 @@ What to build.
 |---|---|---|
 | `output` | Folder for the finished installers. | `"out"` |
 | `name` | File name without ending. | `"{name}-Setup-{version}-{target}"` |
+| `formats` | What to build for each system. For example `["installer", "portable", "deb"]`. Default: `["installer"]`.<br>`installer`: The installer with its wizard.<br>`portable`: An archive that only has to be unpacked. Nothing gets installed.<br>`deb`: A package for Debian, Ubuntu and their relatives.<br>`rpm`: A package for Fedora, openSUSE, Red Hat and their relatives. |  |
 | `targets` | Systems to build for. Without a choice, it is the system you are using. For example `["windows-x64", "macos", "linux-x64"]`. |  |
 | `compression` | How thoroughly the files are compressed.<br>`small`: Small files for publishing. Takes a little longer.<br>`fast`: Larger files, but finished sooner. Good for trying things out. | `"small"` |
 

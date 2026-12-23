@@ -13,7 +13,7 @@ use crate::{
     text_view::{TextView, color_of},
     work::{Build, Checker, Report, show_folder},
 };
-use installwerk_builder::{Diagnostic, Loaded, Severity, compile, edit};
+use installwerk_builder::{Diagnostic, Loaded, Severity, compile, edit, project::Format};
 use installwerk_core::Platform;
 use installwerk_ui::{
     egui::{
@@ -156,8 +156,10 @@ impl Editor {
         let failed = |messages: &[Diagnostic]| messages.iter().any(|m| m.severity == Severity::Error);
         match loaded {
             Ok(mut loaded) => {
-                let targets = if test { vec![Platform::current()] } else { compile::targets(&loaded) };
-                loaded.project.build.targets.clone_from(&targets);
+                if test {
+                    loaded.project.build.targets = vec![Platform::current()];
+                    loaded.project.build.formats = vec![Format::Installer];
+                }
                 if failed(&compile::check(&loaded)) {
                     self.show_problems = true;
                     return;
@@ -166,7 +168,7 @@ impl Editor {
                     let folder = std::env::temp_dir().join("installwerk-test");
                     loaded.project.build.output = folder.to_string_lossy().into_owned();
                 }
-                self.build.run(loaded, targets, test, ctx);
+                self.build.run(loaded, test, ctx);
             }
             Err(_) => self.show_problems = true,
         }

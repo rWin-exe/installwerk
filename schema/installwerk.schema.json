@@ -139,6 +139,7 @@
       "default": {
         "output": "out",
         "name": "{name}-Setup-{version}-{target}",
+        "formats": [],
         "targets": [],
         "compression": "small"
       }
@@ -985,6 +986,20 @@
           "items": {
             "type": "string"
           }
+        },
+        "deb": {
+          "description": "Packages that Debian and Ubuntu have to install as well, for example `ffmpeg`.\n\nOnly for `deb`. The common libraries that your programs use are found automatically.",
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "rpm": {
+          "description": "Packages that Fedora, openSUSE and Red Hat have to install as well, for example `ffmpeg`.\n\nOnly for `rpm`. The libraries that your programs use are found automatically.",
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
         }
       },
       "additionalProperties": false
@@ -1372,6 +1387,14 @@
           "type": "string",
           "default": "{name}-Setup-{version}-{target}"
         },
+        "formats": {
+          "description": "What to build for each system.\n\nFor example `[\"installer\", \"portable\", \"deb\"]`. Default: `[\"installer\"]`.",
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Format"
+          },
+          "default": []
+        },
         "targets": {
           "description": "Systems to build for. Without a choice, it is the system you are using.\n\nFor example `[\"windows-x64\", \"macos\", \"linux-x64\"]`.",
           "type": "array",
@@ -1387,6 +1410,30 @@
         }
       },
       "additionalProperties": false
+    },
+    "Format": {
+      "oneOf": [
+        {
+          "description": "The installer with its wizard.",
+          "type": "string",
+          "const": "installer"
+        },
+        {
+          "description": "An archive that only has to be unpacked. Nothing gets installed.",
+          "type": "string",
+          "const": "portable"
+        },
+        {
+          "description": "A package for Debian, Ubuntu and their relatives.",
+          "type": "string",
+          "const": "deb"
+        },
+        {
+          "description": "A package for Fedora, openSUSE, Red Hat and their relatives.",
+          "type": "string",
+          "const": "rpm"
+        }
+      ]
     },
     "Compression": {
       "oneOf": [

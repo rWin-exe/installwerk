@@ -130,7 +130,7 @@ impl Installer<'_> {
                     String::from_utf8(self.package.read(data)?).context("only texts can be filled in")?;
                 let ending = entry.path.rsplit('.').next().unwrap_or_default().to_lowercase();
                 let text = placeholder::expand_known(&text, |name| {
-                    Some(escape_for(&ending, &setting.folders.value(name)?))
+                    Some(placeholder::escape_for(&ending, &setting.folders.value(name)?))
                 });
                 Ok(Action::File {
                     path: setting.folders.resolve(&entry.path)?,
@@ -376,21 +376,6 @@ struct Finished {
     old: Vec<Item>,
     /// Software of others wants the computer to be restarted.
     restart: bool,
-}
-
-/// Paths on Windows contain backslashes, and people may answer with quotes. Both must not break the file.
-fn escape_for(ending: &str, value: &str) -> String {
-    match ending {
-        "json" | "toml" | "yaml" | "yml" | "js" => {
-            let quoted = serde_json::to_string(value).unwrap_or_default();
-            quoted[1..quoted.len() - 1].to_owned()
-        }
-        "xml" | "config" | "html" | "plist" => {
-            let pairs = [("&", "&amp;"), ("<", "&lt;"), (">", "&gt;"), ("\"", "&quot;")];
-            pairs.iter().fold(value.to_owned(), |text, (from, to)| text.replace(from, to))
-        }
-        _ => value.to_owned(),
-    }
 }
 
 fn commands(setting: &Setting, before: bool) -> Result<Vec<Action>> {

@@ -5,7 +5,9 @@ use clap::{Parser, Subcommand};
 use installwerk_builder::{
     Diagnostic, Loaded, Severity,
     build::{self, Runtimes},
-    compile, load, project, scaffold,
+    compile, load,
+    project::{self, Format},
+    scaffold,
 };
 use installwerk_core::{
     Platform,
@@ -57,6 +59,9 @@ enum Command {
         /// Build only for this system, for example windows-x64; can be repeated
         #[arg(long)]
         target: Vec<Platform>,
+        /// Build only this form: installer, portable, deb or rpm; can be repeated
+        #[arg(long, value_parser = format)]
+        format: Vec<Format>,
         /// Compress less, which is much faster
         #[arg(long)]
         fast: bool,
@@ -87,7 +92,7 @@ fn run(args: Args) -> Result<bool> {
     match args.command {
         Command::New { folder, yes, force } => new(folder, yes, force),
         Command::Check { project, json } => check(&project, json),
-        Command::Build { project, target, fast } => build(&project, &target, fast),
+        Command::Build { project, target, format, fast } => build(&project, &target, &format, fast),
         Command::Schema => {
             // Written in one go; somebody who only looks at the beginning is no reason to fail.
             let _ = std::io::stdout().write_all(format!("{:#}\n", project::schema()).as_bytes());
@@ -153,7 +158,12 @@ fn question(text: &str, default: &str, ask: bool) -> Result<String> {
     Ok(if line.is_empty() { default.to_owned() } else { line.to_owned() })
 }
 
-fn build(path: &Path, only: &[Platform], fast: bool) -> Result<bool> {
+fn format(text: &str) -> Result<Format, String> {
+    let names = || Format::ALL.map(Format::key).join(", ");
+    Format::ALL.into_iter().find(|f| f.key() == text).ok_or_else(|| format!("possible are {}", names()))
+}
+
+fn build(path: &Path, only: &[Platform], formats: &[Format], fast: bool) -> Result<bool> {
     let mut loaded = match Loaded::open(path)? {
         Ok(loaded) => loaded,
         Err(p) => {
@@ -163,6 +173,9 @@ fn build(path: &Path, only: &[Platform], fast: bool) -> Result<bool> {
     };
     if !only.is_empty() {
         loaded.project.build.targets = only.to_vec();
+    }
+    if !formats.is_empty() {
+        loaded.project.build.formats = formats.to_vec();
     }
     let messages = compile::check(&loaded);
     if messages.iter().any(|m| m.severity == Severity::Error) {
@@ -175,9 +188,13 @@ fn build(path: &Path, only: &[Platform], fast: bool) -> Result<bool> {
     let runtimes = Runtimes::find()?;
     let level = fast.then_some(Level::Fast);
     let live = std::io::stderr().is_terminal();
-    for target in compile::targets(&loaded) {
+    let jobs = build::jobs(&loaded);
+    if jobs.is_empty() {
+        bail!("none of the chosen forms exists for these systems");
+    }
+    for (target, format) in jobs {
         let start = Instant::now();
-        let built = build::build(&loaded, target, level, &runtimes, &mut |done, total| {
+        let built = build::build(&loaded, target, format, level, &runtimes, &mut |done, total| {
             if live && total > 0 {
                 eprint!("\r{target}: {:3} %", done * 100 / total);
             }

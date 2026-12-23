@@ -55,6 +55,10 @@ fn sharp_studio(theme: Theme, language: &str, project: Option<&Path>, scale: f32
     if let Some(editor) = person.view.editor() {
         // The pictures must not depend on the computer that draws them.
         editor.show_system("linux-x64".parse().unwrap());
+        person.look();
+    }
+    if let Some(editor) = person.view.editor() {
+        editor.wait();
     }
     settle(&mut person);
     person

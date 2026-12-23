@@ -573,6 +573,16 @@ pub struct Requirements {
     /// at the end, `dotnet-10`, `dotnet-desktop-10` and `aspnetcore-10`.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub software: Vec<String>,
+    /// Packages that Debian and Ubuntu have to install as well, for example `ffmpeg`.
+    ///
+    /// Only for `deb`. The common libraries that your programs use are found automatically.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub deb: Vec<String>,
+    /// Packages that Fedora, openSUSE and Red Hat have to install as well, for example `ffmpeg`.
+    ///
+    /// Only for `rpm`. The libraries that your programs use are found automatically.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub rpm: Vec<String>,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize, JsonSchema)]
@@ -739,6 +749,10 @@ pub struct Build {
     pub output: String,
     /// File name without ending.
     pub name: String,
+    /// What to build for each system.
+    ///
+    /// For example `["installer", "portable", "deb"]`. Default: `["installer"]`.
+    pub formats: Vec<Format>,
     /// Systems to build for. Without a choice, it is the system you are using.
     ///
     /// For example `["windows-x64", "macos", "linux-x64"]`.
@@ -753,8 +767,40 @@ impl Default for Build {
         Build {
             output: "out".into(),
             name: "{name}-Setup-{version}-{target}".into(),
+            formats: Vec::new(),
             targets: Vec::new(),
             compression: Compression::Small,
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "lowercase")]
+pub enum Format {
+    /// The installer with its wizard.
+    Installer,
+    /// An archive that only has to be unpacked. Nothing gets installed.
+    Portable,
+    /// A package for Debian, Ubuntu and their relatives.
+    Deb,
+    /// A package for Fedora, openSUSE, Red Hat and their relatives.
+    Rpm,
+}
+
+impl Format {
+    pub const ALL: [Format; 4] = [Format::Installer, Format::Portable, Format::Deb, Format::Rpm];
+
+    /// Packages for package managers only exist on Linux.
+    pub fn fits(self, os: installwerk_core::Os) -> bool {
+        !matches!(self, Format::Deb | Format::Rpm) || os == installwerk_core::Os::Linux
+    }
+
+    pub fn key(self) -> &'static str {
+        match self {
+            Format::Installer => "installer",
+            Format::Portable => "portable",
+            Format::Deb => "deb",
+            Format::Rpm => "rpm",
         }
     }
 }

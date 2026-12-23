@@ -7,6 +7,7 @@ use crate::{
 use installwerk_builder::{
     compile::{TARGETS, complete},
     edit::{self, toml_edit::Array},
+    project::Format,
 };
 use installwerk_core::{Arch, Os, Platform};
 use installwerk_ui::{
@@ -34,6 +35,7 @@ pub fn show(form: &mut Form, ui: &mut Ui, build: &Build) -> bool {
     let mut start = false;
     form.group(ui, t("What to build"), "", |form, ui| {
         targets(form, ui);
+        formats(form, ui);
         let levels = [("small", t("Small")), ("fast", t("Fast"))];
         form.choice(ui, "build.compression", &levels, "small");
         form.text(ui, "build.output");
@@ -107,13 +109,54 @@ fn targets(form: &mut Form, ui: &mut Ui) {
     });
 }
 
+/// Name of a form for people.
+fn format_name(format: Format) -> &'static str {
+    match format {
+        Format::Installer => t("Installer"),
+        Format::Portable => t("Portable archive"),
+        Format::Deb => t("Debian package"),
+        Format::Rpm => t("RPM package"),
+    }
+}
+
+fn formats(form: &mut Form, ui: &mut Ui) {
+    let path = "build.formats";
+    form.row(ui, path, |form, ui| {
+        let mut chosen = edit::texts(&form.document.toml, path);
+        if chosen.is_empty() {
+            chosen.push(Format::Installer.key().to_owned());
+        }
+        controls::flow(ui, |ui| {
+            for format in Format::ALL {
+                let on = chosen.iter().any(|c| c == format.key());
+                let help = crate::catalog::help_for_value(path, format.key());
+                if !controls::chip(ui, format_name(format), on).on_hover_text(help).clicked() {
+                    continue;
+                }
+                if on {
+                    chosen.retain(|c| c != format.key())
+                } else {
+                    chosen.push(format.key().to_owned())
+                }
+                let usual = chosen.is_empty() || chosen == [Format::Installer.key()];
+                let list: Array = chosen.iter().map(String::as_str).collect();
+                form.choose(path, list, usual);
+            }
+        });
+    });
+}
+
 fn show_job(ui: &mut Ui, job: &Job) {
     let p = palette(ui.ctx());
     ui.horizontal(|ui| {
         ui.spacing_mut().item_spacing.x = 10.0;
         ui.allocate_ui_with_layout(vec2(170.0, 32.0), Layout::left_to_right(Align::Center), |ui| {
             ui.set_width(170.0);
-            ui.add(Label::new(rich(&system_name(job.target), bold(14.0), p.text)).truncate());
+            ui.vertical(|ui| {
+                ui.spacing_mut().item_spacing.y = 1.0;
+                ui.add(Label::new(rich(&system_name(job.target), bold(13.5), p.text)).truncate());
+                widgets::small(ui, format_name(job.format), p.muted);
+            });
         });
         match &job.result {
             None => {

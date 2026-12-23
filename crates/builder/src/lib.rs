@@ -7,6 +7,7 @@ pub mod edit;
 pub mod files;
 pub mod load;
 pub mod macos;
+pub mod packages;
 pub mod project;
 pub mod scaffold;
 pub mod software;

@@ -235,6 +235,13 @@ fn requirements(form: &mut Form, ui: &mut Ui) {
         form.text(ui, "requirements.glibc");
         memory(form, ui);
         common_software(form, ui);
+        // Only interesting for people who build such packages.
+        let formats = edit::texts(&form.document.toml, "build.formats");
+        for (format, path) in [("deb", "requirements.deb"), ("rpm", "requirements.rpm")] {
+            if formats.iter().any(|f| f == format) || form.exists(path) {
+                form.words(ui, path);
+            }
+        }
     });
 }
 

@@ -4,8 +4,8 @@ use crate::{
     compile::{self, Compiled},
     files,
     load::Loaded,
-    macos,
-    project::Compression,
+    macos, packages,
+    project::{Compression, Format},
     windows,
 };
 use anyhow::{Context, Result, anyhow, ensure};
@@ -68,16 +68,27 @@ impl Runtimes {
 #[derive(Clone, Debug)]
 pub struct Built {
     pub target: Platform,
+    pub format: Format,
     pub path: PathBuf,
     pub size: u64,
     /// Size of the installed files.
     pub unpacked: u64,
 }
 
-/// Builds the installer for one system. `progress` receives finished and total bytes.
+/// Everything that a project wants to have built, in a sensible order.
+pub fn jobs(loaded: &Loaded) -> Vec<(Platform, Format)> {
+    let formats = &loaded.project.build.formats;
+    let wanted = |f: &Format| if formats.is_empty() { *f == Format::Installer } else { formats.contains(f) };
+    let formats = Format::ALL.into_iter().filter(wanted);
+    let targets = compile::targets(loaded).into_iter();
+    targets.flat_map(|t| formats.clone().filter(move |f| f.fits(t.os)).map(move |f| (t, f))).collect()
+}
+
+/// Builds one file. `progress` receives finished and total bytes.
 pub fn build(
     loaded: &Loaded,
     target: Platform,
+    format: Format,
     level: Option<Level>,
     runtimes: &Runtimes,
     progress: &mut dyn FnMut(u64, u64),
@@ -87,34 +98,48 @@ pub fn build(
         let first = messages.into_iter().min_by_key(|m| m.severity);
         anyhow!("{}", first.map_or_else(|| "the project contains errors".into(), |m| m.message.to_string()))
     })?;
-    let mut runtime = runtimes.read(target)?;
-    if target.os == Os::Windows {
-        runtime = windows::brand(&runtime, &compiled.manifest.app, compiled.icon.as_ref())?;
-    }
     let level = level.unwrap_or(match loaded.project.build.compression {
         Compression::Small => Level::Small,
         Compression::Fast => Level::Fast,
     });
+    let small = level == Level::Small;
+    let needs = &loaded.project.requirements;
 
-    let path = output_path(loaded, target, &compiled)?;
+    let path = output_path(loaded, target, format, &compiled)?;
     let folder = path.parent().expect("a file inside the output folder");
     fs::create_dir_all(folder).with_context(|| format!("cannot create {}", folder.display()))?;
-    // An unfinished file must never look like a finished installer.
-    let unfinished = path.with_extension("unfinished");
-    let result = if target.os == Os::Macos {
-        write_bundle(&unfinished, &runtime, compiled, level, progress)
-    } else {
-        write_program(&unfinished, &runtime, compiled, level, progress)
+    // An unfinished file must never look like a finished one.
+    let unfinished =
+        path.with_file_name(format!("{}.unfinished", path.file_name().unwrap_or_default().to_string_lossy()));
+    let mut unpacked = 0;
+    let mut progress = |done: u64, total: u64| {
+        unpacked = total;
+        progress(done, total);
     };
-    let unpacked = match result {
-        Ok(unpacked) => unpacked,
-        Err(e) => {
-            let _ = fs::remove_file(&unfinished);
-            return Err(e);
+    let result = match format {
+        Format::Installer => {
+            let mut runtime = runtimes.read(target)?;
+            if target.os == Os::Windows {
+                runtime = windows::brand(&runtime, &compiled.manifest.app, compiled.icon.as_ref())?;
+            }
+            if target.os == Os::Macos {
+                write_bundle(&unfinished, &runtime, compiled, level, &mut progress)
+            } else {
+                write_program(&unfinished, &runtime, compiled, level, &mut progress)
+            }
         }
+        Format::Portable => create(&unfinished)
+            .and_then(|out| packages::portable::write(out, &compiled, small, &mut progress))
+            .and_then(finish),
+        Format::Deb => packages::deb::write(&unfinished, &compiled, target, &needs.deb, small, &mut progress),
+        Format::Rpm => packages::rpm::write(&unfinished, &compiled, target, &needs.rpm, small, &mut progress),
     };
+    if let Err(e) = result {
+        let _ = fs::remove_file(&unfinished);
+        return Err(e);
+    }
     fs::rename(&unfinished, &path).with_context(|| format!("cannot write {}", path.display()))?;
-    Ok(Built { target, size: path.metadata()?.len(), path, unpacked })
+    Ok(Built { target, format, size: path.metadata()?.len(), path, unpacked })
 }
 
 /// Windows and Linux: one file that consists of runtime and package.
@@ -124,17 +149,16 @@ fn write_program(
     compiled: Compiled,
     level: Level,
     progress: &mut dyn FnMut(u64, u64),
-) -> Result<u64> {
+) -> Result<()> {
     let mut out = create(path)?;
     out.write_all(runtime)?;
-    let (out, total) = write_package(out, compiled, level, progress)?;
-    finish(out)?;
+    finish(write_package(out, compiled, level, progress)?)?;
     #[cfg(unix)]
     {
         use std::os::unix::fs::PermissionsExt;
         fs::set_permissions(path, PermissionsExt::from_mode(0o755))?;
     }
-    Ok(total)
+    Ok(())
 }
 
 /// macOS: an application bundle inside of an archive.
@@ -144,11 +168,10 @@ fn write_bundle(
     compiled: Compiled,
     level: Level,
     progress: &mut dyn FnMut(u64, u64),
-) -> Result<u64> {
+) -> Result<()> {
     let (app, icon) = (compiled.manifest.app.clone(), compiled.icon.clone());
-    let (package, total) = write_package(Vec::new(), compiled, level, progress)?;
-    finish(macos::bundle(create(path)?, runtime, &package, &app, icon.as_ref())?)?;
-    Ok(total)
+    let package = write_package(Vec::new(), compiled, level, progress)?;
+    finish(macos::bundle(create(path)?, runtime, &package, &app, icon.as_ref())?)
 }
 
 fn create(path: &Path) -> Result<BufWriter<File>> {
@@ -161,13 +184,13 @@ fn finish(out: BufWriter<File>) -> Result<()> {
     file.sync_all().context("cannot write the installer")
 }
 
-/// Compresses all files. Returns the number of bytes before compression as well.
+/// Compresses all files.
 fn write_package<W: Write>(
     out: W,
     compiled: Compiled,
     level: Level,
     progress: &mut dyn FnMut(u64, u64),
-) -> Result<(W, u64)> {
+) -> Result<W> {
     let Compiled { mut manifest, icon, banner, groups, software } = compiled;
     let size = |s: &Source| match &s.content {
         Content::File(p) => p.metadata().map_or(0, |m| m.len()),
@@ -226,7 +249,7 @@ fn write_package<W: Write>(
         manifest.requirements.software[position].data = stored.into_iter().next();
     }
     progress(total, total);
-    Ok((writer.finish(manifest)?, total))
+    writer.finish(manifest)
 }
 
 /// What the uninstaller needs to show itself in the look and the languages of the installer.
@@ -249,10 +272,22 @@ fn uninstaller(manifest: &Manifest, icon: Option<&RgbaImage>) -> Result<Vec<u8>>
     writer.finish(small)
 }
 
-fn output_path(loaded: &Loaded, target: Platform, compiled: &Compiled) -> Result<PathBuf> {
+fn output_path(loaded: &Loaded, target: Platform, format: Format, compiled: &Compiled) -> Result<PathBuf> {
     let build = &loaded.project.build;
+    let folder = loaded.folder.join(&build.output);
+    match format {
+        // Package managers expect names of a certain kind.
+        Format::Deb => return Ok(folder.join(packages::deb::file_name(compiled, target)?)),
+        Format::Rpm => return Ok(folder.join(packages::rpm::file_name(compiled, target)?)),
+        Format::Installer | Format::Portable => {}
+    }
+    let pattern = match format {
+        Format::Portable if build.name.contains("Setup") => build.name.replace("Setup", "Portable"),
+        Format::Portable => format!("{}-portable", build.name),
+        _ => build.name.clone(),
+    };
     let app = &compiled.manifest.app;
-    let name = placeholder::expand(&build.name, |name| match name {
+    let name = placeholder::expand(&pattern, |name| match name {
         "name" => Some(app.name.clone()),
         "id" => Some(app.id.clone()),
         n => files::build_value(n, target, &app.version),
@@ -262,10 +297,11 @@ fn output_path(loaded: &Loaded, target: Platform, compiled: &Compiled) -> Result
     let name: String =
         name.chars().map(|c| if c.is_whitespace() || "<>:\"/\\|?*".contains(c) { '-' } else { c }).collect();
     ensure!(!name.trim_matches(['-', '.']).is_empty(), "build.name results in an empty file name");
-    let ending = match target.os {
-        Os::Windows => "exe",
-        Os::Macos => "zip",
-        Os::Linux => "run",
+    let ending = match (format, target.os) {
+        (Format::Portable, Os::Linux) => "tar.gz",
+        (Format::Portable, _) | (_, Os::Macos) => "zip",
+        (_, Os::Windows) => "exe",
+        (_, Os::Linux) => "run",
     };
-    Ok(loaded.folder.join(&build.output).join(format!("{name}.{ending}")))
+    Ok(folder.join(format!("{name}.{ending}")))
 }

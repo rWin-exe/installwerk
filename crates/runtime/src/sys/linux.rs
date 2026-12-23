@@ -4,9 +4,8 @@ pub use super::unix::*;
 use crate::engine::action::{Action, Setting};
 use anyhow::{Context, Result, ensure};
 use installwerk_core::{
-    Text,
-    lang::{self, Msg},
-    manifest::{Data, FileType, Place, Requirements, Scope},
+    freedesktop::{Layout, TextFile, shell_quote},
+    manifest::{Data, Requirements, Scope},
     record::Item,
     version,
 };
@@ -113,82 +112,33 @@ pub fn integrate(setting: &Setting, read: &mut dyn FnMut(&Data) -> Result<Vec<u8
         keep: false,
     };
 
-    let mut icon = String::new();
     if let Some(data) = &m.icon_file {
         let path = share.join(format!("icons/hicolor/256x256/apps/{id}.png"));
         actions.push(Action::File { path, bytes: read(data)?, executable: false, keep: false });
-        icon = id.to_owned();
     }
 
-    let types: Vec<_> = m.file_types.iter().filter(|t| setting.allows(&t.when)).collect();
-    let schemes: Vec<_> = m.url_schemes.iter().filter(|s| setting.allows(&s.when)).collect();
-    if !types.is_empty() {
-        actions.push(file(share.join(format!("mime/packages/{id}.xml")), mime_file(&types)));
-    }
-
-    // One menu entry for each program; file types and links belong to the entry of their program.
-    let shortcuts: Vec<_> = m.shortcuts.iter().filter(|s| setting.allows(&s.when)).collect();
-    let mut targets: Vec<&str> = Vec::new();
-    let menu = shortcuts.iter().filter(|s| s.place == Place::Menu).map(|s| s.target.as_str());
-    let handlers = types.iter().map(|t| t.target.as_str()).chain(schemes.iter().map(|s| s.target.as_str()));
-    for target in menu.clone().chain(handlers) {
-        if !targets.contains(&target) {
-            targets.push(target);
-        }
-    }
-    let entry =
-        |name: &Text, target: &str, args: &[String], mimes: &[String], hidden: bool| -> Result<String> {
-            let entry = DesktopEntry {
-                name,
-                comment: &m.app.description,
-                program: setting.folders.resolve(target)?,
-                args: args.iter().map(|a| setting.folders.fill(a)).collect::<Result<_>>()?,
-                folder: &setting.choices.folder,
-                icon: &icon,
-                mimes,
-                hidden,
-                uninstaller: setting.state.join(crate::engine::UNINSTALLER),
-                uninstall: lang::everywhere(Msg::Remove, &m.languages),
-            };
-            Ok(entry.to_text())
-        };
-    let app_name = Text::from(m.app.name.as_str());
-    for (i, target) in targets.iter().enumerate() {
-        let mimes: Vec<String> = types
-            .iter()
-            .filter(|t| t.target == *target)
-            .map(|t| t.mime.clone())
-            .chain(
-                schemes
-                    .iter()
-                    .filter(|s| s.target == *target)
-                    .map(|s| format!("x-scheme-handler/{}", s.scheme)),
-            )
-            .collect();
-        let shortcut = shortcuts.iter().find(|s| s.place == Place::Menu && s.target == *target);
-        let (name, args) = shortcut.map_or((&app_name, &[][..]), |s| (&s.name, &s.args[..]));
-        let suffix = if i == 0 { String::new() } else { format!("-{}", i + 1) };
-        let text = entry(name, target, args, &mimes, shortcut.is_none())?;
-        actions.push(file(share.join(format!("applications/{id}{suffix}.desktop")), text));
-    }
     let desktop = match (user, invoking_user()) {
         (true, _) => folder("desktop", Scope::User),
-        (false, Some((_, _, home))) => Some(home.join("Desktop")),
+        (false, Some((_, _, home))) => Some(home.join("Desktop")).filter(|d| d.is_dir()),
         (false, None) => None,
     };
     let autostart =
         if user { xdg("XDG_CONFIG_HOME", ".config").join("autostart") } else { "/etc/xdg/autostart".into() };
-    for (i, s) in shortcuts.iter().enumerate() {
-        let text = entry(&s.name, &s.target, &s.args, &[], false)?;
-        let name = s.name.get(setting.language()).replace('/', "-");
-        match (s.place, &desktop) {
-            (Place::Desktop, Some(desktop)) if desktop.is_dir() || user => {
-                let path = desktop.join(format!("{name}.desktop"));
-                actions.push(Action::File { path, bytes: text.into_bytes(), executable: true, keep: false });
-            }
-            (Place::Autostart, _) => actions.push(file(autostart.join(format!("{id}-{i}.desktop")), text)),
-            _ => {}
-        }
+    let text = |path: &Path| path.to_string_lossy().into_owned();
+    let layout = Layout {
+        manifest: m,
+        share: text(&share),
+        autostart: text(&autostart),
+        desktop: desktop.as_deref().map(text),
+        icon: m.icon_file.is_some(),
+        uninstaller: Some(text(&setting.state.join(crate::engine::UNINSTALLER))),
+        language: setting.language(),
+        fill: &|template| setting.folders.fill(template),
+        allows: &|when| setting.allows(when),
+    };
+    for TextFile { path, text, executable } in layout.files()? {
+        let bytes = text.into_bytes();
+        actions.push(Action::File { path: path.into(), bytes, executable, keep: false });
     }
 
     let profile = home().join(".profile");
@@ -224,19 +174,7 @@ pub fn integrate(setting: &Setting, read: &mut dyn FnMut(&Data) -> Result<Vec<u8
         } else {
             "/etc/systemd/system".into()
         };
-        let program = setting.folders.resolve(&s.target)?;
-        let args = s.args.iter().map(|a| setting.folders.fill(a)).collect::<Result<Vec<_>>>()?;
-        let command: String = std::iter::once(program.to_string_lossy().into_owned())
-            .chain(args)
-            .map(|a| format!("\"{}\" ", a.replace('\\', "\\\\").replace('"', "\\\"").replace('%', "%%")))
-            .collect();
-        let text = format!(
-            "[Unit]\nDescription={}\n\n[Service]\nExecStart={}\nRestart=on-failure\n\n[Install]\nWantedBy={}\n",
-            s.label,
-            command.trim_end(),
-            if user { "default.target" } else { "multi-user.target" }
-        );
-        actions.push(file(units.join(format!("{}.service", s.name)), text));
+        actions.push(file(units.join(format!("{}.service", s.name)), layout.unit(s, user)?));
         actions.push(Action::Service(Service {
             name: s.name.clone(),
             automatic: s.automatic,
@@ -244,113 +182,6 @@ pub fn integrate(setting: &Setting, read: &mut dyn FnMut(&Data) -> Result<Vec<u8
         }));
     }
     Ok(actions)
-}
-
-fn shell_quote(text: &str) -> String {
-    format!("'{}'", text.replace('\'', "'\\''"))
-}
-
-fn mime_file(types: &[&FileType]) -> String {
-    let safe =
-        |s: &str| s.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;").replace('"', "&quot;");
-    let mut out = String::from(
-        "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n\
-         <mime-info xmlns=\"http://www.freedesktop.org/standards/shared-mime-info\">\n",
-    );
-    for t in types {
-        out.push_str(&format!("  <mime-type type=\"{}\">\n", safe(&t.mime)));
-        out.push_str(&format!("    <comment>{}</comment>\n", safe(t.name.get("en"))));
-        if let Text::PerLanguage(names) = &t.name {
-            for (code, name) in names.iter().filter(|(c, _)| *c != "en") {
-                out.push_str(&format!("    <comment xml:lang=\"{code}\">{}</comment>\n", safe(name)));
-            }
-        }
-        out.push_str(&format!("    <glob pattern=\"*.{}\"/>\n  </mime-type>\n", safe(&t.extension)));
-    }
-    out + "</mime-info>\n"
-}
-
-struct DesktopEntry<'a> {
-    name: &'a Text,
-    comment: &'a Text,
-    program: PathBuf,
-    args: Vec<String>,
-    folder: &'a Path,
-    icon: &'a str,
-    mimes: &'a [String],
-    hidden: bool,
-    uninstaller: PathBuf,
-    uninstall: Text,
-}
-
-impl DesktopEntry<'_> {
-    fn to_text(&self) -> String {
-        let mut out = String::from("[Desktop Entry]\nType=Application\nVersion=1.5\n");
-        let mut line = |key: &str, value: &str| out.push_str(&format!("{key}={}\n", escape(value)));
-        localized(&mut line, "Name", self.name);
-        localized(&mut line, "Comment", self.comment);
-        let mut command = quote(&self.program.to_string_lossy());
-        for arg in &self.args {
-            command.push(' ');
-            command.push_str(&quote(arg));
-        }
-        // The desktop puts files and links here.
-        if !self.mimes.is_empty() {
-            command.push_str(" %U");
-        }
-        line("Exec", &command);
-        line("Path", &self.folder.to_string_lossy());
-        if !self.icon.is_empty() {
-            line("Icon", self.icon);
-        }
-        line("Terminal", "false");
-        if self.hidden {
-            line("NoDisplay", "true");
-        } else {
-            line("Categories", "Utility;");
-        }
-        if !self.mimes.is_empty() {
-            line("MimeType", &format!("{};", self.mimes.join(";")));
-        }
-        if !self.hidden {
-            line("Actions", "uninstall;");
-            out.push_str("\n[Desktop Action uninstall]\n");
-            let mut line = |key: &str, value: &str| out.push_str(&format!("{key}={}\n", escape(value)));
-            localized(&mut line, "Name", &self.uninstall);
-            line("Exec", &quote(&self.uninstaller.to_string_lossy()));
-        }
-        out
-    }
-}
-
-fn localized(line: &mut dyn FnMut(&str, &str), key: &str, text: &Text) {
-    if text.is_empty() {
-        return;
-    }
-    line(key, text.get("en"));
-    if let Text::PerLanguage(all) = text {
-        for (code, value) in all.iter().filter(|(c, _)| *c != "en") {
-            line(&format!("{key}[{}]", code.replace('-', "_")), value);
-        }
-    }
-}
-
-/// Quotes one part of a command line as the specification demands.
-fn quote(text: &str) -> String {
-    let mut out = String::from("\"");
-    for c in text.chars() {
-        match c {
-            '"' | '`' | '$' | '\\' => out.extend(['\\', c]),
-            '%' => out.push_str("%%"),
-            c => out.push(c),
-        }
-    }
-    out + "\""
-}
-
-/// Values must not contain line breaks, and backslashes are doubled.
-fn escape(text: &str) -> String {
-    text.replace('\\', "\\\\").replace('\n', "\\n").replace(['\r', '\t'], " ")
 }
 
 /// A background service managed by systemd. Its description is an ordinary file.
@@ -537,15 +368,4 @@ pub fn run_as_admin(exe: &Path, address: &str, _: &str) -> Result<Elevated> {
         .stderr(Stdio::null());
     let child = command.spawn().map_err(|_| crate::engine::reason::Reason::NeedsAdmin)?;
     Ok(Elevated(child))
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn command_lines_are_quoted_twice() {
-        assert_eq!(escape(&quote("/opt/My \"App\"/100%")), r#""/opt/My \\"App\\"/100%%""#);
-        assert_eq!(shell_quote("it's"), r"'it'\''s'");
-    }
 }
