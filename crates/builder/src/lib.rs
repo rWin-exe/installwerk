@@ -11,6 +11,7 @@ pub mod packages;
 pub mod project;
 pub mod publish;
 pub mod scaffold;
+pub mod signing;
 pub mod software;
 pub mod windows;
 pub mod zip;

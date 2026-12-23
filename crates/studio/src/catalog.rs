@@ -61,7 +61,7 @@ impl Area {
                 Area::Integration
             }
             "design" | "texts" => Area::Appearance,
-            "build" | "publish" => Area::Build,
+            "build" | "publish" | "signing" => Area::Build,
             _ => Area::App,
         }
     }
@@ -135,6 +135,9 @@ pub fn label(path: &str) -> &'static str {
         "design.style" => t("Procedure"),
         "files.fill" => t("Fill in placeholders"),
         "requirements.software" => t("Common software"),
+        "signing.windows" => t("Command for Windows"),
+        "signing.macos" => t("Command for macOS"),
+        "signing.linux" => t("Command for Linux"),
         "requirements.deb" => t("Debian packages"),
         "requirements.rpm" => t("RPM packages"),
         "software.found.path" => t("Recognised by a path"),
@@ -223,6 +226,7 @@ pub fn label(path: &str) -> &'static str {
             "output" => t("Output folder"),
             "targets" => t("Systems"),
             "publish" => t("Publish"),
+            "signing" => t("Signatures"),
             "url" if setting.path.starts_with("publish") => t("Address for downloads"),
             "managers" => t("Package managers"),
             "formats" => t("Forms"),

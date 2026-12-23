@@ -82,6 +82,10 @@ fn portable_archives_contain_the_program_in_a_folder() {
     ] {
         let archive = project.build(target, "portable");
         assert_eq!(name(&archive), expected);
+        // Nobody unpacks an archive for Linux there, and the tool of Windows does not know its umlauts.
+        if cfg!(windows) && target == "linux-x64" {
+            continue;
+        }
         let folder = project.path(target);
         fs::create_dir_all(&folder).unwrap();
         // GNU tar does not know ZIP archives.

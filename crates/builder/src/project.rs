@@ -70,6 +70,9 @@ pub struct Project {
     /// How the finished files get to people.
     #[serde(default)]
     pub publish: Publish,
+    /// Programs that sign the finished files. Without a signature, the systems warn about unknown software.
+    #[serde(default)]
+    pub signing: Signing,
     /// Replaces texts of the installer.
     ///
     /// Per language: `[texts.en]`. The command `installwerk texts` lists all of them.
@@ -778,6 +781,25 @@ impl Default for Build {
             compression: Compression::Small,
         }
     }
+}
+
+/// `{file}` stands for the file to be signed. Passwords belong into environment variables, for example
+/// `{env:CERTIFICATE_PASSWORD}`. For several steps, call a script of your own.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(default, deny_unknown_fields)]
+pub struct Signing {
+    /// Command that signs programs for Windows. The installer and the uninstaller get a signature.
+    ///
+    /// For example `signtool sign /a /fd sha256 /tr http://timestamp.digicert.com /td sha256 "{file}"`.
+    pub windows: Option<String>,
+    /// Command that signs applications and disk images for macOS.
+    ///
+    /// For example `codesign --force --options runtime --timestamp --sign "Developer ID" "{file}"`.
+    pub macos: Option<String>,
+    /// Command that signs the files for Linux.
+    ///
+    /// For example `gpg --batch --detach-sign "{file}"`.
+    pub linux: Option<String>,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize, JsonSchema)]

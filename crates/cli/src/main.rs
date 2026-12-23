@@ -65,6 +65,9 @@ enum Command {
         /// Compress less, which is much faster
         #[arg(long)]
         fast: bool,
+        /// Leave out the digital signatures, for example to try something out
+        #[arg(long)]
+        unsigned: bool,
     },
     /// Print the JSON Schema of project files, for completion in editors
     Schema,
@@ -92,7 +95,9 @@ fn run(args: Args) -> Result<bool> {
     match args.command {
         Command::New { folder, yes, force } => new(folder, yes, force),
         Command::Check { project, json } => check(&project, json),
-        Command::Build { project, target, format, fast } => build(&project, &target, &format, fast),
+        Command::Build { project, target, format, fast, unsigned } => {
+            build(&project, &target, &format, fast, unsigned)
+        }
         Command::Schema => {
             // Written in one go; somebody who only looks at the beginning is no reason to fail.
             let _ = std::io::stdout().write_all(format!("{:#}\n", project::schema()).as_bytes());
@@ -163,7 +168,7 @@ fn format(text: &str) -> Result<Format, String> {
     Format::ALL.into_iter().find(|f| f.key() == text).ok_or_else(|| format!("possible are {}", names()))
 }
 
-fn build(path: &Path, only: &[Platform], formats: &[Format], fast: bool) -> Result<bool> {
+fn build(path: &Path, only: &[Platform], formats: &[Format], fast: bool, unsigned: bool) -> Result<bool> {
     let mut loaded = match Loaded::open(path)? {
         Ok(loaded) => loaded,
         Err(p) => {
@@ -176,6 +181,9 @@ fn build(path: &Path, only: &[Platform], formats: &[Format], fast: bool) -> Resu
     }
     if !formats.is_empty() {
         loaded.project.build.formats = formats.to_vec();
+    }
+    if unsigned {
+        loaded.project.signing = Default::default();
     }
     let messages = compile::check(&loaded);
     if messages.iter().any(|m| m.severity == Severity::Error) {

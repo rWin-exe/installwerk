@@ -242,26 +242,25 @@ fn find_trailer(file: &mut File) -> Result<Option<(u64, [u8; TRAILER])>> {
 
 /// Start of the signature in a Windows program, if the file is one and is signed.
 fn signature_position(file: &mut File) -> Option<u64> {
-    let mut read = |at: u64, buf: &mut [u8]| -> Option<()> {
-        file.seek(SeekFrom::Start(at)).ok()?;
-        file.read_exact(buf).ok()
-    };
-    let mut dos = [0; 64];
-    read(0, &mut dos)?;
-    if dos[..2] != *b"MZ" {
-        return None;
-    }
-    let pe = u64::from(u32::from_le_bytes(dos[60..64].try_into().unwrap()));
-    let mut head = [0; 26];
-    read(pe, &mut head)?;
-    if head[..4] != *b"PE\0\0" {
+    let mut head = Vec::new();
+    file.seek(SeekFrom::Start(0)).ok()?;
+    file.take(4096).read_to_end(&mut head).ok()?;
+    let (_, directory) = signed_fields(&head)?;
+    let position = u32::from_le_bytes(head[directory..directory + 4].try_into().ok()?);
+    Some(u64::from(position)).filter(|p| *p > 0)
+}
+
+/// The two places in the head of a program for Windows that change when it is signed: its checksum (4 bytes)
+/// and where the signature is (8 bytes).
+pub fn signed_fields(head: &[u8]) -> Option<(usize, usize)> {
+    let pe = u32::from_le_bytes(head.get(60..64)?.try_into().ok()?) as usize;
+    if !head.starts_with(b"MZ") || head.get(pe..pe + 4)? != b"PE\0\0" {
         return None;
     }
     // The list of data directories starts later in 64-bit programs.
-    let directories = pe + 24 + if head[24..26] == [0x0b, 0x02] { 112 } else { 96 };
-    let mut entry = [0; 4];
-    read(directories + 4 * 8, &mut entry)?;
-    Some(u64::from(u32::from_le_bytes(entry))).filter(|p| *p > 0)
+    let directories = pe + 24 + if head.get(pe + 24..pe + 26)? == [0x0b, 0x02] { 112 } else { 96 };
+    let directory = directories + 4 * 8;
+    (head.len() >= directory + 8).then_some((pe + 24 + 64, directory))
 }
 
 pub fn hex(bytes: &[u8]) -> String {

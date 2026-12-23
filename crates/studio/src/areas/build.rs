@@ -48,6 +48,19 @@ pub fn show(form: &mut Form, ui: &mut Ui, build: &Build) -> bool {
         let managers = Manager::ALL.map(|m| (m.key(), m.label()));
         chips(form, ui, "publish.managers", &managers, "");
     });
+    let help = t(
+        "Shows that a file really comes from you. Without a signature, the systems warn about unknown software.",
+    );
+    form.group(ui, t("Signatures"), help, |form, ui| {
+        let targets = chosen_targets(form);
+        for (os, path) in
+            [(Os::Windows, "signing.windows"), (Os::Macos, "signing.macos"), (Os::Linux, "signing.linux")]
+        {
+            if targets.iter().any(|t| t.os == os) || form.exists(path) {
+                form.text(ui, path);
+            }
+        }
+    });
     let jobs = build.jobs();
     ui.horizontal(|ui| {
         ui.add_enabled_ui(!build.is_running(), |ui| {
@@ -91,16 +104,21 @@ pub fn show(form: &mut Form, ui: &mut Ui, build: &Build) -> bool {
     start
 }
 
+fn parsed(target: &str) -> Option<Platform> {
+    target.parse::<Platform>().map(complete).ok()
+}
+
+/// Without a choice, it is the system in use.
+fn chosen_targets(form: &Form) -> Vec<Platform> {
+    let list = edit::texts(&form.document.toml, "build.targets");
+    if list.is_empty() { vec![Platform::current()] } else { list.iter().filter_map(|t| parsed(t)).collect() }
+}
+
 fn targets(form: &mut Form, ui: &mut Ui) {
     let path = "build.targets";
     form.row(ui, path, |form, ui| {
         let mut list = edit::texts(&form.document.toml, path);
-        let parsed = |text: &String| text.parse::<Platform>().map(complete).ok();
-        let chosen: Vec<Platform> = if list.is_empty() {
-            vec![Platform::current()]
-        } else {
-            list.iter().filter_map(parsed).collect()
-        };
+        let chosen = chosen_targets(form);
         controls::flow(ui, |ui| {
             for target in TARGETS {
                 let on = chosen.contains(&target);

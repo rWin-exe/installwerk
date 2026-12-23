@@ -17,8 +17,8 @@ finished only when everything under "Done when" has been checked on real systems
 | 5 | System integration | done |
 | 6 | Studio, the visual editor | done |
 | 7 | Requirements and custom pages | done |
-| 8 | More package formats | in progress |
-| 9 | Signing and updates | open |
+| 8 | More package formats | done |
+| 9 | Signing and updates | in progress |
 | 10 | Version 1.0 | open |
 
 ## Goal
@@ -177,8 +177,8 @@ wizard can be completed without a mouse.
 
 ### 9 · Signing and updates
 
-- [ ] Signing command for every tool, covering installer, uninstaller and helpers
-- [ ] macOS signing and notarisation from every system
+- [x] Signing command for every tool, covering installer and uninstaller
+- [x] macOS signing from every system, applications and disk images
 - [ ] Update feed as static files, signed; check, download and install from the installed program
 - [ ] Key handling that beginners cannot get wrong
 

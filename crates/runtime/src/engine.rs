@@ -14,7 +14,7 @@ use action::{Action, Setting};
 use anyhow::{Context, Error, Result, ensure};
 use installwerk_core::{
     Manifest,
-    container::{Damaged, Package},
+    container::{Damaged, Package, signed_fields},
     placeholder,
     record::{Choices, Item, RECORD_FILE, Record, Stage},
     version,
@@ -352,6 +352,15 @@ impl Installer<'_> {
         let mut looks = manifest.uninstaller.as_ref().map(|p| self.package.read(p)).transpose()?;
         if !separate {
             runtime.extend(looks.take().unwrap_or_default());
+        }
+        if let Some(signature) = &manifest.uninstaller_signature {
+            // It was signed on its own. Signing the installer has changed these places since.
+            let signature = self.package.read(signature)?;
+            let (checksum, directory) =
+                signed_fields(&runtime).context("the head of the program is damaged")?;
+            runtime[checksum..checksum + 4].copy_from_slice(&signature[..4]);
+            runtime[directory..directory + 8].copy_from_slice(&signature[4..12]);
+            runtime.extend(&signature[12..]);
         }
         let files = [
             Some((UNINSTALLER, runtime)),

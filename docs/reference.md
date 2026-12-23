@@ -269,6 +269,16 @@ How the finished files get to people.
 | `url` | Address of the folder on the web into which you upload the finished files. For example `https://acme.example/downloads`. `{version}` is replaced, which suits download pages with a folder for each version. |  |
 | `managers` | Package managers that get a description of your program. It only has to be handed in there. For example `["winget", "homebrew"]`. The files are in folders of the same name next to the installers.<br>`winget`: Comes with Windows. Needs the installer.<br>`homebrew`: The usual one on macOS. Needs a disk image, a portable archive or the installer.<br>`scoop`: For Windows, without administrator rights. Needs the portable archive. |  |
 
+## `[signing]`
+
+Programs that sign the finished files. Without a signature, the systems warn about unknown software.
+
+| Setting | Meaning | Default |
+|---|---|---|
+| `windows` | Command that signs programs for Windows. The installer and the uninstaller get a signature. For example `signtool sign /a /fd sha256 /tr http://timestamp.digicert.com /td sha256 "{file}"`. |  |
+| `macos` | Command that signs applications and disk images for macOS. For example `codesign --force --options runtime --timestamp --sign "Developer ID" "{file}"`. |  |
+| `linux` | Command that signs the files for Linux. For example `gpg --batch --detach-sign "{file}"`. |  |
+
 ## `[texts]`
 
 Replaces texts of the installer. Per language: `[texts.en]`. The command `installwerk texts` lists all of them.

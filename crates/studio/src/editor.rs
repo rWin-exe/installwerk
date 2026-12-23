@@ -159,6 +159,8 @@ impl Editor {
                 if test {
                     loaded.project.build.targets = vec![Platform::current()];
                     loaded.project.build.formats = vec![Format::Installer];
+                    // Nobody wants to look for the certificate just to try something out.
+                    loaded.project.signing = Default::default();
                 }
                 if failed(&compile::check(&loaded)) {
                     self.show_problems = true;

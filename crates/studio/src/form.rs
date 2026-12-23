@@ -15,6 +15,7 @@ use installwerk_builder::{
         self,
         toml_edit::{Array, Value},
     },
+    signing,
 };
 use installwerk_core::{lang::LANGUAGES, placeholder::FOLDERS};
 use installwerk_ui::{
@@ -581,7 +582,7 @@ impl<'a> Form<'a> {
 
     /// Arguments of a program, written as in a terminal.
     pub fn arguments(&mut self, ui: &mut Ui, path: &str) {
-        self.list(ui, path, join_arguments, split_arguments);
+        self.list(ui, path, join_arguments, signing::split);
     }
 
     fn list(
@@ -832,24 +833,6 @@ pub fn capital(text: &str) -> String {
 }
 
 /// Splits like a terminal: spaces separate, quotes keep together.
-fn split_arguments(text: &str) -> Vec<String> {
-    let mut out = Vec::new();
-    let mut word: Option<String> = None;
-    let mut quoted = false;
-    for c in text.chars() {
-        match c {
-            '"' => {
-                quoted = !quoted;
-                word.get_or_insert_default();
-            }
-            c if c.is_whitespace() && !quoted => out.extend(word.take()),
-            c => word.get_or_insert_default().push(c),
-        }
-    }
-    out.extend(word);
-    out
-}
-
 fn join_arguments(list: &[String]) -> String {
     let quote = |w: &String| if w.is_empty() || w.contains(' ') { format!("\"{w}\"") } else { w.clone() };
     list.iter().map(quote).collect::<Vec<_>>().join(" ")
@@ -861,9 +844,9 @@ mod tests {
 
     #[test]
     fn arguments_are_written_as_in_a_terminal() {
-        let list = split_arguments("--folder \"{app}/my files\" -v  \"\"");
+        let list = signing::split("--folder \"{app}/my files\" -v  \"\"");
         assert_eq!(list, ["--folder", "{app}/my files", "-v", ""]);
-        assert_eq!(split_arguments(&join_arguments(&list)), list);
+        assert_eq!(signing::split(&join_arguments(&list)), list);
     }
 
     #[test]

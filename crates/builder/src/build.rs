@@ -4,8 +4,10 @@ use crate::{
     compile::{self, Compiled},
     files,
     load::Loaded,
-    macos, packages,
+    macos,
+    packages::{self, Tree},
     project::{Compression, Format},
+    signing::Signer,
     windows,
 };
 use anyhow::{Context, Result, anyhow, ensure};
@@ -104,34 +106,41 @@ pub fn build(
     let needs = &loaded.project.requirements;
 
     let path = output_path(loaded, target, format, &compiled)?;
-    let folder = path.parent().expect("a file inside the output folder");
-    fs::create_dir_all(folder).with_context(|| format!("cannot create {}", folder.display()))?;
+    let name = path.file_name().context("the file has no name")?;
+    let folder = path.parent().context("a file is always in a folder")?;
     // An unfinished file must never look like a finished one.
-    let unfinished =
-        path.with_file_name(format!("{}.unfinished", path.file_name().unwrap_or_default().to_string_lossy()));
+    let workshop = folder.join(".unfinished");
+    let explain = || format!("cannot create {}", workshop.display());
+    if workshop.exists() {
+        fs::remove_dir_all(&workshop).with_context(explain)?;
+    }
+    fs::create_dir_all(&workshop).with_context(explain)?;
+    let unfinished = workshop.join(name);
     let mut unpacked = 0;
     let mut progress = |done: u64, total: u64| {
         unpacked = total;
         progress(done, total);
     };
+    let signer = Signer::new(loaded, target.os);
+    let signer = signer.as_ref();
     let result = match format {
+        Format::Installer if target.os == Os::Macos => {
+            macos_installer(compiled, runtimes.read(target)?, level, signer, &workshop, &mut progress)
+                .and_then(|(_, tree)| packages::zip(create(&unfinished)?, &tree, &mut |_| {}))
+                .and_then(finish)
+        }
         Format::Installer => {
             let mut runtime = runtimes.read(target)?;
             if target.os == Os::Windows {
                 runtime = windows::brand(&runtime, &compiled.manifest.app, compiled.icon.as_ref())?;
             }
-            if target.os == Os::Macos {
-                write_bundle(&unfinished, runtime, compiled, level, &mut progress)
-            } else {
-                write_program(&unfinished, &runtime, compiled, level, &mut progress)
-            }
+            write_program(&unfinished, &runtime, compiled, level, signer, &mut progress)
         }
         Format::Dmg => create(&unfinished)
             .and_then(|out| {
                 let installer = || {
-                    let (app, icon) = (compiled.manifest.app.clone(), compiled.icon.clone());
-                    let package = write_package(Vec::new(), compiled.clone(), level, &mut |_, _| {})?;
-                    macos::bundle(runtimes.read(target)?, package, &app, icon.as_ref())
+                    let runtime = runtimes.read(target)?;
+                    macos_installer(compiled.clone(), runtime, level, signer, &workshop, &mut |_, _| {})
                 };
                 packages::dmg::write(out, &compiled, installer, small, &mut progress)
             })
@@ -142,11 +151,27 @@ pub fn build(
         Format::Deb => packages::deb::write(&unfinished, &compiled, target, &needs.deb, small, &mut progress),
         Format::Rpm => packages::rpm::write(&unfinished, &compiled, target, &needs.rpm, small, &mut progress),
     };
-    if let Err(e) = result {
-        let _ = fs::remove_file(&unfinished);
-        return Err(e);
-    }
-    fs::rename(&unfinished, &path).with_context(|| format!("cannot write {}", path.display()))?;
+    // Archives cannot carry a signature, except for Linux, where it is a separate file.
+    let signed = match target.os {
+        Os::Windows => format == Format::Installer,
+        Os::Macos => format == Format::Dmg,
+        Os::Linux => true,
+    };
+    let result = result.and_then(|()| match signer.filter(|_| signed) {
+        Some(signer) => signer.sign(&unfinished),
+        None => Ok(()),
+    });
+    // The program for signing may have created further files, such as a separate signature.
+    let result = result.and_then(|()| {
+        for entry in fs::read_dir(&workshop)? {
+            let from = entry?.path();
+            let to = folder.join(from.file_name().unwrap_or_default());
+            fs::rename(&from, &to).with_context(|| format!("cannot write {}", to.display()))?;
+        }
+        Ok(())
+    });
+    let _ = fs::remove_dir_all(&workshop);
+    result?;
     Ok(Built { target, format, size: path.metadata()?.len(), path, unpacked })
 }
 
@@ -156,11 +181,18 @@ fn write_program(
     runtime: &[u8],
     compiled: Compiled,
     level: Level,
+    signer: Option<&Signer>,
     progress: &mut dyn FnMut(u64, u64),
 ) -> Result<()> {
+    let windows = compiled.manifest.platform.is_some_and(|p| p.os == Os::Windows);
+    let folder = path.parent().context("a file is always in a folder")?;
+    let sign = |looks: &[u8]| match signer.filter(|_| windows) {
+        Some(signer) => signer.sign_program(&[runtime, looks].concat(), folder).map(Some),
+        None => Ok(None),
+    };
     let mut out = create(path)?;
     out.write_all(runtime)?;
-    finish(write_package(out, compiled, level, progress)?)?;
+    finish(write_package(out, compiled, level, &sign, progress)?)?;
     #[cfg(unix)]
     {
         use std::os::unix::fs::PermissionsExt;
@@ -169,18 +201,20 @@ fn write_program(
     Ok(())
 }
 
-/// macOS: an application bundle inside of an archive.
-fn write_bundle(
-    path: &Path,
-    runtime: Vec<u8>,
+/// macOS: an application with its name.
+fn macos_installer(
     compiled: Compiled,
+    runtime: Vec<u8>,
     level: Level,
+    signer: Option<&Signer>,
+    folder: &Path,
     progress: &mut dyn FnMut(u64, u64),
-) -> Result<()> {
+) -> Result<(String, Tree)> {
     let (app, icon) = (compiled.manifest.app.clone(), compiled.icon.clone());
-    let package = write_package(Vec::new(), compiled, level, progress)?;
-    let (_, tree) = macos::bundle(runtime, package, &app, icon.as_ref())?;
-    finish(packages::zip(create(path)?, &tree, &mut |_| {})?)
+    let package = write_package(Vec::new(), compiled, level, &|_| Ok(None), progress)?;
+    let (name, tree) = macos::bundle(runtime, package, &app, icon.as_ref())?;
+    let tree = if let Some(signer) = signer { signer.sign_application(&name, tree, folder)? } else { tree };
+    Ok((name, tree))
 }
 
 fn create(path: &Path) -> Result<BufWriter<File>> {
@@ -193,11 +227,15 @@ fn finish(out: BufWriter<File>) -> Result<()> {
     file.sync_all().context("cannot write the installer")
 }
 
+/// Returns the signature for the uninstaller, whose package it gets.
+type Sign<'a> = dyn Fn(&[u8]) -> Result<Option<Vec<u8>>> + 'a;
+
 /// Compresses all files.
 fn write_package<W: Write>(
     out: W,
     compiled: Compiled,
     level: Level,
+    sign: &Sign,
     progress: &mut dyn FnMut(u64, u64),
 ) -> Result<W> {
     let Compiled { mut manifest, icon, banner, groups, software, .. } = compiled;
@@ -224,6 +262,10 @@ fn write_package<W: Write>(
         .collect();
     let icon = pictures.iter().find(|(name, _)| *name == "icon").map(|(_, image)| image);
     let uninstaller = uninstaller(&manifest, icon)?;
+    if let Some(signature) = sign(&uninstaller)? {
+        let source = Source { name: "signature".into(), content: Content::Bytes(signature) };
+        manifest.uninstaller_signature = writer.add_group(&[source], &mut |_| {})?.pop();
+    }
     sources.push(Source { name: "uninstaller".into(), content: Content::Bytes(uninstaller) });
     // Linux desktops want the icon as a file of its own.
     let icon_file = icon.filter(|_| manifest.platform.is_some_and(|p| p.os == Os::Linux));

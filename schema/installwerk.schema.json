@@ -152,6 +152,15 @@
         "url": null
       }
     },
+    "signing": {
+      "description": "Programs that sign the finished files. Without a signature, the systems warn about unknown software.",
+      "$ref": "#/$defs/Signing",
+      "default": {
+        "windows": null,
+        "macos": null,
+        "linux": null
+      }
+    },
     "texts": {
       "description": "Replaces texts of the installer.\n\nPer language: `[texts.en]`. The command `installwerk texts` lists all of them.",
       "type": "object",
@@ -1509,6 +1518,37 @@
           "const": "scoop"
         }
       ]
+    },
+    "Signing": {
+      "description": "`{file}` stands for the file to be signed. Passwords belong into environment variables, for example\n`{env:CERTIFICATE_PASSWORD}`. For several steps, call a script of your own.",
+      "type": "object",
+      "properties": {
+        "windows": {
+          "description": "Command that signs programs for Windows. The installer and the uninstaller get a signature.\n\nFor example `signtool sign /a /fd sha256 /tr http://timestamp.digicert.com /td sha256 \"{file}\"`.",
+          "type": [
+            "string",
+            "null"
+          ],
+          "default": null
+        },
+        "macos": {
+          "description": "Command that signs applications and disk images for macOS.\n\nFor example `codesign --force --options runtime --timestamp --sign \"Developer ID\" \"{file}\"`.",
+          "type": [
+            "string",
+            "null"
+          ],
+          "default": null
+        },
+        "linux": {
+          "description": "Command that signs the files for Linux.\n\nFor example `gpg --batch --detach-sign \"{file}\"`.",
+          "type": [
+            "string",
+            "null"
+          ],
+          "default": null
+        }
+      },
+      "additionalProperties": false
     }
   }
 }

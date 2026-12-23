@@ -151,7 +151,8 @@ impl<W: Write> Image<W> {
         for value in [0, self.sectors, 0] {
             table.extend(value.to_be_bytes());
         }
-        for value in [PART as u32 / SECTOR as u32 + 8, 0, 0, 0, 0, 0, 0, 0] {
+        // The second number stands for the whole disk instead of one of its partitions.
+        for value in [PART as u32 / SECTOR as u32 + 8, 0xffff_fffe, 0, 0, 0, 0, 0, 0] {
             table.extend(value.to_be_bytes());
         }
         checksum(&mut table, disk);
@@ -176,8 +177,15 @@ impl<W: Write> Image<W> {
              \t\t\t\t<key>Data</key>\n\t\t\t\t<data>\n{}\t\t\t\t</data>\n\
              \t\t\t\t<key>ID</key>\n\t\t\t\t<string>0</string>\n\
              \t\t\t\t<key>Name</key>\n\t\t\t\t<string>{name}</string>\n\t\t\t</dict>\n\
+             \t\t</array>\n\t\t<key>plst</key>\n\t\t<array>\n\t\t\t<dict>\n\
+             \t\t\t\t<key>Attributes</key>\n\t\t\t\t<string>0x0050</string>\n\
+             \t\t\t\t<key>Data</key>\n\t\t\t\t<data>\n{}\t\t\t\t</data>\n\
+             \t\t\t\t<key>ID</key>\n\t\t\t\t<string>0</string>\n\
+             \t\t\t\t<key>Name</key>\n\t\t\t\t<string></string>\n\t\t\t</dict>\n\
              \t\t</array>\n\t</dict>\n</dict>\n</plist>\n",
-            base64(&table)
+            base64(&table),
+            // The list of partitions must be there, although there are none.
+            base64(&[0; 1032])
         );
         self.out.write_all(list.as_bytes())?;
 
@@ -196,7 +204,7 @@ impl<W: Write> Image<W> {
         end.extend((list.len() as u64).to_be_bytes());
         end.extend([0; 120]);
         checksum(&mut end, crc32fast::hash(&disk.to_be_bytes()));
-        end.extend(1u32.to_be_bytes());
+        end.extend(2u32.to_be_bytes());
         end.extend(self.sectors.to_be_bytes());
         end.extend([0; 12]);
         self.out.write_all(&end)?;
