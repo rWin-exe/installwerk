@@ -1,7 +1,7 @@
 //! What macOS and Linux have in common.
 
 use crate::elevate::{Reader, Writer};
-use anyhow::{Context, Result};
+use anyhow::{Context, Result, ensure};
 use installwerk_core::record::Item;
 use std::{
     ffi::{CStr, CString, OsStr},
@@ -240,5 +240,116 @@ pub fn give_to_user(path: &Path) {
         && path.starts_with(&home)
     {
         let _ = std::os::unix::fs::lchown(path, Some(user), Some(group));
+    }
+}
+
+/// Loads a file over an encrypted connection. The usual programs of the system do that, which saves every
+/// installer an encryption library of its own. `step` receives finished and total bytes; zero means unknown.
+pub fn fetch(url: &str, target: &Path, step: &mut dyn FnMut(u64, u64) -> Result<()>) -> Result<()> {
+    use std::process::{Command, Stdio};
+    ensure!(url.starts_with("https://"), "only encrypted connections are allowed");
+    let quiet = |mut command: Command| {
+        command.stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::piped()).spawn()
+    };
+    let mut curl = Command::new("curl");
+    curl.args([
+        "--fail",
+        "--silent",
+        "--show-error",
+        "--location",
+        "--retry",
+        "2",
+        "--connect-timeout",
+        "20",
+    ]);
+    curl.args(["--proto", "=https", "--proto-redir", "=https", "--output"]).arg(target).arg(url);
+    let mut child = quiet(curl).or_else(|_| {
+        let mut wget = Command::new("wget");
+        wget.args(["--quiet", "--https-only", "--tries=2", "--timeout=20", "-O"]).arg(target).arg(url);
+        quiet(wget)
+    });
+    let child = child.as_mut().map_err(|_| anyhow::anyhow!("neither curl nor wget is installed"))?;
+    let status = loop {
+        if let Some(status) = child.try_wait()? {
+            break status;
+        }
+        if let Err(e) = step(target.metadata().map_or(0, |m| m.len()), 0) {
+            let _ = child.kill();
+            let _ = child.wait();
+            return Err(e);
+        }
+        std::thread::sleep(std::time::Duration::from_millis(100));
+    };
+    let mut message = String::new();
+    if let Some(mut errors) = child.stderr.take() {
+        let _ = io::Read::read_to_string(&mut errors, &mut message);
+    }
+    ensure!(status.success(), "cannot load {url}: {}", message.trim());
+    Ok(())
+}
+
+/// Signatures of single files are only known on Windows.
+pub fn signed_by(_: &Path) -> Option<String> {
+    None
+}
+
+pub fn registry_text(_: &str, _: &str) -> Option<String> {
+    None
+}
+
+/// The folder in which temporary files are created.
+pub fn private_base() -> PathBuf {
+    std::env::temp_dir()
+}
+
+/// Only the current user can enter this folder.
+pub fn create_private(path: &Path) -> io::Result<()> {
+    std::fs::DirBuilder::new().mode(0o700).create(path)
+}
+
+/// Nothing to do: the folder of the file is private already.
+pub struct Protected;
+
+pub fn protect(_: &Path) -> io::Result<Protected> {
+    Ok(Protected)
+}
+
+/// Runs the installer of another program and returns its result.
+pub fn run_installer(path: &Path, args: &[String]) -> Result<i32> {
+    let mut command = if path.extension().is_some_and(|e| e == "pkg") {
+        ensure!(is_admin(), crate::engine::reason::Reason::NeedsAdmin);
+        let mut command = std::process::Command::new("/usr/sbin/installer");
+        command.arg("-pkg").arg(path).args(["-target", "/"]);
+        command
+    } else {
+        set_executable(path, true)?;
+        std::process::Command::new(path)
+    };
+    let status = command.args(args).stdin(std::process::Stdio::null()).status();
+    Ok(status.with_context(|| format!("cannot start {}", path.display()))?.code().unwrap_or(-1))
+}
+
+/// Letters stay invisible as long as this exists.
+pub struct HiddenTyping(Option<libc::termios>);
+
+pub fn hide_typing() -> HiddenTyping {
+    // SAFETY: the structure is plain data and only used if the terminal has filled it in.
+    unsafe {
+        let mut settings: libc::termios = std::mem::zeroed();
+        if libc::tcgetattr(libc::STDIN_FILENO, &mut settings) != 0 {
+            return HiddenTyping(None);
+        }
+        let hidden = libc::termios { c_lflag: settings.c_lflag & !libc::ECHO, ..settings };
+        libc::tcsetattr(libc::STDIN_FILENO, libc::TCSANOW, &hidden);
+        HiddenTyping(Some(settings))
+    }
+}
+
+impl Drop for HiddenTyping {
+    fn drop(&mut self) {
+        if let Some(settings) = &self.0 {
+            // SAFETY: restores what the terminal itself has reported.
+            unsafe { libc::tcsetattr(libc::STDIN_FILENO, libc::TCSANOW, settings) };
+        }
     }
 }

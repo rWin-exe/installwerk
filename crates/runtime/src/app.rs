@@ -3,10 +3,11 @@
 use crate::{
     args::{Action, Args, HELP, Mode},
     elevate,
-    engine::{self, Failed, Installer, Observer, reason::Reason},
+    engine::{self, Failed, Installer, Observer, action::Setting, reason::Reason},
     folders::Folders,
     gui::{self, NoWindow, Session},
     log::Log,
+    requirements::{self, PrivateFolder},
     sys,
     text::{self, Line},
 };
@@ -62,15 +63,30 @@ pub fn main() -> u8 {
     })
 }
 
+/// The command line asks for something that does not exist.
+#[derive(Debug)]
+struct Usage(String);
+
+impl std::fmt::Display for Usage {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(&self.0)
+    }
+}
+
+impl std::error::Error for Usage {}
+
 fn exit_code(error: &Error) -> u8 {
     if engine::is_damaged(error) {
         return code::DAMAGED;
+    }
+    if error.is::<Usage>() {
+        return code::USAGE;
     }
     match error.downcast_ref() {
         Some(Reason::Cancelled) => code::CANCELLED,
         Some(Reason::NeedsAdmin) => code::NEEDS_ADMIN,
         Some(Reason::Running(_)) => code::RUNNING,
-        Some(Reason::Newer(_) | Reason::Space { .. }) => code::IMPOSSIBLE,
+        Some(Reason::Newer(_) | Reason::Space { .. } | Reason::System(..)) => code::IMPOSSIBLE,
         _ => code::FAILED,
     }
 }
@@ -158,11 +174,8 @@ pub fn choices(args: &Args, manifest: &Manifest, previous: Option<&Record>) -> R
     let mut choices = Choices::suggested(manifest, previous);
     if let Some(scope) = args.scope {
         let allowed = &manifest.install.scopes;
-        anyhow::ensure!(
-            allowed.contains(&scope),
-            "this program can only be installed for {}",
-            name_of(allowed)
-        );
+        let problem = || Usage(format!("this program can only be installed for {}", name_of(allowed)));
+        anyhow::ensure!(allowed.contains(&scope), problem());
         if previous.is_some_and(|p| p.choices.scope != scope) {
             choices.folder = PathBuf::new();
         }
@@ -176,14 +189,42 @@ pub fn choices(args: &Args, manifest: &Manifest, previous: Option<&Record>) -> R
     let components: Vec<&str> = manifest.components.iter().map(|c| c.id.as_str()).collect();
     let options: Vec<&str> = manifest.options.iter().map(|o| o.id.as_str()).collect();
     if let Some(list) = &args.components {
-        list.apply(&mut choices.components, &components).map_err(|e| anyhow::anyhow!("--components: {e}"))?;
+        list.apply(&mut choices.components, &components).map_err(|e| Usage(format!("--components: {e}")))?;
         choices.components.extend(manifest.components.iter().filter(|c| c.required).map(|c| c.id.clone()));
     }
     if let Some(list) = &args.options {
-        list.apply(&mut choices.options, &options).map_err(|e| anyhow::anyhow!("--options: {e}"))?;
+        list.apply(&mut choices.options, &options).map_err(|e| Usage(format!("--options: {e}")))?;
     }
     choices.language = language(args, &manifest.languages, previous);
+    // Suggestions may mention folders such as the documents of the user.
+    let folders = Folders::of(&choices);
+    for question in manifest.questions() {
+        if choices.answers.get(&question.id) == Some(&question.default) {
+            choices.answers.insert(question.id.clone(), folders.fill(&question.default)?);
+        }
+    }
+    for (id, answer) in &args.answers {
+        let known: Vec<&str> = manifest.questions().map(|q| q.id.as_str()).collect();
+        let available = if known.is_empty() { "none".into() } else { known.join(", ") };
+        let problem = || Usage(format!("--answer: there is no question \"{id}\"; available: {available}"));
+        anyhow::ensure!(known.contains(&id.as_str()), problem());
+        choices.answers.insert(id.clone(), answer.clone());
+    }
     Ok(choices)
+}
+
+/// Without questions, everything has to be answered beforehand.
+fn ensure_answered(manifest: &Manifest, choices: &Choices) -> Result<()> {
+    let setting = Setting::new(manifest, choices, PathBuf::new());
+    let language = Language::new("en", &Default::default());
+    for question in manifest.forms.iter().filter(|f| setting.allows(&f.when)).flat_map(|f| &f.questions) {
+        let answer = choices.answers.get(&question.id).map_or("", String::as_str);
+        if let Some((msg, value)) = question.problem(answer) {
+            let text = language.fill(msg, &[("value", &value)]);
+            anyhow::bail!(Usage(format!("--answer {}=…: {text}", question.id)));
+        }
+    }
+    Ok(())
 }
 
 fn name_of(scopes: &[Scope]) -> &'static str {
@@ -230,8 +271,10 @@ fn install(args: &Args, package: Package, exe: PathBuf) -> Result<u8> {
     let previous = engine::installed(manifest)?;
     let choices = choices(args, manifest, previous.as_ref())?;
     let log = Log::create(args.log.clone().unwrap_or_else(|| Log::default_path(&manifest.app.id)));
-    let mut session = Session { package, exe, previous, choices, log, removing: false };
+    let save_answers = args.save_answers.clone();
+    let mut session = Session { package, exe, previous, choices, log, removing: false, save_answers };
     if args.action == Action::DryRun {
+        session.save_answers(&session.choices)?;
         print_plan(&session)?;
         return Ok(code::OK);
     }
@@ -253,17 +296,26 @@ fn install(args: &Args, package: Package, exe: PathBuf) -> Result<u8> {
     }
     let line = Line::new(&session.choices.language);
     let quiet = args.mode == Mode::Silent;
+    requirements::ensure_system(&session.package.manifest.requirements)?;
     if !quiet && !args.yes {
         match text::ask(&session)? {
             Some(choices) => session.choices = choices,
             None => return Ok(code::CANCELLED),
         }
+    } else {
+        ensure_answered(&session.package.manifest, &session.choices)?;
     }
+    session.save_answers(&session.choices)?;
     if session.choices.scope == Scope::Machine && !sys::is_admin() {
         if quiet {
             return Err(Reason::NeedsAdmin.into());
         }
-        return again_as_admin(&session.exe, &install_args(&session.choices));
+        // A file that only this user can read, because command lines are visible to everybody.
+        let folder = PrivateFolder::new()?;
+        let file = folder.0.join("answers.json");
+        std::fs::write(&file, serde_json::to_vec(&session.choices)?)?;
+        let args = ["--yes".to_owned(), format!("--answers={}", file.display())];
+        return again_as_admin(&session.exe, &args);
     }
     close_programs(&session)?;
     let observer: &dyn Observer = if quiet { &Quiet } else { &line };
@@ -296,6 +348,9 @@ fn print_plan(session: &Session) -> Result<()> {
         Installer { package: &session.package, runtime: &session.exe, observer: &Quiet, log: &session.log };
     let plan = installer.plan(choices)?;
     println!("Folder: {}", choices.folder.display());
+    for software in requirements::missing(&Setting::new(&session.package.manifest, choices, PathBuf::new())) {
+        println!("install  {}", software.name);
+    }
     for folder in &plan.folders {
         println!("create   {}", folder.display());
     }
@@ -320,7 +375,8 @@ fn uninstall(args: &Args, package: Package, exe: PathBuf, state: &Path) -> Resul
         ..record.choices.clone()
     };
     let log = Log::create(args.log.clone().unwrap_or_else(|| Log::default_path(&record.app.id)));
-    let mut session = Session { package, exe, previous: Some(record), choices, log, removing: true };
+    let mut session =
+        Session { package, exe, previous: Some(record), choices, log, removing: true, save_answers: None };
     if args.mode == Mode::Auto {
         if has_screen() {
             match gui::run(session) {
@@ -371,24 +427,6 @@ fn close_programs(session: &Session) -> Result<()> {
         return Err(Reason::Running(paths).into());
     }
     Ok(())
-}
-
-/// The answers of the user as command line.
-fn install_args(choices: &Choices) -> Vec<String> {
-    let list = |set: &std::collections::BTreeSet<String>| set.iter().cloned().collect::<Vec<_>>().join(",");
-    let scope = if choices.scope == Scope::Machine { "machine" } else { "user" };
-    let folder = choices.folder.to_string_lossy().into_owned();
-    let mut args = vec!["--yes".to_owned()];
-    for (name, value) in [
-        ("--scope", scope.to_owned()),
-        ("--folder", folder),
-        ("--components", list(&choices.components)),
-        ("--options", list(&choices.options)),
-        ("--language", choices.language.clone()),
-    ] {
-        args.push(format!("{name}={value}"));
-    }
-    args
 }
 
 /// In the terminal, `sudo` asks for the password.

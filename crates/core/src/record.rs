@@ -5,12 +5,12 @@
 
 use crate::{
     Manifest,
-    manifest::{App, Run, Scope},
+    manifest::{App, Kind, Run, Scope},
 };
 use anyhow::{Context, Result};
 use serde::{Deserialize, Serialize};
 use std::{
-    collections::BTreeSet,
+    collections::{BTreeMap, BTreeSet},
     io,
     path::{Path, PathBuf},
 };
@@ -24,6 +24,9 @@ pub struct Choices {
     pub components: BTreeSet<String>,
     pub options: BTreeSet<String>,
     pub language: String,
+    /// Answers to the questions of the project: ID and text.
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    pub answers: BTreeMap<String, String>,
 }
 
 impl Choices {
@@ -33,6 +36,7 @@ impl Choices {
             scope: manifest.install.scopes.first().copied().unwrap_or_default(),
             components: manifest.components.iter().filter(|c| c.selected).map(|c| c.id.clone()).collect(),
             options: manifest.options.iter().filter(|o| o.selected).map(|o| o.id.clone()).collect(),
+            answers: manifest.questions().map(|q| (q.id.clone(), q.default.clone())).collect(),
             ..Default::default()
         };
         if let Some(record) = previous {
@@ -45,10 +49,23 @@ impl Choices {
             choices.options.retain(|o| !record.known.contains(o));
             choices.options.extend(old.options.iter().cloned());
         }
+        for question in manifest.questions() {
+            let old = previous.and_then(|r| r.choices.answers.get(&question.id));
+            if let Some(old) = old.filter(|a| question.problem(a).is_none()) {
+                choices.answers.insert(question.id.clone(), old.clone());
+            }
+        }
         choices.components.retain(|c| manifest.components.iter().any(|m| m.id == *c));
         choices.components.extend(manifest.components.iter().filter(|c| c.required).map(|c| c.id.clone()));
         choices.options.retain(|o| manifest.options.iter().any(|m| m.id == *o));
         choices
+    }
+
+    /// The same without passwords, for everything that is written down.
+    pub fn without_secrets(&self, manifest: &Manifest) -> Choices {
+        let secret = |id: &String| manifest.questions().any(|q| q.id == *id && q.kind == Kind::Password);
+        let answers = self.answers.iter().filter(|(id, _)| !secret(id));
+        Choices { answers: answers.map(|(k, v)| (k.clone(), v.clone())).collect(), ..self.clone() }
     }
 }
 
@@ -57,6 +74,9 @@ impl Choices {
 pub enum Stage {
     #[default]
     Prepare,
+    /// Software of others that is needed as well.
+    Download,
+    Software,
     Files,
     System,
     Cleanup,
@@ -176,6 +196,33 @@ mod tests {
         assert_eq!(again.components, set(&["core", "new"]));
         assert_eq!(again.options, set(&["desktop"]));
         assert_eq!(again.folder, PathBuf::from("/somewhere"));
+    }
+
+    #[test]
+    fn answers_are_remembered_except_for_passwords() {
+        use crate::manifest::{Form, Question};
+        let question = |id: &str, kind, default: &str| Question {
+            id: id.into(),
+            kind,
+            default: default.into(),
+            ..Default::default()
+        };
+        let questions = vec![
+            question("port", Kind::Number, "80"),
+            question("host", Kind::Text, "localhost"),
+            question("secret", Kind::Password, ""),
+        ];
+        let forms = vec![Form { questions, ..Default::default() }];
+        let manifest = Manifest { forms, ..Default::default() };
+        let mut choices = Choices::suggested(&manifest, None);
+        assert_eq!(choices.answers["port"], "80");
+        choices.answers.insert("host".into(), "example.org".into());
+        choices.answers.insert("secret".into(), "hush".into());
+        choices.answers.insert("port".into(), "not a number".into());
+        let record = Record { choices: choices.without_secrets(&manifest), ..Default::default() };
+        assert!(!String::from_utf8(record.to_bytes()).unwrap().contains("hush"));
+        let again = Choices::suggested(&manifest, Some(&record));
+        assert_eq!((again.answers["host"].as_str(), again.answers["port"].as_str()), ("example.org", "80"));
     }
 
     #[test]

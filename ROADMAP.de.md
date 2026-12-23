@@ -16,8 +16,8 @@ gilt erst als fertig, wenn alles unter „Fertig, wenn“ auf echten Systemen ge
 | 4 | Überall bauen | fertig |
 | 5 | Systemintegration | fertig |
 | 6 | Studio, der visuelle Editor | fertig |
-| 7 | Voraussetzungen und eigene Seiten | in Arbeit |
-| 8 | Weitere Paketformate | offen |
+| 7 | Voraussetzungen und eigene Seiten | fertig |
+| 8 | Weitere Paketformate | in Arbeit |
 | 9 | Signaturen und Updates | offen |
 | 10 | Version 1.0 | offen |
 

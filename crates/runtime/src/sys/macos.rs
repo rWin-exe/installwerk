@@ -4,8 +4,9 @@ pub use super::unix::*;
 use crate::engine::action::{Action, Setting};
 use anyhow::{Context, Result, ensure};
 use installwerk_core::{
-    manifest::{Data, Place, Scope},
+    manifest::{Data, Place, Requirements, Scope},
     record::Item,
+    version,
 };
 use std::path::{Path, PathBuf};
 
@@ -51,6 +52,26 @@ pub fn launch(program: &Path, folder: &Path) -> std::io::Result<()> {
     }
 }
 
+/// Names of the needed and the installed system if the latter is too old.
+pub fn too_old(requirements: &Requirements) -> Option<(String, String)> {
+    let needed = requirements.macos.as_deref()?;
+    let output = std::process::Command::new("/usr/bin/sw_vers").arg("-productVersion").output().ok()?;
+    let found = String::from_utf8_lossy(&output.stdout).trim().to_owned();
+    let too_old = version::compare(&found, needed) == std::cmp::Ordering::Less;
+    (!found.is_empty() && too_old).then(|| (format!("macOS {needed}"), format!("macOS {found}")))
+}
+
+/// Memory of the computer in bytes.
+pub fn memory() -> Option<u64> {
+    let (mut bytes, mut size) = (0u64, size_of::<u64>());
+    // SAFETY: the name ends with zero and the result has the announced size.
+    let result = unsafe {
+        let name = c"hw.memsize".as_ptr();
+        libc::sysctlbyname(name, (&raw mut bytes).cast(), &mut size, std::ptr::null_mut(), 0)
+    };
+    (result == 0).then_some(bytes)
+}
+
 /// The architecture of the computer, even if this program runs in the translation for Intel programs.
 pub fn native_arch() -> installwerk_core::Arch {
     use installwerk_core::Arch;
@@ -76,8 +97,12 @@ pub fn integrate(setting: &Setting, _: &mut dyn FnMut(&Data) -> Result<Vec<u8>>)
     let everyone = setting.everyone();
     let library = if everyone { PathBuf::from("/Library") } else { home().join("Library") };
     let mut actions = Vec::new();
-    let file =
-        |path: PathBuf, text: String| Action::File { path, bytes: text.into_bytes(), executable: false };
+    let file = |path: PathBuf, text: String| Action::File {
+        path,
+        bytes: text.into_bytes(),
+        executable: false,
+        keep: false,
+    };
 
     let desktop = if everyone { invoking_user().map(|(_, _, home)| home) } else { Some(home()) };
     for (i, s) in m.shortcuts.iter().filter(|s| setting.allows(&s.when)).enumerate() {

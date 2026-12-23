@@ -10,7 +10,7 @@ use super::{
 use crate::{folders::Folders, log::Log, sys};
 use anyhow::{Context, Result, ensure};
 use installwerk_core::{
-    Manifest, Platform,
+    Manifest, Os, Platform,
     manifest::{Run, When},
     record::{Choices, Item},
 };
@@ -30,7 +30,7 @@ pub struct Setting<'a> {
     pub platform: Platform,
 }
 
-impl Setting<'_> {
+impl<'a> Setting<'a> {
     pub fn allows(&self, when: &When) -> bool {
         when.allows(self.platform, &self.choices.components, &self.choices.options)
     }
@@ -41,6 +41,11 @@ impl Setting<'_> {
 
     pub fn language(&self) -> &str {
         &self.choices.language
+    }
+
+    pub fn new(manifest: &'a Manifest, choices: &'a Choices, state: PathBuf) -> Self {
+        let platform = Platform::new(Os::current(), Some(sys::native_arch()));
+        Setting { manifest, choices, folders: Folders::of(choices), state, platform }
     }
 
     /// Program and arguments with real paths. Names without folder mean programs of the system.
@@ -62,6 +67,8 @@ pub enum Action {
         path: PathBuf,
         bytes: Vec<u8>,
         executable: bool,
+        /// Belongs to the user as soon as it exists.
+        keep: bool,
     },
     #[cfg(unix)]
     Link {
@@ -93,6 +100,8 @@ pub enum Action {
         undo: Option<Run>,
         optional: bool,
         folder: PathBuf,
+        /// The command as the project describes it. Unlike the real one it cannot contain passwords.
+        shown: String,
     },
 }
 
@@ -100,6 +109,7 @@ impl Action {
     /// What the record remembers.
     pub fn item(&self) -> Option<Item> {
         Some(match self {
+            Action::File { path, keep: true, .. } => Item::Keep(path.clone()),
             Action::File { path, .. } => Item::File(path.clone()),
             #[cfg(unix)]
             Action::Link { path, .. } => Item::File(path.clone()),
@@ -132,7 +142,7 @@ impl Action {
             return Ok(());
         }
         match self {
-            Action::File { path, bytes, executable } => {
+            Action::File { path, bytes, executable, .. } => {
                 make_room(journal, path)?;
                 retry(|| fs::write(path, bytes)).map_err(|e| explain(e, "write", path))?;
                 sys::set_executable(path, *executable).map_err(|e| explain(e, "change", path))?;
@@ -182,11 +192,11 @@ impl Action {
                 }])?;
                 service.install().with_context(|| format!("cannot set up the service {}", service.name))?;
             }
-            Action::Run { run, undo, optional, folder } => {
+            Action::Run { run, undo, optional, folder, shown } => {
                 if let Some(undo) = undo {
                     journal.announce([Change::Ran(undo.clone())])?;
                 }
-                log.write(format!("running {} {:?}", run.program, run.args));
+                log.write(format!("running {shown}"));
                 match run_and_wait(run, folder) {
                     Ok(()) => {}
                     Err(e) if *optional => log.write(format!("ignored: {e:#}")),
@@ -207,6 +217,7 @@ impl Action {
 impl Action {
     fn is_present(&self) -> bool {
         match self {
+            Action::File { path, keep: true, .. } => path.symlink_metadata().is_ok(),
             #[cfg(windows)]
             Action::SearchPath { folder, everyone } => sys::has_search_path(folder, *everyone),
             #[cfg(unix)]

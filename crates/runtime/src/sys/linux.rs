@@ -6,8 +6,9 @@ use anyhow::{Context, Result, ensure};
 use installwerk_core::{
     Text,
     lang::{self, Msg},
-    manifest::{Data, FileType, Place, Scope},
+    manifest::{Data, FileType, Place, Requirements, Scope},
     record::Item,
+    version,
 };
 use std::path::{Path, PathBuf};
 
@@ -81,6 +82,23 @@ pub fn native_arch() -> installwerk_core::Arch {
     installwerk_core::Arch::compiled()
 }
 
+/// Names of the needed and the installed system if the latter is too old. The version of the C library is the
+/// best measure, because it decides whether programs can be started at all.
+pub fn too_old(requirements: &Requirements) -> Option<(String, String)> {
+    // SAFETY: the function has no preconditions and returns a constant text.
+    let found = unsafe { std::ffi::CStr::from_ptr(libc::gnu_get_libc_version()) }.to_string_lossy();
+    let needed = requirements.glibc.as_deref()?;
+    let name = |version: &str| format!("Linux (glibc {version})");
+    (version::compare(&found, needed) == std::cmp::Ordering::Less).then(|| (name(needed), name(&found)))
+}
+
+/// Memory of the computer in bytes.
+pub fn memory() -> Option<u64> {
+    let text = std::fs::read_to_string("/proc/meminfo").ok()?;
+    let line = text.lines().find_map(|l| l.strip_prefix("MemTotal:"))?;
+    Some(line.trim().trim_end_matches("kB").trim().parse::<u64>().ok()? * 1024)
+}
+
 /// Integration according to the freedesktop specifications.
 pub fn integrate(setting: &Setting, read: &mut dyn FnMut(&Data) -> Result<Vec<u8>>) -> Result<Vec<Action>> {
     let m = setting.manifest;
@@ -88,13 +106,17 @@ pub fn integrate(setting: &Setting, read: &mut dyn FnMut(&Data) -> Result<Vec<u8
     let user = !setting.everyone();
     let share = if user { xdg("XDG_DATA_HOME", ".local/share") } else { "/usr/local/share".into() };
     let mut actions = Vec::new();
-    let file =
-        |path: PathBuf, text: String| Action::File { path, bytes: text.into_bytes(), executable: false };
+    let file = |path: PathBuf, text: String| Action::File {
+        path,
+        bytes: text.into_bytes(),
+        executable: false,
+        keep: false,
+    };
 
     let mut icon = String::new();
     if let Some(data) = &m.icon_file {
         let path = share.join(format!("icons/hicolor/256x256/apps/{id}.png"));
-        actions.push(Action::File { path, bytes: read(data)?, executable: false });
+        actions.push(Action::File { path, bytes: read(data)?, executable: false, keep: false });
         icon = id.to_owned();
     }
 
@@ -162,7 +184,7 @@ pub fn integrate(setting: &Setting, read: &mut dyn FnMut(&Data) -> Result<Vec<u8
         match (s.place, &desktop) {
             (Place::Desktop, Some(desktop)) if desktop.is_dir() || user => {
                 let path = desktop.join(format!("{name}.desktop"));
-                actions.push(Action::File { path, bytes: text.into_bytes(), executable: true });
+                actions.push(Action::File { path, bytes: text.into_bytes(), executable: true, keep: false });
             }
             (Place::Autostart, _) => actions.push(file(autostart.join(format!("{id}-{i}.desktop")), text)),
             _ => {}

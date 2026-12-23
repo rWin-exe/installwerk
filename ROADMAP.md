@@ -16,8 +16,8 @@ finished only when everything under "Done when" has been checked on real systems
 | 4 | Build anywhere | done |
 | 5 | System integration | done |
 | 6 | Studio, the visual editor | done |
-| 7 | Requirements and custom pages | in progress |
-| 8 | More package formats | open |
+| 7 | Requirements and custom pages | done |
+| 8 | More package formats | in progress |
 | 9 | Signing and updates | open |
 | 10 | Version 1.0 | open |
 
@@ -162,11 +162,11 @@ wizard can be completed without a mouse.
 
 ### 7 · Requirements and custom pages
 
-- [ ] Detect, download, verify and install required software; catalogue of common ones
-- [ ] Minimum system version, memory and disk space with clear messages
-- [ ] Custom pages: text, number, password, choice, folder, checkbox, with validation
-- [ ] Answers file: save, reuse, generate a template
-- [ ] Settings written into INI, JSON and TOML files or templates
+- [x] Detect, download, verify and install required software; catalogue of common ones
+- [x] Minimum system version, memory and disk space with clear messages
+- [x] Custom pages: text, number, password, choice, folder, file, checkbox, with validation
+- [x] Answers file: save, reuse, generate a template
+- [x] Answers and folders filled into configuration files of any text format
 
 ### 8 · More package formats
 

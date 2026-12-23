@@ -3,12 +3,17 @@
 use crate::{
     app::default_folder,
     elevate::{self, Answer, Order},
-    engine::{self, Failed, Installer, Observer, reason::Reason},
+    engine::{
+        self, Failed, Installer, Observer,
+        action::Setting,
+        reason::{Reason, Trouble},
+    },
     folders::Folders,
     log::Log,
+    requirements::{self, Lack},
     sys,
 };
-use anyhow::Error;
+use anyhow::{Context as _, Error};
 use installwerk_core::{
     Manifest,
     container::Package,
@@ -20,7 +25,7 @@ use installwerk_ui::{
     dialogs::{self, Pick},
     egui::Context,
     shell::{self, Options, View},
-    wizard::{Host, Installed, Job, Outcome, Pictures, Purpose, Wizard, Work, window_size},
+    wizard::{Browse, Host, Installed, Job, Outcome, Pictures, Purpose, Wizard, Work, window_size},
 };
 use std::{
     cell::RefCell,
@@ -44,6 +49,17 @@ pub struct Session {
     pub log: Log,
     /// This is the uninstaller.
     pub removing: bool,
+    /// Where to write all answers, so that they can be used again.
+    pub save_answers: Option<PathBuf>,
+}
+
+impl Session {
+    pub fn save_answers(&self, choices: &Choices) -> anyhow::Result<()> {
+        let Some(file) = &self.save_answers else { return Ok(()) };
+        let choices = choices.without_secrets(&self.package.manifest);
+        std::fs::write(file, serde_json::to_vec_pretty(&choices)?)
+            .with_context(|| format!("cannot write {}", file.display()))
+    }
 }
 
 /// The window could not be opened. Nothing has happened, so the terminal can take over.
@@ -155,11 +171,19 @@ impl Shared {
 
 impl Observer for Shared {
     fn stage(&self, stage: Stage) {
-        self.change(true, |w| w.stage = stage);
+        self.change(true, |w| (w.stage, w.fraction) = (stage, 0.0));
+    }
+
+    fn about(&self, name: &str) {
+        self.change(true, |w| name.clone_into(&mut w.about));
     }
 
     fn progress(&self, done: u64, total: u64) {
-        self.change(false, |w| w.fraction = if total == 0 { 1.0 } else { done as f32 / total as f32 });
+        // Without a total, a download has only begun; everything else has nothing left to do.
+        let unknown = |stage| if stage == Stage::Download { 0.0 } else { 1.0 };
+        self.change(false, |w| {
+            w.fraction = if total == 0 { unknown(w.stage) } else { done as f32 / total as f32 };
+        });
     }
 
     fn cancelled(&self) -> bool {
@@ -198,6 +222,18 @@ impl Host for Real {
             .or_insert_with(|| folder.ancestors().find(|p| p.is_dir()).and_then(sys::free_space))
     }
 
+    fn lacks(&self, language: &Language) -> Vec<(String, bool)> {
+        lacks(&self.session.package.manifest, language)
+    }
+
+    fn missing_software(&self, choices: &Choices) -> Vec<String> {
+        if self.session.removing {
+            return Vec::new();
+        }
+        let setting = Setting::new(&self.session.package.manifest, choices, PathBuf::new());
+        requirements::missing(&setting).iter().map(|s| s.name.clone()).collect()
+    }
+
     fn problem_with(&self, folder: &Path, scope: Scope, language: &Language) -> Option<String> {
         let machine = scope == Scope::Machine;
         let mut known = self.problems.borrow_mut();
@@ -209,16 +245,19 @@ impl Host for Real {
         dialogs::available()
     }
 
-    fn browse(&mut self, current: &Path, ctx: &Context) {
+    fn browse(&mut self, what: Browse, current: &Path, ctx: &Context) {
         let start = current.ancestors().find(|p| p.is_dir()).unwrap_or(Path::new("")).to_owned();
         let name =
             self.session.package.manifest.install.user_folder.rsplit('/').next().unwrap_or("").to_owned();
         let (picked, ctx) = (Arc::clone(&self.picked), ctx.clone());
-        dialogs::pick(Pick::Folder, start, move |folder| {
+        let kind = if what == Browse::File { Pick::File(&[]) } else { Pick::Folder };
+        dialogs::pick(kind, start, move |path| {
             // People choose the place for the program, not a folder that only belongs to it.
-            let own = name.contains('{') || folder.file_name().is_some_and(|f| *f == *name);
-            let folder = if own { folder } else { folder.join(name) };
-            *picked.lock().unwrap_or_else(|e| e.into_inner()) = Some(folder);
+            let complete = what != Browse::Installation
+                || name.contains('{')
+                || path.file_name().is_some_and(|f| *f == *name);
+            let path = if complete { path } else { path.join(name) };
+            *picked.lock().unwrap_or_else(|e| e.into_inner()) = Some(path);
             ctx.request_repaint();
         });
     }
@@ -231,6 +270,9 @@ impl Host for Real {
         *self.shared.ctx.lock().unwrap_or_else(|e| e.into_inner()) = Some(ctx.clone());
         if let Job::Install(choices) = &job {
             self.choices = choices.clone();
+            if let Err(e) = self.session.save_answers(choices) {
+                self.session.log.write(format!("{e:#}"));
+            }
         }
         let (session, shared) = (Arc::clone(&self.session), Arc::clone(&self.shared));
         let language = Language::new(&self.choices.language, &session.package.manifest.texts);
@@ -357,6 +399,7 @@ fn as_admin(
     let prompt = language.fill(Msg::AdminPrompt, &[("name", &session.package.manifest.app.name)]);
     let mut observe = |answer| match answer {
         Answer::Stage(stage) => shared.stage(stage),
+        Answer::About(name) => shared.about(&name),
         Answer::Progress { done, total } => shared.progress(done, total),
         Answer::Log(line) => session.log.write(line),
         _ => {}
@@ -380,6 +423,20 @@ fn check_folder(folder: &Path, scope: Scope) -> Option<Reason> {
     }
     // Shared installations are written with administrator rights, whatever this process may do.
     (scope == Scope::User && !sys::is_writable(existing)).then(|| Reason::Access(existing.to_owned()))
+}
+
+/// Why the program does not fit this computer, and whether that is final.
+pub fn lacks(manifest: &Manifest, language: &Language) -> Vec<(String, bool)> {
+    let explain = |lack: &Lack| match lack {
+        Lack::System(needed, found) => {
+            (language.fill(Msg::ErrorSystem, &[("needed", needed), ("found", found)]), true)
+        }
+        Lack::Memory(needed, found) => {
+            let (needed, found) = (language.size(*needed), language.size(*found));
+            (language.fill(Msg::ErrorMemory, &[("needed", &needed), ("found", &found)]), false)
+        }
+    };
+    requirements::lacks(&manifest.requirements).iter().map(explain).collect()
 }
 
 /// Explains an error in the language of the user.
@@ -407,5 +464,16 @@ fn message(reason: &Reason, manifest: &Manifest, language: &Language) -> String 
         Reason::Folder(_) => language.get(Msg::ErrorFolder).to_owned(),
         Reason::NeedsAdmin => language.get(Msg::ErrorAdmin).to_owned(),
         Reason::Running(_) => language.fill(Msg::RunningTitle, &[("name", &manifest.app.name)]),
+        Reason::System(needed, found) => {
+            language.fill(Msg::ErrorSystem, &[("needed", needed), ("found", found)])
+        }
+        Reason::Software(name, trouble) => {
+            let reason = match trouble {
+                Trouble::Download => language.get(Msg::ErrorDownload).to_owned(),
+                Trouble::Signature => language.get(Msg::ErrorSignature).to_owned(),
+                Trouble::Code(code) => code.to_string(),
+            };
+            language.fill(Msg::ErrorSoftware, &[("name", name), ("reason", &reason)])
+        }
     }
 }

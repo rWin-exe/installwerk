@@ -17,6 +17,9 @@ setup --silent --folder "/opt/notes" --components "+docs,-examples"
 | `--components LIST` | `a,b` selects exactly these components, `+a,-b` changes the suggestion |
 | `--options LIST` | Options, same notation |
 | `--language CODE` | Language, for example `en` or `de` |
+| `--answer ID=VALUE` | Answer to a question of the program; can be repeated |
+| `--answers FILE` | Take all answers from a file |
+| `--save-answers FILE` | Write all answers except for passwords into a file |
 | `--log PATH` | Write the log to this file |
 | `--dry-run` | Show what would be done without changing anything |
 | `--list` | List the contents |
@@ -35,10 +38,33 @@ setup --silent --folder "/opt/notes" --components "+docs,-examples"
 | 2 | Wrong command line |
 | 3 | Cancelled |
 | 4 | Administrator rights are needed |
-| 5 | Not possible on this computer: newer version installed or not enough space |
+| 5 | Not possible on this computer: it is too old, there is not enough space, or a newer version is installed |
 | 6 | The file is damaged or incomplete |
 | 7 | The program is still open and did not close when asked to |
 | 10 | Success, but the computer has to be restarted |
+
+## Files with answers
+
+`--save-answers` writes down everything that was decided, either in the window or on the command line. With
+`--dry-run` nothing gets installed, which is the easiest way to get a template:
+
+```sh
+setup --dry-run --save-answers answers.json
+setup --silent --answers answers.json --answer password=…
+```
+
+```json
+{
+  "scope": "user",
+  "folder": "",
+  "components": ["program", "manual"],
+  "options": ["shortcut-desktop"],
+  "language": "en",
+  "answers": { "port": "8080" }
+}
+```
+
+Everything can be left out; the suggestion applies then. Options on the command line have priority.
 
 ## Administrator rights
 

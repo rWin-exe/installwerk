@@ -6,7 +6,7 @@
 use installwerk_core::{
     Manifest, Text,
     lang::{self, Language, Msg},
-    manifest::{Choice, Component, Data, Entry, Scope, Style, When},
+    manifest::{Alternative, Choice, Component, Data, Entry, Form, Kind, Question, Scope, Style, When},
     record::{Choices, Stage},
 };
 use installwerk_testing::compare;
@@ -14,7 +14,7 @@ use installwerk_ui::{
     egui::{Context, Theme},
     offscreen::Offscreen,
     shell::View,
-    wizard::{Host, Installed, Job, Outcome, Page, Pictures, Purpose, Wizard, Work, window_size},
+    wizard::{Browse, Host, Installed, Job, Outcome, Page, Pictures, Purpose, Wizard, Work, window_size},
 };
 use std::{
     fs::File,
@@ -30,6 +30,8 @@ struct Fake {
     jobs: Vec<Job>,
     launched: bool,
     open: Vec<String>,
+    lacks: Vec<(String, bool)>,
+    software: Vec<String>,
     closed: bool,
 }
 
@@ -43,13 +45,19 @@ impl Host for Fake {
     fn free_space(&self, _: &Path) -> Option<u64> {
         Some(182_400_000_000)
     }
+    fn lacks(&self, _: &Language) -> Vec<(String, bool)> {
+        self.lacks.clone()
+    }
+    fn missing_software(&self, _: &Choices) -> Vec<String> {
+        self.software.clone()
+    }
     fn problem_with(&self, folder: &Path, _: Scope, language: &Language) -> Option<String> {
         folder.starts_with("/forbidden").then(|| language.fill(Msg::ErrorAccess, &[("path", "/forbidden")]))
     }
     fn can_browse(&self) -> bool {
         true
     }
-    fn browse(&mut self, _: &Path, _: &Context) {}
+    fn browse(&mut self, _: Browse, _: &Path, _: &Context) {}
     fn browsed(&mut self) -> Option<PathBuf> {
         None
     }
@@ -160,6 +168,17 @@ struct Scene {
 
 impl Scene {
     fn new(manifest: Manifest, purpose: Purpose, theme: Theme, scale: f32, language: &str) -> Scene {
+        Self::with_host(manifest, purpose, theme, scale, language, Fake::default())
+    }
+
+    fn with_host(
+        manifest: Manifest,
+        purpose: Purpose,
+        theme: Theme,
+        scale: f32,
+        language: &str,
+        host: Fake,
+    ) -> Scene {
         let size = window_size(&manifest, &purpose);
         let screen = Offscreen::new(size, scale, theme);
         let mut choices = Choices::suggested(&manifest, None);
@@ -167,8 +186,7 @@ impl Scene {
         choices.folder = Fake::default().default_folder(Scope::User);
         let banner = manifest.app.copyright.contains("banner").then(|| picture("banner.png")).flatten();
         let pictures = Pictures { icon: picture("icon.png"), banner };
-        let wizard =
-            Wizard::new(&screen.ctx, Arc::new(manifest), pictures, purpose, choices, Fake::default());
+        let wizard = Wizard::new(&screen.ctx, Arc::new(manifest), pictures, purpose, choices, host);
         screen.ctx.set_theme(theme);
         Scene { screen, wizard }
     }
@@ -219,7 +237,7 @@ fn guided_pages() {
 #[test]
 fn progress_and_results() {
     let mut scene = Scene::new(manifest(), fresh(), Theme::Light, 1.0, "en");
-    scene.wizard.host.work = Work { stage: Stage::Files, fraction: 0.62, result: None };
+    scene.wizard.host.work = Work { stage: Stage::Files, fraction: 0.62, ..Default::default() };
     scene.wizard.show(Page::Progress);
     scene.compare("progress-light-en");
     scene.wizard.host.work.result = Some(Outcome::Done { restart: false });
@@ -246,11 +264,90 @@ fn questions_in_between() {
     scene.wizard.ask_about(vec!["notes".into()]);
     scene.compare("running-light-en");
     let mut scene = Scene::new(manifest(), fresh(), Theme::Dark, 1.0, "de");
-    scene.wizard.host.work = Work { stage: Stage::Files, fraction: 0.3, result: None };
+    scene.wizard.host.work = Work { stage: Stage::Files, fraction: 0.3, ..Default::default() };
     scene.wizard.show(Page::Progress);
     scene.settle();
     assert!(!scene.wizard.close_requested());
     scene.compare("cancel-dark-de");
+}
+
+fn questions() -> Form {
+    let question = |id: &str, kind, label: Text, help: Text| Question {
+        id: id.into(),
+        kind,
+        label,
+        help,
+        required: true,
+        ..Default::default()
+    };
+    let size = |value: &str, label: Text| Alternative { value: value.into(), label };
+    Form {
+        title: text("Your server", "Dein Server"),
+        text: text("Where the notes are synchronised.", "Womit die Notizen abgeglichen werden."),
+        questions: vec![
+            question(
+                "host",
+                Kind::Text,
+                text("Address", "Adresse"),
+                text("Without https://", "Ohne https://"),
+            ),
+            Question { max: Some(65535), ..question("port", Kind::Number, "Port".into(), Text::default()) },
+            question("password", Kind::Password, text("Password", "Passwort"), Text::default()),
+            Question {
+                choices: vec![
+                    size("daily", text("Every day", "Jeden Tag")),
+                    size("hourly", text("Every hour", "Jede Stunde")),
+                ],
+                ..question("rhythm", Kind::Choice, text("How often?", "Wie oft?"), Text::default())
+            },
+            question(
+                "encrypt",
+                Kind::Checkbox,
+                text("Encrypt everything", "Alles verschlüsseln"),
+                text("Recommended", "Empfohlen"),
+            ),
+        ],
+        ..Default::default()
+    }
+}
+
+#[test]
+fn questions_of_the_project() {
+    let mut m = manifest();
+    m.forms.push(questions());
+    for (theme, language) in [(Theme::Light, "en"), (Theme::Dark, "de")] {
+        let mut scene = Scene::new(m.clone(), fresh(), theme, 1.0, language);
+        for (id, answer) in [
+            ("host", "notes.example"),
+            ("port", "99999"),
+            ("password", "secret"),
+            ("rhythm", "daily"),
+            ("encrypt", "true"),
+        ] {
+            scene.wizard.answer(id, answer);
+        }
+        scene.wizard.show(Page::Form(0));
+        scene.compare(&format!("form-{}-{language}", if theme == Theme::Dark { "dark" } else { "light" }));
+    }
+}
+
+#[test]
+fn what_people_should_know_beforehand() {
+    let host = |lacks: &[(&str, bool)]| Fake {
+        lacks: lacks.iter().map(|(text, fatal)| ((*text).to_owned(), *fatal)).collect(),
+        software: vec!["Microsoft .NET 10 Desktop Runtime".into(), "Acme Driver".into()],
+        ..Default::default()
+    };
+    let old = "This program needs Windows 11 (22000), but this computer runs Windows 10 (19045).";
+    let small = "Dieses Programm braucht 8 GB Arbeitsspeicher, dieser Computer hat aber nur 4 GB.";
+    Scene::with_host(manifest(), fresh(), Theme::Light, 1.0, "en", host(&[(old, true)]))
+        .compare("too-old-light-en");
+    Scene::with_host(manifest(), fresh(), Theme::Dark, 1.0, "de", host(&[(small, false)]))
+        .compare("software-dark-de");
+    let mut express = manifest();
+    express.design.style = Style::Express;
+    Scene::with_host(express, fresh(), Theme::Light, 1.0, "en", host(&[]))
+        .compare("express-software-light-en");
 }
 
 #[test]

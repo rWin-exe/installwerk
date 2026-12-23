@@ -1,14 +1,18 @@
 //! The individual pages.
 
-use super::{Host, Outcome, Page, Purpose, Wizard, hint};
+use super::{Browse, Host, Outcome, Page, Purpose, Wizard, hint};
 use crate::{
     fonts::{bold, regular},
     icons::{self, Icon},
     theme::palette,
-    widgets::{self, Check, Field, Kind},
+    widgets::{self, Check, Field, Kind as ButtonKind},
 };
 use egui::{Align, Key, Label, Layout, Margin, ScrollArea, Sense, Stroke, Ui, Vec2, vec2};
-use installwerk_core::{lang::Msg, manifest::Scope, record::Stage};
+use installwerk_core::{
+    lang::Msg,
+    manifest::{Kind, Question, Scope},
+    record::Stage,
+};
 use std::path::Path;
 
 impl<H: Host> Wizard<H> {
@@ -20,6 +24,7 @@ impl<H: Host> Wizard<H> {
             Page::Folder => self.folder(ui),
             Page::Components => self.components(ui),
             Page::Options => self.options(ui),
+            Page::Form(i) => self.form(ui, i),
             Page::Progress => {
                 let title = self.fill(if self.removing { Msg::UninstallWork } else { Msg::InstallTitle });
                 widgets::heading(ui, &title, if self.removing { "" } else { self.text(Msg::InstallText) });
@@ -44,7 +49,7 @@ impl<H: Host> Wizard<H> {
             Page::Progress => {
                 let possible = !self.removing && self.host.work().stage != Stage::Undo;
                 ui.add_enabled_ui(possible, |ui| {
-                    if widgets::button(ui, Kind::Secondary, self.text(Msg::Cancel)).clicked() {
+                    if widgets::button(ui, ButtonKind::Secondary, self.text(Msg::Cancel)).clicked() {
                         self.asking = true;
                     }
                 });
@@ -55,13 +60,13 @@ impl<H: Host> Wizard<H> {
                 if self.primary(ui, text.to_owned(), true) {
                     self.finish();
                 }
-                if failed && widgets::button(ui, Kind::Secondary, self.text(Msg::ShowLog)).clicked() {
+                if failed && widgets::button(ui, ButtonKind::Secondary, self.text(Msg::ShowLog)).clicked() {
                     self.host.show_log();
                 }
             }
             // The cards on this page are the buttons.
             Page::Installed => {
-                if widgets::button(ui, Kind::Secondary, self.text(Msg::Close)).clicked() {
+                if widgets::button(ui, ButtonKind::Secondary, self.text(Msg::Close)).clicked() {
                     self.finished = true;
                 }
             }
@@ -83,7 +88,7 @@ impl<H: Host> Wizard<H> {
                     return;
                 }
                 if self.position() > 0 {
-                    if widgets::button(ui, Kind::Secondary, self.text(Msg::Back)).clicked() {
+                    if widgets::button(ui, ButtonKind::Secondary, self.text(Msg::Back)).clicked() {
                         self.go_back();
                     }
                 } else if self.banner.is_some() && !self.is_update() {
@@ -103,7 +108,7 @@ impl<H: Host> Wizard<H> {
 
     /// The main button; Enter works from everywhere on the page.
     fn primary(&mut self, ui: &mut Ui, text: String, enabled: bool) -> bool {
-        let response = ui.add_enabled_ui(enabled, |ui| widgets::button(ui, Kind::Primary, &text)).inner;
+        let response = ui.add_enabled_ui(enabled, |ui| widgets::button(ui, ButtonKind::Primary, &text)).inner;
         let other_focus = ui.memory(|m| m.focused()).is_some_and(|id| id != response.id);
         let in_text = ui.ctx().text_edit_focused();
         let enter =
@@ -119,21 +124,22 @@ impl<H: Host> Wizard<H> {
         match self.page {
             Page::License => self.accepted,
             Page::Folder => self.folder_problem().is_none(),
+            Page::Form(i) => self.is_answered(i),
             _ => true,
         }
     }
 
     fn welcome(&mut self, ui: &mut Ui) {
-        if self.is_blocked() {
-            let title = self.fill(Msg::UpdateTitle);
-            let text = self.fill(Msg::ErrorNewer);
+        if let Some(text) = self.blocked() {
+            let title = self.fill(if self.is_update() { Msg::UpdateTitle } else { Msg::WelcomeTitle });
             widgets::heading(ui, &title, "");
-            self.notice(ui, &text);
+            self.notice(ui, Icon::Warning, &text);
             return;
         }
         if self.is_update() {
             let (title, text) = (self.fill(Msg::UpdateTitle), self.fill(Msg::UpdateText));
             widgets::heading(ui, &title, &text);
+            self.hints(ui);
             return;
         }
         let (title, text) = (self.fill(Msg::WelcomeTitle), self.fill(Msg::WelcomeText));
@@ -141,7 +147,9 @@ impl<H: Host> Wizard<H> {
         let description = self.manifest.app.description.get(&self.language.code);
         if !description.trim().is_empty() {
             widgets::paragraph(ui, description);
+            ui.add_space(12.0);
         }
+        self.hints(ui);
         ui.with_layout(Layout::bottom_up(Align::LEFT), |ui| {
             widgets::paragraph(ui, self.text(Msg::WelcomeHint));
             let website = self.manifest.app.website.clone();
@@ -155,18 +163,33 @@ impl<H: Host> Wizard<H> {
         });
     }
 
+    /// What people should know before they begin: too little memory, more software.
+    fn hints(&self, ui: &mut Ui) {
+        ui.spacing_mut().item_spacing.y = 10.0;
+        for (text, _) in self.lacks.iter().filter(|(_, fatal)| !fatal) {
+            self.notice(ui, Icon::Warning, text);
+        }
+        if !self.software.is_empty() {
+            let list: Vec<String> = self.software.iter().map(|s| format!("•  {s}")).collect();
+            let text = format!("{}\n{}", self.fill(Msg::SoftwareNeeded), list.join("\n"));
+            self.notice(ui, Icon::Info, &text);
+        }
+    }
+
     /// Important information in a coloured box.
-    fn notice(&self, ui: &mut Ui, text: &str) {
+    fn notice(&self, ui: &mut Ui, icon: Icon, text: &str) {
         let p = palette(ui.ctx());
+        let color = if icon == Icon::Warning { p.danger } else { p.accent_text };
         egui::Frame::new()
             .fill(p.side)
             .stroke(Stroke::new(1.0, p.line))
             .corner_radius(10.0)
             .inner_margin(Margin::same(16))
             .show(ui, |ui| {
+                ui.set_width(ui.available_width());
                 ui.horizontal_top(|ui| {
                     let (rect, _) = ui.allocate_exact_size(Vec2::splat(22.0), Sense::hover());
-                    icons::paint(ui.painter(), Icon::Warning, rect, p.danger);
+                    icons::paint(ui.painter(), icon, rect, color);
                     ui.add_space(4.0);
                     ui.vertical(|ui| widgets::paragraph(ui, text));
                 });
@@ -278,13 +301,17 @@ impl<H: Host> Wizard<H> {
             let browse = self.host.can_browse();
             ui.horizontal(|ui| {
                 let button = self.text(Msg::Browse).to_owned();
-                let room =
-                    if browse { widgets::button_width(ui, Kind::Secondary, &button) + 10.0 } else { 0.0 };
+                let room = if browse {
+                    widgets::button_width(ui, ButtonKind::Secondary, &button) + 10.0
+                } else {
+                    0.0
+                };
                 let width = ui.available_width() - room;
                 let field = Field { label: &label, width, wrong: problem.is_some(), ..Default::default() };
                 widgets::text_field(ui, &mut self.folder, field);
-                if browse && widgets::button(ui, Kind::Secondary, &button).clicked() {
-                    self.host.browse(Path::new(self.folder.trim()), ui.ctx());
+                if browse && widgets::button(ui, ButtonKind::Secondary, &button).clicked() {
+                    self.browsing = None;
+                    self.host.browse(Browse::Installation, Path::new(self.folder.trim()), ui.ctx());
                 }
             });
         }
@@ -360,17 +387,101 @@ impl<H: Host> Wizard<H> {
         });
     }
 
+    /// A page with questions of the project.
+    fn form(&mut self, ui: &mut Ui, index: usize) {
+        let manifest = self.manifest.clone();
+        let Some(form) = manifest.forms.get(index) else { return };
+        let code = self.language.code.clone();
+        widgets::heading(ui, form.title.get(&code), form.text.get(&code));
+        ScrollArea::vertical().auto_shrink(false).show(ui, |ui| {
+            // The frame around the focus needs some space inside of the visible area.
+            ui.set_max_width(ui.available_width() - 14.0);
+            ui.spacing_mut().item_spacing.y = 6.0;
+            for question in &form.questions {
+                ui.push_id(&question.id, |ui| self.question(ui, question, &code));
+                ui.add_space(10.0);
+            }
+        });
+    }
+
+    fn question(&mut self, ui: &mut Ui, question: &Question, code: &str) {
+        let p = palette(ui.ctx());
+        let label = question.label.get(code);
+        let old = self.choices.answers.get(&question.id).cloned().unwrap_or_default();
+        let mut answer = old.clone();
+        if question.kind == Kind::Checkbox {
+            let mut on = answer == "true";
+            self.row(ui, |ui, _| {
+                let row = Check { label, description: question.help.get(code), note: "", enabled: true };
+                widgets::check(ui, &mut on, row)
+            });
+            self.choices.answers.insert(question.id.clone(), on.to_string());
+            return;
+        }
+        ui.add(Label::new(widgets::rich(label, bold(13.0), p.text)).wrap());
+        let problem = question.problem(&answer).filter(|_| self.touched.contains(&question.id));
+        if question.kind == Kind::Choice {
+            for choice in &question.choices {
+                let selected = choice.value == answer;
+                if widgets::radio(ui, selected, choice.label.get(code)).clicked() {
+                    answer.clone_from(&choice.value);
+                }
+            }
+        } else {
+            let path = matches!(question.kind, Kind::Folder | Kind::File) && self.host.can_browse();
+            ui.horizontal(|ui| {
+                let button = self.text(Msg::Browse).to_owned();
+                let room =
+                    if path { widgets::button_width(ui, ButtonKind::Secondary, &button) + 10.0 } else { 0.0 };
+                let width = ui.available_width() - room;
+                let field = Field {
+                    label,
+                    width: if question.kind == Kind::Number { width.min(180.0) } else { width },
+                    wrong: problem.is_some(),
+                    secret: question.kind == Kind::Password,
+                    ..Default::default()
+                };
+                let response = widgets::text_field(ui, &mut answer, field);
+                if response.changed() || response.lost_focus() {
+                    self.touched.insert(question.id.clone());
+                }
+                if path && widgets::button(ui, ButtonKind::Secondary, &button).clicked() {
+                    self.browsing = Some(question.id.clone());
+                    let what = if question.kind == Kind::File { Browse::File } else { Browse::Folder };
+                    self.host.browse(what, Path::new(answer.trim()), ui.ctx());
+                }
+            });
+        }
+        if answer != old {
+            self.choices.answers.insert(question.id.clone(), answer);
+        }
+        match problem {
+            Some((msg, value)) => {
+                widgets::small(ui, &self.language.fill(msg, &[("value", &value)]), p.danger);
+            }
+            None if !question.help.is_empty() => {
+                widgets::small(ui, question.help.get(code), hint(&p));
+            }
+            None => {}
+        }
+    }
+
     fn progress(&mut self, ui: &mut Ui) {
         let work = self.host.work();
-        let label = self.text(match work.stage {
+        let msg = match work.stage {
             Stage::Prepare => Msg::WorkPrepare,
+            Stage::Download => Msg::WorkDownload,
+            Stage::Software => Msg::WorkSoftware,
             Stage::Files => Msg::WorkFiles,
             Stage::System => Msg::WorkSystem,
             Stage::Cleanup => Msg::WorkCleanup,
             Stage::Undo => Msg::WorkUndo,
-        });
-        let label = if self.removing || self.purpose == Purpose::Remove { "" } else { label }.to_owned();
-        let busy = matches!(work.stage, Stage::Prepare | Stage::Undo);
+        };
+        let label = self.language.fill(msg, &[("name", &work.about)]);
+        let label = if self.removing || self.purpose == Purpose::Remove { String::new() } else { label };
+        // How much there is to load may be unknown.
+        let busy = matches!(work.stage, Stage::Prepare | Stage::Software | Stage::Undo)
+            || (work.stage == Stage::Download && work.fraction == 0.0);
         widgets::progress(ui, (!busy).then_some(work.fraction), &label);
         ui.add_space(4.0);
         let p = palette(ui.ctx());
@@ -474,13 +585,15 @@ impl<H: Host> Wizard<H> {
                 (self.fill(Msg::UninstallWork), String::new())
             }
             Page::Progress => (self.fill(Msg::InstallTitle), self.text(Msg::InstallText).to_owned()),
-            _ if self.is_blocked() => (app.name.clone(), self.fill(Msg::ErrorNewer)),
+            _ if self.is_blocked() => (app.name.clone(), self.blocked().unwrap_or_default()),
             _ if self.is_update() => (self.fill(Msg::UpdateTitle), self.fill(Msg::UpdateText)),
             _ => {
                 let about = app.description.get(&self.language.code);
                 let line = [app.version.as_str(), app.publisher.as_str()];
                 let line = line.iter().filter(|s| !s.is_empty()).copied().collect::<Vec<_>>().join("  ·  ");
-                (app.name.clone(), if about.is_empty() { line } else { format!("{line}\n{about}") })
+                // There is not enough space for everything, and hints are more important.
+                let short = about.is_empty() || !self.lacks.is_empty() || !self.software.is_empty();
+                (app.name.clone(), if short { line } else { format!("{line}\n{about}") })
             }
         };
         ui.add(Label::new(widgets::rich(&title, bold(24.0), p.text)).wrap());
@@ -500,7 +613,7 @@ impl<H: Host> Wizard<H> {
                 let possible = !self.removing && self.purpose != Purpose::Remove;
                 if possible && self.host.work().stage != Stage::Undo {
                     ui.with_layout(Layout::bottom_up(Align::Center), |ui| {
-                        if widgets::button(ui, Kind::Secondary, self.text(Msg::Cancel)).clicked() {
+                        if widgets::button(ui, ButtonKind::Secondary, self.text(Msg::Cancel)).clicked() {
                             self.asking = true;
                         }
                     });
@@ -522,15 +635,15 @@ impl<H: Host> Wizard<H> {
                 ui.with_layout(Layout::bottom_up(Align::Center), |ui| {
                     let (remove, cancel) =
                         (self.text(Msg::Remove).to_owned(), self.text(Msg::Cancel).to_owned());
-                    let width = widgets::button_width(ui, Kind::Danger, &remove)
-                        + widgets::button_width(ui, Kind::Secondary, &cancel)
+                    let width = widgets::button_width(ui, ButtonKind::Danger, &remove)
+                        + widgets::button_width(ui, ButtonKind::Secondary, &cancel)
                         + ui.spacing().item_spacing.x;
                     ui.allocate_ui(vec2(width, 40.0), |ui| {
                         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                            if widgets::button(ui, Kind::Danger, &remove).clicked() {
+                            if widgets::button(ui, ButtonKind::Danger, &remove).clicked() {
                                 self.go_on(&ctx);
                             }
-                            if widgets::button(ui, Kind::Secondary, &cancel).clicked() {
+                            if widgets::button(ui, ButtonKind::Secondary, &cancel).clicked() {
                                 self.finished = true;
                             }
                         });
@@ -543,9 +656,13 @@ impl<H: Host> Wizard<H> {
                 }
             }
             _ => {
-                let text = self.text(if self.is_update() { Msg::Update } else { Msg::Install }).to_owned();
-                if self.primary(ui, text, true) {
-                    self.customize = false;
+                self.customize = false;
+                let msg = match (self.is_last_question(), self.is_update()) {
+                    (false, _) => Msg::Next,
+                    (true, true) => Msg::Update,
+                    (true, false) => Msg::Install,
+                };
+                if self.primary(ui, self.text(msg).to_owned(), true) {
                     self.go_on(&ctx);
                     return;
                 }
@@ -560,6 +677,17 @@ impl<H: Host> Wizard<H> {
                         return;
                     }
                 }
+                ui.add_space(8.0);
+                ui.scope(|ui| {
+                    ui.set_max_width(460.0);
+                    for (text, _) in &self.lacks {
+                        widgets::small(ui, text, p.danger);
+                    }
+                    if !self.software.is_empty() {
+                        let text = format!("{} {}", self.fill(Msg::SoftwareNeeded), self.software.join(", "));
+                        widgets::small(ui, &text, hint(&p));
+                    }
+                });
                 ui.with_layout(Layout::bottom_up(Align::Center), |ui| {
                     self.language_menu(ui);
                     if self.manifest.license.is_some() && !known {
@@ -589,7 +717,7 @@ impl<H: Host> Wizard<H> {
                 widgets::paragraph(ui, text);
             });
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                widgets::button(ui, Kind::Primary, self.text(Msg::Close)).clicked()
+                widgets::button(ui, ButtonKind::Primary, self.text(Msg::Close)).clicked()
             })
             .inner
         });

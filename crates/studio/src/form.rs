@@ -246,8 +246,14 @@ impl<'a> Form<'a> {
 
     /// What applies as long as a field is empty.
     fn usual_value(&self, path: &str) -> String {
-        let manifest = self.report.manifest.as_ref().filter(|_| path == "install.folder");
-        manifest.map(|m| m.install.user_folder.clone()).unwrap_or_default()
+        let Some(manifest) = &self.report.manifest else { return String::new() };
+        let found = match path {
+            "install.folder" => Some(manifest.install.user_folder.clone()),
+            "requirements.macos" => manifest.requirements.macos.clone(),
+            "requirements.glibc" => manifest.requirements.glibc.clone(),
+            _ => None,
+        };
+        found.unwrap_or_default()
     }
 
     fn has_error(&self, path: &str) -> bool {
@@ -294,7 +300,7 @@ impl<'a> Form<'a> {
     }
 
     /// Settings with their usual value do not have to be in the file.
-    fn choose(&mut self, path: &str, value: impl Into<Value>, usual: bool) {
+    pub fn choose(&mut self, path: &str, value: impl Into<Value>, usual: bool) {
         self.document.edit(path, |d| if usual { edit::remove(d, path) } else { edit::set(d, path, value) });
     }
 
@@ -315,7 +321,8 @@ impl<'a> Form<'a> {
         let wrong = self.has_error(path);
         let label = catalog::label(path);
         let hint = self.usual_value(path);
-        let field = Field { label, width, wrong, hint: &hint, id: Some(id.with("field")) };
+        let own = Some(id.with("field"));
+        let field = Field { label, width, wrong, hint: &hint, id: own, ..Default::default() };
         let response = widgets::text_field(ui, &mut text, field);
         if std::mem::take(&mut self.focus) {
             response.request_focus();
@@ -385,7 +392,7 @@ impl<'a> Form<'a> {
         self.row(ui, path, |form, ui| form.variants_of_language(ui, path, pick));
     }
 
-    fn variants_of_language(&mut self, ui: &mut Ui, path: &str, pick: Option<Pick>) {
+    pub fn variants_of_language(&mut self, ui: &mut Ui, path: &str, pick: Option<Pick>) {
         let used = edit::get(&self.document.toml, path).map(|n| n.keys()).unwrap_or_default();
         let known: Vec<Entry> = LANGUAGES.iter().map(|(code, name)| Entry::new(*code, *name)).collect();
         if used.is_empty() {
@@ -514,6 +521,29 @@ impl<'a> Form<'a> {
             let items = [("auto", t("Automatic")), ("yes", t("Yes")), ("no", t("No"))];
             if let Some(new) = controls::line(ui, |ui| controls::segmented(ui, &items, current)) {
                 form.choose(path, new == "yes", new == "auto");
+            }
+        });
+    }
+
+    /// A whole number, or nothing.
+    pub fn number(&mut self, ui: &mut Ui, path: &str) {
+        self.row(ui, path, |form, ui| {
+            let node = edit::get(&form.document.toml, path);
+            let shown = node.and_then(|n| n.value()?.as_integer()).map(|n| n.to_string()).unwrap_or_default();
+            form.type_into(ui, path, shown, ui.available_width().min(140.0), |form, new| {
+                let number = new.trim().parse::<i64>();
+                form.choose(path, number.clone().unwrap_or_default(), number.is_err());
+            });
+        });
+    }
+
+    /// One of several values; an empty one removes the setting.
+    pub fn select(&mut self, ui: &mut Ui, path: &str, entries: &[Entry]) {
+        self.row(ui, path, |form, ui| {
+            let current = form.text_of(path).unwrap_or_default();
+            let width = ui.available_width().min(260.0);
+            if let Some(new) = controls::select(ui, catalog::label(path), entries, &current, width) {
+                form.write(path, &new);
             }
         });
     }

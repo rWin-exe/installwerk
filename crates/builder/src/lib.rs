@@ -9,6 +9,7 @@ pub mod load;
 pub mod macos;
 pub mod project;
 pub mod scaffold;
+pub mod software;
 pub mod windows;
 pub mod zip;
 

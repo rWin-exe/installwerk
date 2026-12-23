@@ -52,6 +52,8 @@ jobs:
           key: test-${{ matrix.os }}-${{ hashFiles('Cargo.lock') }}
           restore-keys: test-${{ matrix.os }}-
       - run: cargo test --workspace --all-features
+        env:
+          INSTALLWERK_TEST_NETWORK: 1
 
   # The programs that every installer starts with, exactly as they are published.
   runtimes:

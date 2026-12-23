@@ -190,6 +190,28 @@ fn integration_shows_only_what_is_in_use() {
 }
 
 #[test]
+fn pages_with_questions_are_built_step_by_step() {
+    let mut desk = Desk::new(Some(PROJECT));
+    desk.click("Installation");
+    desk.click("Add page");
+    desk.person.type_text("Server");
+    desk.think();
+    desk.click("Add question");
+    desk.person.type_text("Port");
+    desk.think();
+    desk.click("Kind of answer");
+    desk.click("Number");
+    desk.person.fill("Suggested answer", "8080");
+    desk.think();
+    let text = desk.text();
+    let expected = "[[pages]]\ntitle = \"Server\"\n\n[[pages.fields]]\nid = \"answer-1\"\nlabel = \"Port\"\ntype = \"number\"\ndefault = 8080\n";
+    assert!(text.contains(expected), "{text}");
+    let page =
+        desk.person.find_control("Page of the preview").unwrap().value().unwrap_or_default().to_owned();
+    assert_eq!(page, "Server", "the preview shows what is being edited");
+}
+
+#[test]
 fn search_finds_and_shows_settings() {
     let mut desk = Desk::new(Some(PROJECT));
     desk.command(Key::F);
@@ -270,7 +292,12 @@ fn everything_that_can_be_operated_has_a_name() {
 [[services]]\nname = \"g\"\nprogram = \"notes\"\nlabel = \"G\"\n\
 [[commands]]\nrun = \"notes\"\nundo = { run = \"notes\" }\n\
 [environment]\ncommands = [\"notes\"]\nvariables = { H = \"1\" }\n\
-[texts.en]\nnext = \"Go\"\n";
+[texts.en]\nnext = \"Go\"\n\
+[requirements]\nwindows = \"11\"\nsoftware = [\"vcredist\"]\n\
+[[software]]\nname = \"I\"\nfound = { command = \"i\" }\nurl = \"https://i.example/i.exe\"\n\
+[[pages]]\ntitle = \"J\"\n\
+[[pages.fields]]\nid = \"j\"\nlabel = \"J\"\ntype = \"choice\"\nchoices = [{ value = \"a\", label = \"A\" }, \"b\"]\n\
+[[pages.fields]]\nid = \"k\"\nlabel = \"K\"\ntype = \"number\"\nmin = 1\n";
     let mut desk = Desk::new(Some(&format!("{PROJECT}{extra}")));
     desk.person.screen.resize(vec2(1320.0, 6000.0), 1.0);
     for area in Area::ALL {
@@ -279,7 +306,7 @@ fn everything_that_can_be_operated_has_a_name() {
         desk.person.assert_everything_has_a_name();
     }
     desk.click("Text");
-    desk.click("1 warning");
+    desk.click("1 error, 2 warnings");
     desk.person.assert_everything_has_a_name();
 }
 

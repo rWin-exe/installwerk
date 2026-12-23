@@ -25,6 +25,19 @@ pub enum Reason {
     NeedsAdmin,
     /// These programs have to be closed first.
     Running(Vec<PathBuf>),
+    /// The computer is too old: names of the needed and the installed system.
+    System(String, String),
+    /// Software of others could not be installed: its name and what went wrong.
+    Software(String, Trouble),
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Trouble {
+    Download,
+    /// The file is not the one that the author of the project meant.
+    Signature,
+    /// Its installer reported this result.
+    Code(i32),
 }
 
 impl fmt::Display for Reason {
@@ -43,6 +56,15 @@ impl fmt::Display for Reason {
             Reason::Running(paths) => {
                 let names: Vec<String> = paths.iter().map(|p| p.display().to_string()).collect();
                 write!(f, "please close first: {}", names.join(", "))
+            }
+            Reason::System(needed, found) => write!(f, "{needed} is needed, but this is {found}"),
+            Reason::Software(name, trouble) => {
+                write!(f, "cannot install {name}: ")?;
+                match trouble {
+                    Trouble::Download => f.write_str("the download failed"),
+                    Trouble::Signature => f.write_str("the file is not genuine"),
+                    Trouble::Code(code) => write!(f, "its installer ended with {code}"),
+                }
             }
         }
     }

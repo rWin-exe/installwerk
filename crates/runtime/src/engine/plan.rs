@@ -69,14 +69,15 @@ impl Plan {
         previous: Option<&Record>,
         actions: &[Action],
     ) -> Result<Plan> {
-        let folders = Folders::new(choices.scope, choices.folder.clone());
+        let folders = Folders::of(choices);
         let platform = Platform::new(Os::current(), Some(sys::native_arch()));
         let mut plan = Plan::default();
         let mut needed = BTreeSet::new();
         let mut wanted: BTreeMap<PathBuf, Item> = BTreeMap::new();
 
         for entry in &manifest.entries {
-            if !entry.when.allows(platform, &choices.components, &choices.options) {
+            // Files with placeholders are made on this computer and arrive as actions.
+            if entry.fill || !entry.when.allows(platform, &choices.components, &choices.options) {
                 continue;
             }
             let path = folders.resolve(&entry.path)?;
@@ -165,7 +166,7 @@ impl Plan {
                     }
                 }
                 // Settings stay, and stay known, so that uninstalling can offer to delete them.
-                Item::Keep(path) if !wanted.contains_key(path) => {
+                Item::Keep(path) if !wanted.contains_key(path) && !made.contains(item) => {
                     wanted.insert(path.clone(), item.clone());
                 }
                 _ => {}

@@ -29,13 +29,14 @@ pub fn show(form: &mut Form, ui: &mut Ui) {
             form.source(ui, &setting("from"));
             form.target_folder(ui, &setting("to"));
             form.part(ui, &setting("component"));
-            let rare = ["exclude", "rename", "keep", "executable", "only", "option"];
+            let rare = ["exclude", "rename", "keep", "fill", "executable", "only", "option"];
             form.more(ui, &path, &rare, |form, ui| {
                 form.words(ui, &setting("exclude"));
                 if single || form.exists(&setting("rename")) {
                     form.text(ui, &setting("rename"));
                 }
                 form.flag(ui, &setting("keep"), false);
+                form.flag(ui, &setting("fill"), false);
                 form.maybe(ui, &setting("executable"));
                 form.systems(ui, &setting("only"));
                 form.part(ui, &setting("option"));

@@ -168,12 +168,16 @@ fn write_package<W: Write>(
     level: Level,
     progress: &mut dyn FnMut(u64, u64),
 ) -> Result<(W, u64)> {
-    let Compiled { mut manifest, icon, banner, groups } = compiled;
+    let Compiled { mut manifest, icon, banner, groups, software } = compiled;
     let size = |s: &Source| match &s.content {
         Content::File(p) => p.metadata().map_or(0, |m| m.len()),
         Content::Bytes(b) => b.len() as u64,
     };
-    let total = groups.iter().flatten().map(|(_, s)| size(s)).sum();
+    let software: Vec<(usize, Source)> = software
+        .into_iter()
+        .map(|(i, path)| (i, Source { name: format!("software {i}"), content: Content::File(path) }))
+        .collect();
+    let total = groups.iter().flatten().chain(&software).map(|(_, s)| size(s)).sum();
     let mut done = 0;
     progress(0, total);
     let mut writer = Writer::new(out, level);
@@ -212,6 +216,14 @@ fn write_package<W: Write>(
         for (position, data) in positions.into_iter().zip(data) {
             manifest.entries[position].data = Some(data);
         }
+    }
+    // Usually they are not needed, so each one can be skipped.
+    for (position, source) in software {
+        let stored = writer.add_group(&[source], &mut |n| {
+            done += n;
+            progress(done.min(total), total);
+        })?;
+        manifest.requirements.software[position].data = stored.into_iter().next();
     }
     progress(total, total);
     Ok((writer.finish(manifest)?, total))

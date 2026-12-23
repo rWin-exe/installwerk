@@ -11,8 +11,17 @@ use crate::{document::Document, form::Form};
 use installwerk_builder::{compile::slug, edit};
 
 /// Sections whose entries can depend on a component or an option.
-const DEPENDING: [&str; 7] =
-    ["files", "shortcuts.extra", "file_types", "links", "registry", "services", "commands"];
+const DEPENDING: [&str; 9] = [
+    "files",
+    "software",
+    "pages",
+    "shortcuts.extra",
+    "file_types",
+    "links",
+    "registry",
+    "services",
+    "commands",
+];
 
 /// Components and options have a short name that others refer to. This keeps everything together: the short
 /// name follows the name until somebody writes their own, and all references follow the short name.

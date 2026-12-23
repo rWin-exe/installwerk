@@ -93,6 +93,11 @@ impl Editor {
             .unwrap_or_else(|| t("New project").into())
     }
 
+    /// Chooses the system that the preview shows.
+    pub fn show_system(&mut self, target: Platform) {
+        self.target = target;
+    }
+
     /// Files may have changed while somebody was working in another program.
     pub fn check_again(&mut self) {
         self.asked = None;

@@ -120,6 +120,47 @@ impl Test {
     }
 }
 
+#[test]
+fn questions_can_be_answered_beforehand() {
+    let t = Test::new("answers");
+    t.write("dist/notes", "#!/bin/sh\n");
+    t.write("dist/server.json", "{ \"port\": {answer:port}, \"mode\": \"{answer:mode}\" }");
+    t.write(
+        "installwerk.toml",
+        &format!(
+            "[app]\nid = \"{}\"\nname = \"Answers\"\nversion = \"0\"\n\
+             [[files]]\nfrom = \"dist\"\nexclude = [\"*.json\"]\n\
+             [[files]]\nfrom = \"dist/server.json\"\nfill = true\n\
+             [[pages]]\ntitle = \"Server\"\n\
+             [[pages.fields]]\nid = \"port\"\nlabel = \"Port\"\ntype = \"number\"\nrequired = true\n\
+             [[pages.fields]]\nid = \"mode\"\nlabel = \"Mode\"\ntype = \"choice\"\nchoices = [\"calm\", \"quick\"]\n",
+            t.id
+        ),
+    );
+    let setup = t.build("1.0");
+    let app = t.path("target");
+    let folder = app.to_str().unwrap();
+    assert_eq!(t.run(&setup, &["--silent", "--folder", folder]), 2, "the port is missing");
+    assert_eq!(t.run(&setup, &["--silent", "--folder", folder, "--answer", "prot=1"]), 2);
+    assert!(!app.exists());
+
+    let file = t.path("answers.json");
+    let save = ["--dry-run", "--folder", folder, "--answer", "port=8080", "--save-answers"];
+    assert_eq!(t.run(&setup, &[&save[..], &[file.to_str().unwrap()]].concat()), 0);
+    let text = fs::read_to_string(&file).unwrap();
+    assert!(text.contains("\"port\": \"8080\"") && text.contains("\"mode\": \"calm\""), "{text}");
+    fs::write(&file, text.replace("calm", "quick")).unwrap();
+    assert_eq!(t.run(&setup, &["--silent", "--answers", file.to_str().unwrap()]), 0);
+    let server = fs::read_to_string(app.join("server.json")).unwrap();
+    assert_eq!(server, "{ \"port\": 8080, \"mode\": \"quick\" }");
+
+    // A new version remembers the answers.
+    assert_eq!(t.run(&t.build("2.0"), &["--silent"]), 0);
+    assert_eq!(fs::read_to_string(app.join("server.json")).unwrap(), server);
+    assert_eq!(t.run(&t.state().join(format!("uninstall{EXE}")), &["--silent"]), 0);
+    assert!(wait_until_gone(&app) && wait_until_gone(&t.state()));
+}
+
 fn is_native(runtime: &Path) -> bool {
     let arch = if cfg!(target_arch = "aarch64") { "arm64" } else { "x64" };
     let name = runtime.file_stem().unwrap().to_string_lossy().into_owned();

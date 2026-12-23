@@ -1,17 +1,25 @@
 //! The wizard in the terminal, for servers and everybody who prefers it.
 
-use crate::{app::default_folder, engine::Observer, gui::Session};
+use crate::{
+    app::default_folder,
+    engine::{Observer, action::Setting},
+    gui::Session,
+    requirements,
+};
 use anyhow::{Result, bail};
 use installwerk_core::{
     lang::{self, Language, Msg},
-    manifest::Scope,
+    manifest::{Kind, Question, Scope},
     record::{Choices, Stage},
 };
 use std::{
     collections::BTreeSet,
     io::{BufRead, Write},
     path::PathBuf,
-    sync::atomic::{AtomicI32, Ordering},
+    sync::{
+        Mutex,
+        atomic::{AtomicI32, Ordering},
+    },
 };
 
 /// Asks all questions. `None` means that the user does not want to continue.
@@ -83,9 +91,72 @@ pub fn ask(session: &Session) -> Result<Option<Choices>> {
             manifest.options.iter().map(|o| (o.id.as_str(), o.label.get(&language.code), false)).collect();
         tick(&language, &list, &mut choices.options)?;
     }
+    let chosen = choices.clone();
+    let setting = Setting::new(manifest, &chosen, PathBuf::new());
+    let forms = manifest.forms.iter().filter(|f| setting.allows(&f.when));
+    let forms: Vec<_> =
+        forms.filter(|f| new || !f.questions.iter().all(|q| is_answered(q, &choices))).collect();
+    let software: Vec<&str> = requirements::missing(&setting).iter().map(|s| s.name.as_str()).collect();
+    for form in forms {
+        heading(form.title.get(&language.code));
+        if !form.text.is_empty() {
+            println!("{}\n", form.text.get(&language.code));
+        }
+        for question in &form.questions {
+            let old = choices.answers.get(&question.id).cloned().unwrap_or_default();
+            let answer = answer(&language, question, &old)?;
+            choices.answers.insert(question.id.clone(), answer);
+        }
+    }
+    if !software.is_empty() {
+        println!("\n{}", language.fill(Msg::SoftwareNeeded, &values));
+        software.iter().for_each(|name| println!("  • {name}"));
+    }
     let msg = if new { Msg::Install } else { Msg::Update };
     println!();
     Ok(yes_no(&language, language.get(msg), true)?.then_some(choices))
+}
+
+fn is_answered(question: &Question, choices: &Choices) -> bool {
+    question.problem(choices.answers.get(&question.id).map_or("", String::as_str)).is_none()
+}
+
+/// Asks until the answer is acceptable.
+fn answer(language: &Language, question: &Question, old: &str) -> Result<String> {
+    let label = question.label.get(&language.code);
+    if question.kind == Kind::Checkbox {
+        return Ok(yes_no(language, label.trim_end_matches('?'), old == "true")?.to_string());
+    }
+    let label = format!("{}:", label.trim_end_matches(':'));
+    for (i, choice) in question.choices.iter().enumerate() {
+        println!("  {}) {}", i + 1, choice.label.get(&language.code));
+    }
+    let position = question.choices.iter().position(|c| c.value == old);
+    let suggested = position.map_or_else(|| old.to_owned(), |i| (i + 1).to_string());
+    loop {
+        let given = match question.kind {
+            Kind::Password => prompt_secret(&label)?,
+            _ => prompt(&label, &suggested)?,
+        };
+        let number = given.parse::<usize>().ok().and_then(|n| n.checked_sub(1));
+        let given = match number.and_then(|n| question.choices.get(n)) {
+            Some(choice) => choice.value.clone(),
+            None => given,
+        };
+        match question.problem(&given) {
+            None => return Ok(given),
+            Some((msg, value)) => println!("{}", language.fill(msg, &[("value", &value)])),
+        }
+    }
+}
+
+/// Like [`prompt`], but nobody can read along.
+fn prompt_secret(text: &str) -> Result<String> {
+    let hidden = crate::sys::hide_typing();
+    let answer = prompt(text, "");
+    drop(hidden);
+    println!();
+    answer
 }
 
 /// The question before uninstalling: whether at all, and whether settings go as well.
@@ -191,11 +262,12 @@ fn tick(language: &Language, items: &[(&str, &str, bool)], chosen: &mut BTreeSet
 pub struct Line {
     percent: AtomicI32,
     language: String,
+    about: Mutex<String>,
 }
 
 impl Line {
     pub fn new(language: &str) -> Self {
-        Line { percent: AtomicI32::new(-1), language: language.to_owned() }
+        Line { percent: AtomicI32::new(-1), language: language.to_owned(), about: Mutex::default() }
     }
 
     pub fn end(&self) {
@@ -206,9 +278,25 @@ impl Line {
 }
 
 impl Observer for Line {
-    fn stage(&self, _: Stage) {}
+    fn stage(&self, stage: Stage) {
+        let msg = match stage {
+            Stage::Download => Msg::WorkDownload,
+            Stage::Software => Msg::WorkSoftware,
+            _ => return,
+        };
+        let name = self.about.lock().unwrap_or_else(|e| e.into_inner()).clone();
+        println!("{}", Language::new(&self.language, &Default::default()).fill(msg, &[("name", &name)]));
+    }
+
+    fn about(&self, name: &str) {
+        name.clone_into(&mut self.about.lock().unwrap_or_else(|e| e.into_inner()));
+    }
 
     fn progress(&self, done: u64, total: u64) {
+        // How much there is to download may be unknown.
+        if total == 0 && done > 0 {
+            return;
+        }
         let percent = (done * 100).checked_div(total).unwrap_or(100) as i32;
         if self.percent.swap(percent, Ordering::Relaxed) != percent {
             let filled = percent as usize * 40 / 100;

@@ -2,6 +2,8 @@
 
 #[path = "windows/admin.rs"]
 mod admin;
+#[path = "windows/computer.rs"]
+mod computer;
 #[path = "windows/integration.rs"]
 mod integration;
 #[path = "windows/process.rs"]
@@ -12,6 +14,7 @@ mod registry;
 mod service;
 
 pub use admin::*;
+pub use computer::*;
 pub use integration::*;
 pub use process::*;
 pub use registry::*;

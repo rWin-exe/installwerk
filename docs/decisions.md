@@ -58,3 +58,20 @@ renewed for a new version.
 Runtime and package are always built together, so the package format may change between releases. What
 must stay readable is the installation record on users' computers, because a newer installer has to
 upgrade what an older one installed.
+
+## 9. The system downloads, the signature decides
+
+Required software is loaded with what every system already has: the HTTP functions of Windows, `curl` or
+`wget` elsewhere. That saves each installer an encryption library of about a megabyte, and proxy settings
+and certificates of the computer apply automatically. Only encrypted addresses are allowed.
+
+A loaded file is never started unchecked. Projects state its checksum. For the few common packages that
+Installwerk knows, the publisher offers the latest version under a fixed address, so a checksum would be
+outdated soon; there, the installer accepts only a valid signature of that publisher.
+
+## 10. Configuration files are filled in, not edited
+
+Answers get into configuration files through placeholders in a file of the project. That works for every
+text format, and the result is known beforehand. Changing single values in files that already exist was
+left out on purpose: such files belong to somebody else, and nobody could say what uninstalling should do
+with them.

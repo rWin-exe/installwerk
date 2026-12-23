@@ -2,8 +2,9 @@
 
 use crate::sys;
 use anyhow::{Result, ensure};
-use installwerk_core::{manifest::Scope, placeholder};
+use installwerk_core::{manifest::Scope, placeholder, record::Choices};
 use std::{
+    collections::BTreeMap,
     path::{Component, Path, PathBuf},
     sync::OnceLock,
 };
@@ -14,19 +15,31 @@ pub struct Folders {
     pub scope: Scope,
     /// Installation folder; unknown until the user has decided.
     pub app: PathBuf,
+    /// Answers to the questions of the project.
+    answers: BTreeMap<String, String>,
 }
 
 impl Folders {
     pub fn new(scope: Scope, app: PathBuf) -> Self {
-        Folders { scope, app }
+        Folders { scope, app, answers: BTreeMap::new() }
+    }
+
+    pub fn of(choices: &Choices) -> Self {
+        Folders { answers: choices.answers.clone(), ..Folders::new(choices.scope, choices.folder.clone()) }
+    }
+
+    /// The value of a single placeholder.
+    pub fn value(&self, name: &str) -> Option<String> {
+        if let Some(id) = name.strip_prefix("answer:") {
+            return self.answers.get(id).cloned();
+        }
+        let folder = if name == "app" { Some(self.app.clone()) } else { sys::folder(name, self.scope) };
+        folder.map(|f| f.to_string_lossy().into_owned())
     }
 
     /// Fills the placeholders of a text, for example of an argument.
     pub fn fill(&self, template: &str) -> Result<String> {
-        Ok(placeholder::expand(template, |name| {
-            let folder = if name == "app" { Some(self.app.clone()) } else { sys::folder(name, self.scope) };
-            folder.map(|f| f.to_string_lossy().into_owned())
-        })?)
+        Ok(placeholder::expand(template, |name| self.value(name))?)
     }
 
     /// Turns `{app}/bin/notes` into a path in the notation of this system.
@@ -58,6 +71,17 @@ pub static TEST_STATE: OnceLock<PathBuf> = OnceLock::new();
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn answers_are_filled_in_but_cannot_leave_their_place() {
+        let mut choices = Choices { folder: std::env::temp_dir().join("notes"), ..Default::default() };
+        choices.answers.insert("port".into(), "8080".into());
+        choices.answers.insert("name".into(), "../../etc".into());
+        let folders = Folders::of(&choices);
+        assert_eq!(folders.fill("--port={answer:port}").unwrap(), "--port=8080");
+        assert!(folders.fill("{answer:other}").is_err());
+        assert!(folders.resolve("{app}/{answer:name}").is_err());
+    }
 
     #[test]
     fn paths_stay_inside_known_folders() {

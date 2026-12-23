@@ -1,5 +1,7 @@
 //! From the project file to the description of one installer, checking everything on the way.
 
+mod needs;
+
 use crate::{
     diagnostic::{Diagnostic, Phrase, Severity, mistake, say, similar},
     files::{self, Kind},
@@ -16,7 +18,7 @@ use installwerk_core::{
 };
 use std::{
     collections::{BTreeMap, BTreeSet},
-    path::Path,
+    path::{Path, PathBuf},
 };
 
 /// An installer that only lacks the compressed files.
@@ -26,6 +28,8 @@ pub struct Compiled {
     pub banner: Option<RgbaImage>,
     /// Files that are installed under the same condition: position in `manifest.entries` and contents.
     pub groups: Vec<Vec<(usize, Source)>>,
+    /// Installers of other software: position in `manifest.requirements.software` and file.
+    pub software: Vec<(usize, PathBuf)>,
 }
 
 /// Every system an installer can be built for.
@@ -155,11 +159,13 @@ impl Compiler<'_> {
         self.install(&mut m);
         self.shortcuts(&mut m);
         self.integration(&mut m);
+        self.pages(&mut m);
+        let software = self.requirements(&mut m, &groups);
         self.unused_parts(&mut m);
         let icon = project.app.icon.as_ref().and_then(|name| self.picture(name, "app.icon", 1024, 1024));
         let banner =
             project.design.banner.as_ref().and_then(|name| self.picture(name, "design.banner", 960, 2400));
-        Compiled { manifest: m, icon, banner, groups }
+        Compiled { manifest: m, icon, banner, groups, software }
     }
 
     fn app(&mut self, m: &mut Manifest) {
@@ -485,12 +491,16 @@ impl Compiler<'_> {
                         let mut entry = Entry {
                             path: item.path.clone(),
                             keep: section.keep,
+                            fill: section.fill,
                             when: self.narrow(&when),
                             ..Default::default()
                         };
                         let source = match item.kind {
                             Kind::File { source, executable } => {
                                 entry.executable = executable;
+                                if section.fill {
+                                    self.template(&source, &field);
+                                }
                                 Some(Source { name: item.path.clone(), content: Content::File(source) })
                             }
                             Kind::Link { target } => {
@@ -559,12 +569,16 @@ impl Compiler<'_> {
             "name" => Some(folder_name(&self.loaded.project.app.name)),
             "id" => Some(self.id.clone()),
             "publisher" => Some(folder_name(&self.loaded.project.app.publisher)),
-            n if folder(n) => Some(format!("{{{n}}}")),
+            n if folder(n) || self.is_answer(n) => Some(format!("{{{n}}}")),
             n => files::build_value(n, self.target, &self.version),
         });
         let filled = match filled {
             Ok(filled) => filled,
             Err(e) => {
+                if let Some(d) = self.unknown_answer(clean, field) {
+                    self.messages.push(d);
+                    return "{app}".into();
+                }
                 let names = || placeholder::FOLDERS.iter().map(|(n, _)| *n);
                 let wrong = placeholder::names(clean).unwrap_or_default();
                 let best = wrong.iter().filter(|w| !folder(w)).find_map(|w| similar(w, names()));
@@ -925,6 +939,20 @@ impl Compiler<'_> {
                     .help(say!("run it after the files are copied, or use a program of the system")),
                 );
             }
+            let secret = |id: &str| {
+                let mut fields = self.loaded.project.pages.iter().flat_map(|p| &p.fields);
+                fields.any(|f| f.id == id && f.kind == manifest::Kind::Password)
+            };
+            let undo_args = c.undo.iter().flat_map(|u| &u.args).filter_map(|a| placeholder::names(a).ok());
+            if undo_args.flatten().any(|n| n.strip_prefix("answer:").is_some_and(secret)) {
+                self.messages.push(
+                    Diagnostic::error(
+                        format!("{field}.undo"),
+                        say!("a password is not known when uninstalling"),
+                    )
+                    .help(say!("passwords are never stored, so do without it here")),
+                );
+            }
             let undo =
                 c.undo.as_ref().and_then(|u| self.command(m, &u.run, &u.args, &format!("{field}.undo")));
             m.commands.push(manifest::Command { run, before, optional: c.optional, undo, when });
@@ -1008,10 +1036,14 @@ impl Compiler<'_> {
             "name" => Some(placeholder::escape(&app.name)),
             "id" => Some(self.id.clone()),
             "publisher" => Some(placeholder::escape(&app.publisher)),
-            n if folder(n) => Some(format!("{{{n}}}")),
+            n if folder(n) || self.is_answer(n) => Some(format!("{{{n}}}")),
             n => files::build_value(n, self.target, &self.version).map(|v| placeholder::escape(&v)),
         });
         filled.unwrap_or_else(|e| {
+            if let Some(d) = self.unknown_answer(text, field) {
+                self.messages.push(d);
+                return String::new();
+            }
             let names: Vec<String> = placeholder::FOLDERS.iter().map(|(n, _)| format!("{{{n}}}")).collect();
             self.messages.push(Diagnostic::error(field, mistake(&e)).help(say!(
                 "possible are {} and {name}, {version}, {id}; write {{ for a brace",
@@ -1021,13 +1053,58 @@ impl Compiler<'_> {
         })
     }
 
+    /// Whether a placeholder such as `answer:port` belongs to a question of the project.
+    fn is_answer(&self, name: &str) -> bool {
+        name.strip_prefix("answer:").is_some_and(|id| self.answers().any(|known| known == id))
+    }
+
+    fn answers(&self) -> impl Iterator<Item = &str> {
+        self.loaded.project.pages.iter().flat_map(|p| &p.fields).map(|f| f.id.as_str())
+    }
+
+    /// Explains a placeholder for an answer that does not exist.
+    fn unknown_answer(&self, text: &str, field: &str) -> Option<Diagnostic> {
+        let names = placeholder::names(text).ok()?;
+        let wrong = names.iter().filter_map(|n| n.strip_prefix("answer:"));
+        let wrong = wrong.into_iter().find(|id| !self.answers().any(|known| known == *id))?;
+        let d = Diagnostic::error(field, say!("there is no question with the short name \"{}\"", wrong));
+        Some(match similar(wrong, self.answers()) {
+            Some(best) => d.help(say!("did you mean \"{}\"?", best)),
+            None => d
+                .help(say!("add a page with this question"))
+                .notation(say!("pages are written as [[pages]], questions as [[pages.fields]]")),
+        })
+    }
+
+    /// Checks a file whose placeholders are filled in while installing.
+    fn template(&mut self, file: &Path, field: &str) {
+        let name = file.file_name().unwrap_or_default().to_string_lossy().into_owned();
+        let small = file.metadata().is_ok_and(|m| m.len() < 4 << 20);
+        let text = Some(()).filter(|()| small).and_then(|()| std::fs::read_to_string(file).ok());
+        let Some(text) = text else {
+            self.messages.push(
+                Diagnostic::error(format!("{field}.fill"), say!("\"{}\" is not a small text file", name))
+                    .help(say!("placeholders can only be replaced in texts")),
+            );
+            return;
+        };
+        for piece in text.split("{answer:").skip(1) {
+            let id = piece.split('}').next().unwrap_or_default();
+            if let Some(d) = self.unknown_answer(&format!("{{answer:{id}}}"), &format!("{field}.fill")) {
+                self.messages.push(d);
+            }
+        }
+    }
+
     /// Components without any files for this system would only confuse people.
     fn unused_parts(&mut self, m: &mut Manifest) {
         let whens = || {
             let entries = m.entries.iter().map(|e| &e.when).chain(m.shortcuts.iter().map(|s| &s.when));
             let types = m.file_types.iter().map(|t| &t.when).chain(m.url_schemes.iter().map(|s| &s.when));
             let registry = m.registry.iter().map(|r| &r.when).chain(m.services.iter().map(|s| &s.when));
-            entries.chain(types).chain(registry).chain(m.commands.iter().map(|c| &c.when))
+            let needs =
+                m.forms.iter().map(|f| &f.when).chain(m.requirements.software.iter().map(|s| &s.when));
+            entries.chain(types).chain(registry).chain(needs).chain(m.commands.iter().map(|c| &c.when))
         };
         let components: BTreeSet<String> = whens().filter_map(|w| w.component.clone()).collect();
         let options: BTreeSet<String> = whens().filter_map(|w| w.option.clone()).collect();
@@ -1307,6 +1384,65 @@ mod tests {
             (
                 "[[commands]]\nrun = \"notes\"\nmoment = \"before\"\n",
                 "do not exist before the files are copied",
+            ),
+        ] {
+            let found = errors(&files, &format!("{base}{extra}"), "windows");
+            assert!(found.contains(expected), "expected {expected:?} in {found}");
+        }
+    }
+
+    #[test]
+    fn needs_and_questions_are_complete_and_checked() {
+        let files = ["dist/notes.exe", "dist/notes", "dist/server.ini", "redist/driver.exe"];
+        let base = format!("{APP}main = \"notes\"\n[[files]]\nfrom = \"dist\"\n");
+        let good = format!(
+            "{base}[[files]]\nfrom = \"dist/server.ini\"\nfill = true\n\
+             [requirements]\nwindows = \"11\"\nmemory = 4\nsoftware = [\"dotnet-desktop-10\"]\n\
+             [[software]]\nname = \"Driver\"\nfrom = \"redist/driver.exe\"\nargs = [\"/S\"]\nonly = \"windows\"\n\
+             found = {{ registry = \"HKLM\\\\Software\\\\Acme\\\\Version\", version = \"2\" }}\n\
+             [[pages]]\ntitle = \"Server\"\n\
+             [[pages.fields]]\nid = \"port\"\nlabel = \"Port\"\ntype = \"number\"\ndefault = 8080\nmin = 1\n\
+             [[pages.fields]]\nid = \"size\"\nlabel = \"Size\"\ntype = \"choice\"\nchoices = [\"small\", {{ value = \"l\", label = \"Large\" }}]\n\
+             [[commands]]\nrun = \"notes\"\nargs = [\"--port={{answer:port}}\"]\n"
+        );
+        let (compiled, messages) = run(&files, &good, "windows");
+        let compiled = compiled.unwrap_or_else(|| panic!("{messages:?}"));
+        let m = &compiled.manifest;
+        assert_eq!((m.requirements.windows, m.requirements.memory), (Some(22000), Some(4 << 30)));
+        let names: Vec<_> = m.requirements.software.iter().map(|s| s.name.as_str()).collect();
+        assert_eq!(names, ["Microsoft .NET 10 Desktop Runtime", "Driver"]);
+        assert_eq!(compiled.software[0].0, 1, "the installer of the driver is a part of the package");
+        let questions = &m.forms[0].questions;
+        assert_eq!((questions[0].default.as_str(), questions[1].default.as_str()), ("8080", "small"));
+        assert_eq!(m.commands[0].run.args, ["--port={answer:port}"]);
+        assert!(m.entries.iter().find(|e| e.path == "{app}/server.ini").unwrap().fill);
+        let linux = run(&files, &good, "linux").0.unwrap().manifest;
+        assert!(linux.requirements.software.is_empty() && linux.requirements.windows.is_none());
+
+        let page = "[[pages]]\ntitle = \"P\"\n[[pages.fields]]\nid = \"port\"\nlabel = \"Port\"\n";
+        for (extra, expected) in [
+            ("[requirements]\nwindows = \"XP\"\n".to_owned(), "not a known version of Windows"),
+            ("[requirements]\nsoftware = [\"vcredits\"]\n".into(), "did you mean \"vcredist\"?"),
+            (
+                "[[software]]\nname = \"X\"\nfound = { command = \"x\" }\n".into(),
+                "where the installer comes from",
+            ),
+            (
+                "[[software]]\nname = \"X\"\nfound = {}\nurl = \"http://x.example/x.exe\"\n".into(),
+                "start with https://",
+            ),
+            (format!("{page}type = \"number\"\ndefault = \"many\"\n"), "would not be accepted"),
+            (format!("{page}type = \"choice\"\n"), "nothing to choose from"),
+            (format!("{page}[[pages.fields]]\nid = \"port\"\nlabel = \"Again\"\n"), "is used twice"),
+            (
+                format!("{page}[[commands]]\nrun = \"notes\"\nargs = [\"{{answer:prot}}\"]\n"),
+                "did you mean \"port\"?",
+            ),
+            (
+                format!(
+                    "{page}type = \"password\"\n[[commands]]\nrun = \"notes\"\nundo = {{ run = \"notes\", args = [\"{{answer:port}}\"] }}\n"
+                ),
+                "a password is not known when uninstalling",
             ),
         ] {
             let found = errors(&files, &format!("{base}{extra}"), "windows");

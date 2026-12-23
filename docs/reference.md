@@ -46,6 +46,7 @@ The files to install.
 | `rename` | Installs the file under another name. Possible only when `from` is a single file. |  |
 | `keep` | Settings that belong to the user: installed once, never overwritten or removed silently. | `false` |
 | `executable` | Mark as program on macOS and Linux. Usually detected automatically. |  |
+| `fill` | Replace placeholders such as `{app}` or `{answer:port}` inside of the file, for example in a configuration file. | `false` |
 | `only` | The systems this is meant for. For example `"windows"` or `["macos", "linux-x64"]`. Default: all. |  |
 | `component` | Only if this component is selected. |  |
 | `option` | Only if this option is ticked. |  |
@@ -174,6 +175,60 @@ Programs that run as part of the installation, for everything that has no sectio
 | `undo` | Takes the effect back when uninstalling. For example `{ run = "notes", args = ["--cleanup"] }`. |  |
 | `undo.run` | One of your programs, or a program of the system. | **required** |
 | `undo.args` | Arguments passed to the program. |  |
+| `only` | The systems this is meant for. For example `"windows"` or `["macos", "linux-x64"]`. Default: all. |  |
+| `component` | Only if this component is selected. |  |
+| `option` | Only if this option is ticked. |  |
+
+## `[requirements]`
+
+What the computer has to offer.
+
+| Setting | Meaning | Default |
+|---|---|---|
+| `windows` | Oldest version of Windows that works. For example `"10"`, `"11 24H2"` or a build number such as `"19045"`. |  |
+| `macos` | Oldest version of macOS that works, for example `13`. Usually taken from your application. |  |
+| `glibc` | Oldest Linux that works, measured by its C library, for example `2.35`. Usually taken from your program. |  |
+| `memory` | Memory in gigabytes. People with less are warned but can go on. |  |
+| `software` | Common software that your program needs on Windows. If it is missing, it is loaded from its publisher. For example `["vcredist", "dotnet-desktop-10"]`. Known are `vcredist`, `webview2` and, with any version at the end, `dotnet-10`, `dotnet-desktop-10` and `aspnetcore-10`. |  |
+
+## `[[software]]`
+
+Software of others that your program needs. If it is missing, its own installer runs first.
+
+| Setting | Meaning | Default |
+|---|---|---|
+| `name` | Name of the software as people know it. | **required** |
+| `found` | How to recognise that it is installed already. For example `{ path = "C:/Acme/driver.dll" }`, `{ command = "acme" }` or `{ registry = "HKLM\\Software\\Acme\\Version", version = "2.1" }`. | **required** |
+| `found.path` | A file or folder. A star at the end stands for anything, for example `{programs}/Acme/2.*`. |  |
+| `found.command` | A program that can be started by its name. |  |
+| `found.registry` | A value in the Windows registry: the key and, after the last backslash, the name of the value. |  |
+| `found.version` | Oldest version that works. The registry value has to contain a version then. |  |
+| `from` | Its installer as a file of your project. It becomes a part of your installer. |  |
+| `url` | The address of its installer, if it is not a part of yours. It is only loaded when it is needed. |  |
+| `sha256` | Checksum (SHA-256) of the loaded file, so that nobody can replace it. |  |
+| `args` | Arguments that make it install without questions, for example `/quiet`. A list: `["/quiet", "/norestart"]`. |  |
+| `only` | The systems this is meant for. For example `"windows"` or `["macos", "linux-x64"]`. Default: all. |  |
+| `component` | Only if this component is selected. |  |
+| `option` | Only if this option is ticked. |  |
+
+## `[[pages]]`
+
+Pages with questions of your own. The answers can be used in files, arguments and values.
+
+| Setting | Meaning | Default |
+|---|---|---|
+| `title` | Heading of the page. | **required** |
+| `text` | Explanation below the heading. |  |
+| `fields` | The questions on this page. |  |
+| `fields.id` | Short name, for example `port`. Use the answer as `{answer:port}`. | **required** |
+| `fields.label` | The question or the name of the field. | **required** |
+| `fields.help` | Explanation below the field. |  |
+| `fields.type` | What can be entered.<br>`text`: Any text.<br>`number`: A whole number.<br>`password`: Hidden while typing and never stored anywhere.<br>`choice`: One of several alternatives.<br>`folder`: A folder on the computer.<br>`file`: A file that exists on the computer.<br>`checkbox`: Yes or no; the answer is `true` or `false`. | `"text"` |
+| `fields.default` | The suggested answer. |  |
+| `fields.required` | Nobody can go on without an answer. | `false` |
+| `fields.min` | Smallest number or, for texts, the least number of letters. |  |
+| `fields.max` | Largest number or, for texts, the greatest number of letters. |  |
+| `fields.choices` | The alternatives if the type is `choice`. For example `["small", "large"]` or `[{ value = "s", label = "Small" }]`. |  |
 | `only` | The systems this is meant for. For example `"windows"` or `["macos", "linux-x64"]`. Default: all. |  |
 | `component` | Only if this component is selected. |  |
 | `option` | Only if this option is ticked. |  |

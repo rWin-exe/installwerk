@@ -20,7 +20,7 @@ use installwerk_core::{
 };
 use std::{
     cmp::Ordering,
-    collections::BTreeMap,
+    collections::{BTreeMap, BTreeSet},
     path::{Path, PathBuf},
     sync::Arc,
 };
@@ -30,12 +30,16 @@ pub trait Host {
     fn default_folder(&self, scope: Scope) -> PathBuf;
     /// Free space at this place in bytes, if it can be determined.
     fn free_space(&self, folder: &Path) -> Option<u64>;
+    /// Why the program does not fit this computer, and whether that is final.
+    fn lacks(&self, language: &Language) -> Vec<(String, bool)>;
+    /// Names of other software that is installed along with the program.
+    fn missing_software(&self, choices: &Choices) -> Vec<String>;
     /// Why this folder cannot be used.
     fn problem_with(&self, folder: &Path, scope: Scope, language: &Language) -> Option<String>;
     /// Whether [`browse`](Self::browse) works on this computer.
     fn can_browse(&self) -> bool;
-    /// Lets people pick a folder. The answer may come later through [`browsed`](Self::browsed).
-    fn browse(&mut self, current: &Path, ctx: &Context);
+    /// Lets people pick a folder or a file. The answer may come later through [`browsed`](Self::browsed).
+    fn browse(&mut self, what: Browse, current: &Path, ctx: &Context);
     fn browsed(&mut self) -> Option<PathBuf>;
     /// Starts in the background. The host wakes the window whenever there is something new.
     fn start(&mut self, job: Job, ctx: &Context);
@@ -53,6 +57,14 @@ pub trait Host {
     fn open_website(&mut self, address: &str);
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Browse {
+    /// The folder for the program; the chosen one may get a folder of its own inside.
+    Installation,
+    Folder,
+    File,
+}
+
 #[derive(Clone, Debug, PartialEq)]
 pub enum Job {
     Install(Choices),
@@ -63,6 +75,8 @@ pub enum Job {
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Work {
     pub stage: Stage,
+    /// Name of the software that the stage is about.
+    pub about: String,
     /// From 0 to 1.
     pub fraction: f32,
     pub result: Option<Outcome>,
@@ -105,6 +119,8 @@ pub enum Page {
     Folder,
     Components,
     Options,
+    /// Questions of the project itself, counted from zero.
+    Form(usize),
     /// Really remove?
     Remove,
     Progress,
@@ -132,6 +148,14 @@ pub struct Wizard<H> {
     closing: bool,
     reading: bool,
     finished: bool,
+    /// Why the program does not fit this computer, and whether that is final.
+    lacks: Vec<(String, bool)>,
+    /// Other software that is installed along with the program.
+    software: Vec<String>,
+    /// The question that a dialog for files was opened for; otherwise it is about the installation folder.
+    browsing: Option<String>,
+    /// Questions that were answered at least once. Nobody wants to be blamed for an untouched field.
+    touched: BTreeSet<String>,
     outcome: Option<Outcome>,
     title: Option<String>,
     icon: Option<Picture>,
@@ -192,6 +216,10 @@ impl<H: Host> Wizard<H> {
             closing: false,
             reading: false,
             finished: false,
+            lacks: Vec::new(),
+            software: Vec::new(),
+            browsing: None,
+            touched: BTreeSet::new(),
             outcome: None,
             title: None,
             icon: None,
@@ -240,10 +268,12 @@ impl<H: Host> Wizard<H> {
         }
         let code = self.choices.language.clone();
         self.set_language(&code);
+        self.software = self.host.missing_software(&self.choices);
     }
 
     pub fn set_language(&mut self, code: &str) {
         self.language = Language::new(code, &self.manifest.texts);
+        self.lacks = self.host.lacks(&self.language);
         self.system_fonts.set_language(code);
         self.choices.language = code.to_owned();
         let msg = if self.purpose == Purpose::Remove { Msg::UninstallTitle } else { Msg::SetupTitle };
@@ -253,7 +283,13 @@ impl<H: Host> Wizard<H> {
     /// Jumps to a page; the preview in the Studio needs this.
     pub fn show(&mut self, page: Page) {
         self.page = page;
-        self.customize = matches!(page, Page::Folder | Page::Components | Page::Options);
+        self.customize = matches!(page, Page::Folder | Page::Components | Page::Options | Page::Form(_));
+    }
+
+    /// Answers a question of the project; for the preview and for tests.
+    pub fn answer(&mut self, id: &str, answer: &str) {
+        self.touched.insert(id.to_owned());
+        self.choices.answers.insert(id.to_owned(), answer.to_owned());
     }
 
     /// Shows the question about open programs; for the preview and for tests.
@@ -288,11 +324,20 @@ impl<H: Host> Wizard<H> {
         matches!(&self.purpose, Purpose::Install(Some(i)) if i.version != self.manifest.app.version)
     }
 
-    /// The installed version is newer and must not be replaced.
-    fn is_blocked(&self) -> bool {
-        matches!(&self.purpose, Purpose::Install(Some(i))
+    /// Why nothing can be installed here: a newer version is installed, or the computer is too old.
+    fn blocked(&self) -> Option<String> {
+        let newer = matches!(&self.purpose, Purpose::Install(Some(i))
             if !self.manifest.install.allow_downgrade
-                && version::compare(&self.manifest.app.version, &i.version) == Ordering::Less)
+                && version::compare(&self.manifest.app.version, &i.version) == Ordering::Less);
+        if newer {
+            return Some(self.fill(Msg::ErrorNewer));
+        }
+        let lack = self.lacks.iter().find(|(_, fatal)| *fatal && self.purpose != Purpose::Remove);
+        lack.map(|(text, _)| text.clone())
+    }
+
+    fn is_blocked(&self) -> bool {
+        self.blocked().is_some()
     }
 
     fn is_express(&self) -> bool {
@@ -324,18 +369,40 @@ impl<H: Host> Wizard<H> {
             if details && !m.options.is_empty() {
                 pages.push(Page::Options);
             }
+            // Without details, only questions appear that cannot be answered with a suggestion. They stay
+            // when somebody has answered them.
+            let touched = |i: usize| m.forms[i].questions.iter().any(|q| self.touched.contains(&q.id));
+            let needed = |i: usize| details || touched(i) || !self.is_answered(i);
+            let forms = (0..m.forms.len()).filter(|i| self.is_asked(*i) && needed(*i));
+            pages.extend(forms.map(Page::Form));
         }
         pages.extend([Page::Progress, Page::Result]);
         pages
     }
 
+    /// Whether the questions of a page matter for the current choices.
+    fn is_asked(&self, form: usize) -> bool {
+        let system = self.manifest.platform.unwrap_or(Platform::current());
+        let when = self.manifest.forms.get(form).map(|f| &f.when);
+        when.is_some_and(|w| w.allows(system, &self.choices.components, &self.choices.options))
+    }
+
+    fn is_answered(&self, form: usize) -> bool {
+        let answer = |id: &String| self.choices.answers.get(id).map_or("", String::as_str);
+        let questions = self.manifest.forms.get(form).map(|f| f.questions.as_slice()).unwrap_or_default();
+        questions.iter().all(|q| q.problem(answer(&q.id)).is_none())
+    }
+
     fn step_name(&self, page: Page) -> &str {
+        if let Page::Form(i) = page {
+            return self.manifest.forms.get(i).map_or("", |f| f.title.get(&self.language.code));
+        }
         self.text(match page {
             Page::Welcome | Page::Installed | Page::Remove => Msg::StepWelcome,
             Page::License => Msg::StepLicense,
             Page::Folder => Msg::StepFolder,
             Page::Components => Msg::StepComponents,
-            Page::Options => Msg::StepOptions,
+            Page::Options | Page::Form(_) => Msg::StepOptions,
             Page::Progress => Msg::StepInstall,
             Page::Result => Msg::StepFinish,
         })
@@ -577,8 +644,15 @@ impl<H: Host> View for Wizard<H> {
             self.outcome = Some(result);
             self.page = Page::Result;
         }
-        if let Some(folder) = self.host.browsed() {
-            self.folder = folder.display().to_string();
+        if let Some(path) = self.host.browsed() {
+            let path = path.display().to_string();
+            match self.browsing.take() {
+                Some(id) => {
+                    self.touched.insert(id.clone());
+                    self.choices.answers.insert(id, path);
+                }
+                None => self.folder = path,
+            }
         }
         self.contents(ui);
         self.cancel_question(&ui.ctx().clone());

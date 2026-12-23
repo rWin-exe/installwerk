@@ -8,12 +8,14 @@ pub mod reason;
 use crate::{
     folders::Folders,
     log::{Log, timestamp},
+    requirements,
 };
 use action::{Action, Setting};
 use anyhow::{Context, Error, Result, ensure};
 use installwerk_core::{
-    Manifest, Os, Platform,
+    Manifest,
     container::{Damaged, Package},
+    placeholder,
     record::{Choices, Item, RECORD_FILE, Record, Stage},
     version,
 };
@@ -32,8 +34,10 @@ use std::{
 /// The connection to the user interface.
 pub trait Observer: Sync {
     fn stage(&self, _stage: Stage) {}
-    /// `done` of `total` bytes are finished.
+    /// `done` of `total` bytes are finished. A total of zero means that it is not known.
     fn progress(&self, _done: u64, _total: u64) {}
+    /// Name of the software that the next stage is about.
+    fn about(&self, _name: &str) {}
     /// Asked again and again; `true` undoes everything.
     fn cancelled(&self) -> bool {
         false
@@ -100,13 +104,7 @@ impl Installer<'_> {
     }
 
     fn setting<'a>(&'a self, choices: &'a Choices, state: &Path) -> Setting<'a> {
-        Setting {
-            manifest: self.manifest(),
-            choices,
-            folders: Folders::new(choices.scope, choices.folder.clone()),
-            state: state.to_owned(),
-            platform: Platform::new(Os::current(), Some(crate::sys::native_arch())),
-        }
+        Setting::new(self.manifest(), choices, state.to_owned())
     }
 
     /// Commands that run before any file is copied.
@@ -117,9 +115,31 @@ impl Installer<'_> {
     /// Everything besides the files of the package, in the order in which it is done.
     pub fn actions(&self, choices: &Choices, state: &Path) -> Result<Vec<Action>> {
         let setting = self.setting(choices, state);
-        let mut actions = crate::sys::integrate(&setting, &mut |data| self.package.read(data))?;
+        let mut actions = self.filled_files(&setting)?;
+        actions.extend(crate::sys::integrate(&setting, &mut |data| self.package.read(data))?);
         actions.extend(commands(&setting, false)?);
         Ok(actions)
+    }
+
+    /// Files whose placeholders are replaced on this computer, for example by the answers of the user.
+    fn filled_files(&self, setting: &Setting) -> Result<Vec<Action>> {
+        let mine = self.manifest().entries.iter().filter(|e| e.fill && setting.allows(&e.when));
+        mine.filter_map(|entry| Some((entry, entry.data.as_ref()?)))
+            .map(|(entry, data)| {
+                let text =
+                    String::from_utf8(self.package.read(data)?).context("only texts can be filled in")?;
+                let ending = entry.path.rsplit('.').next().unwrap_or_default().to_lowercase();
+                let text = placeholder::expand_known(&text, |name| {
+                    Some(escape_for(&ending, &setting.folders.value(name)?))
+                });
+                Ok(Action::File {
+                    path: setting.folders.resolve(&entry.path)?,
+                    bytes: text.into_bytes(),
+                    executable: entry.executable,
+                    keep: entry.keep,
+                })
+            })
+            .collect()
     }
 
     fn check_version(&self, record: &Record) -> Result<()> {
@@ -133,11 +153,11 @@ impl Installer<'_> {
         let app = &self.manifest().app;
         self.observer.stage(Stage::Prepare);
         self.log.write(format!("installing {} {} to {}", app.name, app.version, choices.folder.display()));
-        self.log.write(format!("choices: {choices:?}"));
+        self.log.write(format!("choices: {:?}", choices.without_secrets(self.manifest())));
         let state = Folders::new(choices.scope, choices.folder.clone()).state(&app.id);
         let mut journal = Journal::open(&state, self.log)?;
         match self.run(choices, &state, &mut journal) {
-            Ok((plan, old)) => {
+            Ok(Finished { plan, old, restart }) => {
                 let left = journal.finish(self.log)?;
                 self.remove_old_items(&plan, &old, &choices.folder);
                 // The system updates its lists only as long as the folders exist.
@@ -147,7 +167,7 @@ impl Installer<'_> {
                 crate::sys::remove_caches(&touched);
                 remove_folders(plan.old_folders.iter());
                 self.log.write("finished");
-                Ok(Done { restart: !left.is_empty() })
+                Ok(Done { restart: restart || !left.is_empty() })
             }
             Err(error) => {
                 self.log.write(format!("failed: {error:#}"));
@@ -162,7 +182,8 @@ impl Installer<'_> {
         }
     }
 
-    fn run(&self, choices: &Choices, state: &Path, journal: &mut Journal) -> Result<(Plan, Vec<Item>)> {
+    fn run(&self, choices: &Choices, state: &Path, journal: &mut Journal) -> Result<Finished> {
+        requirements::ensure_system(&self.manifest().requirements)?;
         let previous = Record::load(state)?;
         if let Some(record) = &previous {
             self.check_version(record)?;
@@ -177,6 +198,11 @@ impl Installer<'_> {
             plan.unchanged,
             plan.obsolete.len()
         ));
+
+        let restart =
+            requirements::provide(&self.setting(choices, state), self.package, self.observer, self.log)?;
+        self.checkpoint()?;
+        self.observer.stage(Stage::Prepare);
 
         let changes = plan.changes();
         journal.announce(changes.iter().cloned())?;
@@ -230,7 +256,7 @@ impl Installer<'_> {
         self.observer.stage(Stage::Cleanup);
         self.remember(choices, state, &plan, journal)?;
         self.checkpoint()?;
-        Ok((plan, previous.map(|r| r.items).unwrap_or_default()))
+        Ok(Finished { plan, old: previous.map(|r| r.items).unwrap_or_default(), restart })
     }
 
     /// Integrations of the old version that the new one no longer has. The new version is valid already, so
@@ -310,7 +336,7 @@ impl Installer<'_> {
         let known = manifest.components.iter().map(|c| &c.id).chain(manifest.options.iter().map(|o| &o.id));
         let record = Record {
             app: manifest.app.clone(),
-            choices: choices.clone(),
+            choices: choices.without_secrets(manifest),
             known: known.cloned().collect(),
             installed_at: timestamp(SystemTime::now()),
             // Folders above the record come first, so that uninstalling deletes them last.
@@ -343,6 +369,30 @@ impl Installer<'_> {
     }
 }
 
+/// A new installation, before the old one is cleaned up.
+struct Finished {
+    plan: Plan,
+    /// What the old version had created.
+    old: Vec<Item>,
+    /// Software of others wants the computer to be restarted.
+    restart: bool,
+}
+
+/// Paths on Windows contain backslashes, and people may answer with quotes. Both must not break the file.
+fn escape_for(ending: &str, value: &str) -> String {
+    match ending {
+        "json" | "toml" | "yaml" | "yml" | "js" => {
+            let quoted = serde_json::to_string(value).unwrap_or_default();
+            quoted[1..quoted.len() - 1].to_owned()
+        }
+        "xml" | "config" | "html" | "plist" => {
+            let pairs = [("&", "&amp;"), ("<", "&lt;"), (">", "&gt;"), ("\"", "&quot;")];
+            pairs.iter().fold(value.to_owned(), |text, (from, to)| text.replace(from, to))
+        }
+        _ => value.to_owned(),
+    }
+}
+
 fn commands(setting: &Setting, before: bool) -> Result<Vec<Action>> {
     let mine = setting.manifest.commands.iter().filter(|c| c.before == before && setting.allows(&c.when));
     mine.map(|command| {
@@ -351,6 +401,7 @@ fn commands(setting: &Setting, before: bool) -> Result<Vec<Action>> {
             undo: command.undo.as_ref().map(|u| setting.run(u)).transpose()?,
             optional: command.optional,
             folder: setting.choices.folder.clone(),
+            shown: format!("{} {}", command.run.program, command.run.args.join(" ")),
         })
     })
     .collect()
@@ -484,6 +535,9 @@ pub fn uninstall(
 
 /// Checks every file in the package.
 pub fn verify(package: &Package) -> Result<()> {
+    for data in package.manifest.requirements.software.iter().filter_map(|s| s.data.as_ref()) {
+        package.read(data)?;
+    }
     extract_each(package, &mut |_| Ok(None))
 }
 

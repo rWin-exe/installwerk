@@ -3,11 +3,14 @@
 use installwerk_core::{
     Manifest,
     container::{Content, Level, Package, Source, Writer},
-    manifest::{Entry, When},
+    manifest::{Entry, Form, Kind, Question, Sign, Software, When},
     record::{Choices, Record},
 };
 use installwerk_runtime::{
-    engine::{self, Installer, Observer, reason::Reason},
+    engine::{
+        self, Installer, Observer,
+        reason::{Reason, Trouble},
+    },
     folders::{Folders, TEST_STATE},
     log::Log,
 };
@@ -34,7 +37,7 @@ struct Fixture {
     log: Log,
 }
 
-/// A file for the test package; the letters are flags: `k`eep, `x` executable, `d`ocs component.
+/// A file for the test package; the letters are flags: `k`eep, `x` executable, `d`ocs component, `f`ill.
 type TestFile = (&'static str, &'static str, &'static str);
 
 const ONE: &[TestFile] = &[
@@ -69,6 +72,17 @@ impl Fixture {
     }
 
     fn package(&self, version: &str, files: &[TestFile]) -> Package {
+        self.package_with(version, files, None, Vec::new())
+    }
+
+    /// The software comes with the contents of its installer.
+    fn package_with(
+        &self,
+        version: &str,
+        files: &[TestFile],
+        software: Option<(Software, Vec<u8>)>,
+        questions: Vec<Question>,
+    ) -> Package {
         let path = self.dir.path().join(format!("setup-{version}"));
         let mut out = File::create(&path).unwrap();
         out.write_all(RUNTIME).unwrap();
@@ -90,6 +104,7 @@ impl Fixture {
                     data: Some(data),
                     executable: file.2.contains('x'),
                     keep: file.2.contains('k'),
+                    fill: file.2.contains('f'),
                     when: When { component: (part == "d").then(|| "docs".into()), ..Default::default() },
                     ..Default::default()
                 });
@@ -100,6 +115,12 @@ impl Fixture {
         manifest.components.push(docs);
         for folder in ["{app}/plugins", OLD_FOLDER].iter().take(if version == "1.0" { 2 } else { 1 }) {
             manifest.entries.push(Entry { path: (*folder).into(), ..Default::default() });
+        }
+        manifest.forms.push(Form { questions, ..Default::default() });
+        if let Some((software, bytes)) = software {
+            let source = Source { name: "software".into(), content: Content::Bytes(bytes) };
+            let data = writer.add_group(&[source], &mut |_| {}).unwrap().pop();
+            manifest.requirements.software.push(Software { data, ..software });
         }
         writer.finish(manifest).unwrap();
         Package::open(&path).unwrap().unwrap()
@@ -398,6 +419,83 @@ fn two_installations_at_once_are_prevented() {
     let failed = f.install(&f.package("1.0", ONE), &Quiet).unwrap_err();
     assert!(failed.error.to_string().contains("still running"), "{:#}", failed.error);
     running.remove().unwrap();
+}
+
+/// An installer of somebody else that writes a line into `marker` and ends with a certain result.
+fn other_installer(marker: &Path, result: i32) -> (Software, Vec<u8>) {
+    let marker = marker.display().to_string();
+    let (file, bytes, args) = if cfg!(windows) {
+        let bytes = fs::read("C:\\Windows\\System32\\cmd.exe").unwrap();
+        ("setup.exe", bytes, vec!["/d".into(), "/c".into(), format!("echo x>>{marker}&exit {result}")])
+    } else {
+        (
+            "setup.sh",
+            format!("#!/bin/sh\necho x >> \"$1\"; exit {result}\n").into_bytes(),
+            vec![marker.clone()],
+        )
+    };
+    let found = vec![Sign::Path(marker.replace('\\', "/"))];
+    (Software { name: "Driver".into(), found, file: file.into(), args, ..Default::default() }, bytes)
+}
+
+#[test]
+fn missing_software_is_installed_first_but_only_once() {
+    let f = Fixture::new("software");
+    let marker = f.dir.path().join("marker.txt");
+    let package = f.package_with("1.0", ONE, Some(other_installer(&marker, 0)), Vec::new());
+    engine::verify(&package).unwrap();
+    f.install(&package, &Quiet).unwrap();
+    f.install(&package, &Quiet).unwrap();
+    assert_eq!(fs::read_to_string(&marker).unwrap().lines().count(), 1, "it was there the second time");
+    f.uninstall(true);
+    assert!(marker.exists(), "software of others stays");
+}
+
+#[test]
+fn failing_software_prevents_the_installation() {
+    let f = Fixture::new("software-fails");
+    let before = f.snapshot();
+    let package =
+        f.package_with("1.0", ONE, Some(other_installer(&f.dir.path().join("marker"), 7)), Vec::new());
+    let failed = f.install(&package, &Quiet).unwrap_err();
+    assert_eq!(failed.error.downcast_ref(), Some(&Reason::Software("Driver".into(), Trouble::Code(7))));
+    assert_eq!(f.snapshot(), before);
+}
+
+#[test]
+fn answers_end_up_in_files_but_passwords_nowhere_else() {
+    let f = Fixture::new("answers");
+    let files: &[TestFile] = &[
+        (
+            "{app}/server.json",
+            "{ \"port\": {answer:port}, \"home\": \"{app}\", \"key\": \"{answer:key}\" }",
+            "f",
+        ),
+        ("{app}/own.ini", "port={answer:port}", "fk"),
+    ];
+    let question = |id: &str, kind| Question { id: id.into(), kind, required: true, ..Default::default() };
+    let questions = vec![question("port", Kind::Number), question("key", Kind::Password)];
+    let package = f.package_with("1.0", files, None, questions);
+    let install = |port: &str| {
+        let mut choices = f.choices(&package);
+        choices.answers.insert("port".into(), port.into());
+        choices.answers.insert("key".into(), "very \"secret\"".into());
+        f.install_with(&package, &choices, &Quiet).unwrap();
+    };
+    install("80");
+    let json: serde_json::Value = serde_json::from_str(&f.read("server.json")).unwrap();
+    assert_eq!((json["port"].as_u64(), json["key"].as_str()), (Some(80), Some("very \"secret\"")));
+    assert_eq!(json["home"].as_str(), f.app.to_str(), "paths with backslashes do not break the file");
+    assert_eq!(f.record().unwrap().choices.answers.keys().collect::<Vec<_>>(), ["port"]);
+
+    install("81");
+    assert!(f.read("server.json").contains("81"));
+    assert_eq!(f.read("own.ini"), "port=80", "this file belongs to the user");
+    let log = fs::read_to_string(f.log.path()).unwrap();
+    let record = fs::read_to_string(f.state().join("record.json")).unwrap();
+    assert!(!log.contains("secret") && !record.contains("secret"));
+    assert_eq!(f.uninstall(true), Vec::<PathBuf>::new());
+    assert!(!f.app.exists());
 }
 
 /// Not a test, but the program that stays open in the next one.

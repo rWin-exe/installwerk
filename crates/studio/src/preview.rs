@@ -25,7 +25,7 @@ use installwerk_ui::{
     shell::View,
     theme::palette,
     widgets,
-    wizard::{Host, Installed, Job, Outcome, Page, Pictures, Purpose, Wizard, Work, window_size},
+    wizard::{Browse, Host, Installed, Job, Outcome, Page, Pictures, Purpose, Wizard, Work, window_size},
 };
 use std::{
     path::{Path, PathBuf},
@@ -37,6 +37,8 @@ use std::{
 struct Fake {
     user_folder: PathBuf,
     machine_folder: PathBuf,
+    /// Shown as if nothing of it was there yet.
+    software: Vec<String>,
     start: Option<Instant>,
     done: bool,
     cancelled: bool,
@@ -71,6 +73,7 @@ impl Fake {
         Fake {
             user_folder: folder(&manifest.install.user_folder, Scope::User),
             machine_folder: folder(&manifest.install.machine_folder, Scope::Machine),
+            software: manifest.requirements.software.iter().map(|s| s.name.clone()).collect(),
             start: None,
             done: false,
             cancelled: false,
@@ -85,13 +88,19 @@ impl Host for Fake {
     fn free_space(&self, _: &Path) -> Option<u64> {
         Some(182_400_000_000)
     }
+    fn lacks(&self, _: &Language) -> Vec<(String, bool)> {
+        Vec::new()
+    }
+    fn missing_software(&self, _: &Choices) -> Vec<String> {
+        self.software.clone()
+    }
     fn problem_with(&self, _: &Path, _: Scope, _: &Language) -> Option<String> {
         None
     }
     fn can_browse(&self) -> bool {
         true
     }
-    fn browse(&mut self, _: &Path, _: &Context) {}
+    fn browse(&mut self, _: Browse, _: &Path, _: &Context) {}
     fn browsed(&mut self) -> Option<PathBuf> {
         None
     }
@@ -110,7 +119,7 @@ impl Host for Fake {
             (self.done || fraction >= 1.0).then_some(Outcome::Done { restart: false })
         };
         let stage = if fraction < 0.9 { Stage::Files } else { Stage::System };
-        Work { stage, fraction: fraction.min(1.0), result }
+        Work { stage, fraction: fraction.min(1.0), result, ..Default::default() }
     }
     fn open_programs(&mut self) -> Vec<String> {
         Vec::new()
@@ -133,6 +142,9 @@ enum Scene {
     Remove,
 }
 
+/// Keys for the pages of the project itself.
+const FORMS: [&str; 6] = ["form 1", "form 2", "form 3", "form 4", "form 5", "form 6"];
+
 const PAGES: [(Page, &str); 7] = [
     (Page::Welcome, "welcome"),
     (Page::License, "license"),
@@ -149,16 +161,21 @@ impl Scene {
             Scene::Update => "update",
             Scene::Installed => "installed",
             Scene::Remove => "remove",
+            Scene::Page(Page::Form(i)) => FORMS.get(i).copied().unwrap_or("form"),
             Scene::Page(page) => PAGES.iter().find(|(p, _)| *p == page).map_or("welcome", |(_, k)| k),
         }
     }
 
-    fn name(self) -> &'static str {
+    fn name(self, manifest: &Manifest) -> &str {
         match self {
             Scene::Update => t("Update"),
             Scene::Installed => t("Already installed"),
             Scene::Remove => t("Uninstalling"),
             Scene::Page(page) => match page {
+                Page::Form(i) => {
+                    let title = manifest.forms.get(i).map_or("", |f| f.title.get(crate::lang::code()));
+                    if title.is_empty() { t("New page") } else { title }
+                }
                 Page::License => t("Licence"),
                 Page::Folder => t("Folder"),
                 Page::Components => t("Components"),
@@ -180,7 +197,10 @@ impl Scene {
             Page::Options => !m.options.is_empty(),
             _ => true,
         };
-        let pages = PAGES.iter().map(|(p, _)| *p).filter(|p| exists(*p)).map(Scene::Page);
+        let forms = (0..m.forms.len().min(FORMS.len())).map(Page::Form);
+        let (questions, end) = PAGES.split_at(5);
+        let pages = questions.iter().map(|(p, _)| *p).chain(forms).chain(end.iter().map(|(p, _)| *p));
+        let pages = pages.filter(|p| exists(*p)).map(Scene::Page);
         pages.chain([Scene::Update, Scene::Installed, Scene::Remove]).collect()
     }
 }
@@ -221,8 +241,12 @@ impl Preview {
             "components" => Page::Components,
             "options" | "shortcuts" => Page::Options,
             "install" => Page::Folder,
+            "pages" => {
+                let index = path.split(['[', ']']).nth(1).and_then(|i| i.parse().ok());
+                Page::Form(index.unwrap_or(0))
+            }
             "app" if path.starts_with("app.license") => Page::License,
-            "app" | "design" => Page::Welcome,
+            "app" | "design" | "requirements" | "software" => Page::Welcome,
             _ => return,
         };
         let Some(manifest) = &self.manifest else { return };
@@ -263,6 +287,7 @@ impl Preview {
             Some(wizard) => {
                 wizard.host.user_folder = host.user_folder;
                 wizard.host.machine_folder = host.machine_folder;
+                wizard.host.software = host.software;
                 wizard.replace(&ctx, Arc::clone(&manifest), pictures, choices);
             }
             None => {
@@ -299,7 +324,8 @@ impl Preview {
         ui.horizontal(|ui| {
             ui.spacing_mut().item_spacing.x = 6.0;
             let scenes = self.manifest.as_ref().map(|m| Scene::all(m)).unwrap_or_default();
-            let entries: Vec<Entry> = scenes.iter().map(|s| Entry::new(s.key(), s.name())).collect();
+            let named = |m: &Arc<Manifest>| scenes.iter().map(|s| Entry::new(s.key(), s.name(m))).collect();
+            let entries: Vec<Entry> = self.manifest.as_ref().map(named).unwrap_or_default();
             let room = ui.available_width();
             let current = match (&self.wizard, self.scene) {
                 (Some(wizard), Scene::Page(_)) => Scene::Page(wizard.page()),

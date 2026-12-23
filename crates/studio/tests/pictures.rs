@@ -53,7 +53,8 @@ fn sharp_studio(theme: Theme, language: &str, project: Option<&Path>, scale: f32
     let studio = Studio::new(&screen.ctx, preferences, logo, project);
     let mut person = Person::new(screen, studio);
     if let Some(editor) = person.view.editor() {
-        editor.wait();
+        // The pictures must not depend on the computer that draws them.
+        editor.show_system("linux-x64".parse().unwrap());
     }
     settle(&mut person);
     person
@@ -129,6 +130,25 @@ fn mistakes_are_shown_where_they_are() {
     let mut person = studio(Theme::Dark, "en", Some(&project));
     person.click("Text");
     check(&mut person, "text-dark-en");
+}
+
+#[test]
+fn requirements_and_own_pages() {
+    let dir = tempfile::tempdir().unwrap();
+    let project = example(dir.path());
+    let mut text = fs::read_to_string(&project).unwrap();
+    text.push_str(
+        "\n[requirements]\nwindows = \"10 22H2\"\nmemory = 4\nsoftware = [\"vcredist\", \"dotnet-desktop-10\"]\n\n\
+         [[pages]]\ntitle = { en = \"Your server\", de = \"Dein Server\" }\n\n\
+         [[pages.fields]]\nid = \"port\"\nlabel = \"Port\"\ntype = \"number\"\ndefault = 8080\nmax = 65535\n",
+    );
+    fs::write(&project, text).unwrap();
+    let mut person = studio(Theme::Light, "de", Some(&project));
+    person.screen.resize(vec2(1320.0, 1900.0), 1.0);
+    person.click("Installation");
+    person.click("Seite der Vorschau");
+    person.click("Dein Server");
+    check(&mut person, "needs-light-de");
 }
 
 #[test]

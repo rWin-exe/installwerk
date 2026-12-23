@@ -7,7 +7,7 @@
 
 use installwerk_core::{
     Platform, Text,
-    manifest::{RegistryData, Style, Theme, When},
+    manifest::{Kind, RegistryData, Style, Theme, When},
 };
 use schemars::JsonSchema;
 use serde::{Deserialize, Deserializer, Serialize, de};
@@ -52,6 +52,15 @@ pub struct Project {
     /// Programs that run as part of the installation, for everything that has no section of its own.
     #[serde(default)]
     pub commands: Vec<Command>,
+    /// What the computer has to offer.
+    #[serde(default)]
+    pub requirements: Requirements,
+    /// Software of others that your program needs. If it is missing, its own installer runs first.
+    #[serde(default)]
+    pub software: Vec<Software>,
+    /// Pages with questions of your own. The answers can be used in files, arguments and values.
+    #[serde(default)]
+    pub pages: Vec<Page>,
     /// Look and languages of the installer.
     #[serde(default)]
     pub design: Design,
@@ -193,6 +202,10 @@ pub struct Files {
     pub keep: bool,
     /// Mark as program on macOS and Linux. Usually detected automatically.
     pub executable: Option<bool>,
+    /// Replace placeholders such as `{app}` or `{answer:port}` inside of the file, for example in a
+    /// configuration file.
+    #[serde(default)]
+    pub fill: bool,
     /// The systems this is meant for.
     ///
     /// For example `"windows"` or `["macos", "linux-x64"]`. Default: all.
@@ -543,6 +556,165 @@ impl Default for Offer {
 
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(default, deny_unknown_fields)]
+pub struct Requirements {
+    /// Oldest version of Windows that works.
+    ///
+    /// For example `"10"`, `"11 24H2"` or a build number such as `"19045"`.
+    pub windows: Option<String>,
+    /// Oldest version of macOS that works, for example `13`. Usually taken from your application.
+    pub macos: Option<String>,
+    /// Oldest Linux that works, measured by its C library, for example `2.35`. Usually taken from your program.
+    pub glibc: Option<String>,
+    /// Memory in gigabytes. People with less are warned but can go on.
+    pub memory: Option<u32>,
+    /// Common software that your program needs on Windows. If it is missing, it is loaded from its publisher.
+    ///
+    /// For example `["vcredist", "dotnet-desktop-10"]`. Known are `vcredist`, `webview2` and, with any version
+    /// at the end, `dotnet-10`, `dotnet-desktop-10` and `aspnetcore-10`.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub software: Vec<String>,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct Software {
+    /// Name of the software as people know it.
+    pub name: String,
+    /// How to recognise that it is installed already.
+    ///
+    /// For example `{ path = "C:/Acme/driver.dll" }`, `{ command = "acme" }` or
+    /// `{ registry = "HKLM\\Software\\Acme\\Version", version = "2.1" }`.
+    pub found: Found,
+    /// Its installer as a file of your project. It becomes a part of your installer.
+    pub from: Option<String>,
+    /// The address of its installer, if it is not a part of yours. It is only loaded when it is needed.
+    pub url: Option<String>,
+    /// Checksum (SHA-256) of the loaded file, so that nobody can replace it.
+    pub sha256: Option<String>,
+    /// Arguments that make it install without questions, for example `/quiet`.
+    ///
+    /// A list: `["/quiet", "/norestart"]`.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub args: Vec<String>,
+    /// The systems this is meant for.
+    ///
+    /// For example `"windows"` or `["macos", "linux-x64"]`. Default: all.
+    #[serde(default, skip_serializing_if = "Systems::is_empty")]
+    pub only: Systems,
+    /// Only if this component is selected.
+    pub component: Option<String>,
+    /// Only if this option is ticked.
+    pub option: Option<String>,
+}
+
+/// Any of these is enough to know that a program is there.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(default, deny_unknown_fields)]
+pub struct Found {
+    /// A file or folder. A star at the end stands for anything, for example `{programs}/Acme/2.*`.
+    pub path: Option<String>,
+    /// A program that can be started by its name.
+    pub command: Option<String>,
+    /// A value in the Windows registry: the key and, after the last backslash, the name of the value.
+    pub registry: Option<String>,
+    /// Oldest version that works. The registry value has to contain a version then.
+    pub version: Option<String>,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct Page {
+    /// Heading of the page.
+    #[schemars(with = "TextSchema")]
+    pub title: Text,
+    /// Explanation below the heading.
+    #[schemars(with = "Option<TextSchema>")]
+    pub text: Option<Text>,
+    /// The questions on this page.
+    #[serde(default)]
+    pub fields: Vec<Field>,
+    /// The systems this is meant for.
+    ///
+    /// For example `"windows"` or `["macos", "linux-x64"]`. Default: all.
+    #[serde(default, skip_serializing_if = "Systems::is_empty")]
+    pub only: Systems,
+    /// Only if this component is selected.
+    pub component: Option<String>,
+    /// Only if this option is ticked.
+    pub option: Option<String>,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct Field {
+    /// Short name, for example `port`. Use the answer as `{answer:port}`.
+    pub id: String,
+    /// The question or the name of the field.
+    #[schemars(with = "TextSchema")]
+    pub label: Text,
+    /// Explanation below the field.
+    #[schemars(with = "Option<TextSchema>")]
+    pub help: Option<Text>,
+    /// What can be entered.
+    #[serde(default, rename = "type")]
+    #[schemars(with = "KindSchema")]
+    pub kind: Kind,
+    /// The suggested answer.
+    #[serde(default)]
+    pub default: Answer,
+    /// Nobody can go on without an answer.
+    #[serde(default)]
+    pub required: bool,
+    /// Smallest number or, for texts, the least number of letters.
+    pub min: Option<i64>,
+    /// Largest number or, for texts, the greatest number of letters.
+    pub max: Option<i64>,
+    /// The alternatives if the type is `choice`.
+    ///
+    /// For example `["small", "large"]` or `[{ value = "s", label = "Small" }]`.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub choices: Vec<Alternative>,
+}
+
+/// A text, a number or `true` and `false`.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(untagged, expecting = "expected a text, a number, true or false")]
+pub enum Answer {
+    Flag(bool),
+    Number(i64),
+    Text(String),
+}
+
+impl Default for Answer {
+    fn default() -> Self {
+        Answer::Text(String::new())
+    }
+}
+
+impl std::fmt::Display for Answer {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Answer::Flag(on) => on.fmt(f),
+            Answer::Number(number) => number.fmt(f),
+            Answer::Text(text) => text.fmt(f),
+        }
+    }
+}
+
+/// A word, or a value together with the text that people see.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(untagged, expecting = "expected a text or a table with value and label")]
+pub enum Alternative {
+    Same(String),
+    Named {
+        value: String,
+        #[schemars(with = "TextSchema")]
+        label: Text,
+    },
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(default, deny_unknown_fields)]
 pub struct Design {
     /// Whether the installer appears light or dark.
     #[schemars(with = "ThemeSchema")]
@@ -718,6 +890,26 @@ enum PlatformSchema {
     LinuxX64,
     #[serde(rename = "linux-arm64")]
     LinuxArm64,
+}
+
+#[derive(JsonSchema)]
+#[serde(rename_all = "lowercase")]
+#[allow(dead_code)]
+enum KindSchema {
+    /// Any text.
+    Text,
+    /// A whole number.
+    Number,
+    /// Hidden while typing and never stored anywhere.
+    Password,
+    /// One of several alternatives.
+    Choice,
+    /// A folder on the computer.
+    Folder,
+    /// A file that exists on the computer.
+    File,
+    /// Yes or no; the answer is `true` or `false`.
+    Checkbox,
 }
 
 #[derive(JsonSchema)]

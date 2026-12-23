@@ -2,7 +2,7 @@
 //!
 //! Paths use `/` and may contain placeholders; the runtime turns them into real paths.
 
-use crate::{Platform, Text};
+use crate::{Platform, Text, lang::Msg};
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -12,11 +12,14 @@ pub struct Manifest {
     pub app: App,
     pub platform: Option<Platform>,
     pub install: Install,
+    pub requirements: Requirements,
     pub design: Design,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub license: Option<Text>,
     pub components: Vec<Component>,
     pub options: Vec<Choice>,
+    /// Pages with questions of the project itself.
+    pub forms: Vec<Form>,
     pub entries: Vec<Entry>,
     pub groups: Vec<Group>,
     pub shortcuts: Vec<Shortcut>,
@@ -87,6 +90,162 @@ impl Default for Install {
             machine_folder: "{programs}/{name}".into(),
             ask_folder: true,
             allow_downgrade: false,
+        }
+    }
+}
+
+/// What the computer has to offer.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Requirements {
+    /// Oldest build of Windows that works, for example 19045.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub windows: Option<u32>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub macos: Option<String>,
+    /// Oldest version of the C library that works; the best measure for the age of a Linux system.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub glibc: Option<String>,
+    /// In bytes. Less memory is a reason to warn, not to refuse.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub memory: Option<u64>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub software: Vec<Software>,
+}
+
+/// Software of others that the program needs. If it is missing, its own installer is started first.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Software {
+    pub name: String,
+    /// Any of them tells that it is there already.
+    pub found: Vec<Sign>,
+    /// Name of its installer. The ending decides how it is started.
+    pub file: String,
+    /// The installer itself if it is a part of the package.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub data: Option<Data>,
+    /// Otherwise its address.
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub url: String,
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub sha256: String,
+    /// The organisation that has to have signed it, for downloads whose contents change.
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub publisher: String,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub args: Vec<String>,
+    #[serde(skip_serializing_if = "When::is_always")]
+    pub when: When,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Sign {
+    /// A file or folder. A star at the end of the name stands for anything.
+    Path(String),
+    /// A program that can be started by its name.
+    Command(String),
+    /// A value in the registry that is not empty and, if given, at least this version.
+    Registry {
+        key: String,
+        name: String,
+        #[serde(default, skip_serializing_if = "String::is_empty")]
+        version: String,
+    },
+}
+
+/// A page with questions of the project itself.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Form {
+    pub title: Text,
+    pub text: Text,
+    pub questions: Vec<Question>,
+    #[serde(skip_serializing_if = "When::is_always")]
+    pub when: When,
+}
+
+/// The answer is available as `{answer:id}`.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Question {
+    pub id: String,
+    pub label: Text,
+    pub help: Text,
+    pub kind: Kind,
+    /// The suggested answer; may contain folders such as `{documents}`.
+    pub default: String,
+    #[serde(skip_serializing_if = "is_false")]
+    pub required: bool,
+    /// Smallest number or, for texts, the least number of letters.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub min: Option<i64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub max: Option<i64>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub choices: Vec<Alternative>,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Kind {
+    #[default]
+    Text,
+    Number,
+    /// Never written into logs, records or answer files.
+    Password,
+    Choice,
+    Folder,
+    /// A file that exists.
+    File,
+    /// `true` or `false`.
+    Checkbox,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct Alternative {
+    pub value: String,
+    pub label: Text,
+}
+
+impl Manifest {
+    pub fn questions(&self) -> impl Iterator<Item = &Question> {
+        self.forms.iter().flat_map(|f| &f.questions)
+    }
+}
+
+impl Question {
+    /// Why an answer cannot be accepted, with the value that the text mentions.
+    pub fn problem(&self, answer: &str) -> Option<(Msg, String)> {
+        let answer = answer.trim();
+        if answer.is_empty() {
+            return self.required.then(|| (Msg::AnswerMissing, String::new()));
+        }
+        let limits = |value: i64, low: Msg, high: Msg| {
+            let too_low = self.min.filter(|min| value < *min).map(|min| (low, min.to_string()));
+            too_low.or_else(|| self.max.filter(|max| value > *max).map(|max| (high, max.to_string())))
+        };
+        match self.kind {
+            Kind::Text | Kind::Password => {
+                limits(answer.chars().count() as i64, Msg::AnswerShort, Msg::AnswerLong)
+            }
+            Kind::Number => match answer.parse() {
+                Ok(number) => limits(number, Msg::AnswerSmall, Msg::AnswerLarge),
+                Err(_) => Some((Msg::AnswerNumber, String::new())),
+            },
+            Kind::Choice => {
+                let known = self.choices.iter().any(|c| c.value == answer);
+                (!known).then(|| (Msg::AnswerChoice, String::new()))
+            }
+            Kind::Folder => {
+                let path = std::path::Path::new(answer);
+                (!path.is_absolute() || path.is_file()).then(|| (Msg::AnswerFolder, String::new()))
+            }
+            Kind::File => (!std::path::Path::new(answer).is_file()).then(|| (Msg::AnswerFile, String::new())),
+            Kind::Checkbox => {
+                (!["true", "false"].contains(&answer)).then(|| (Msg::AnswerChoice, String::new()))
+            }
         }
     }
 }
@@ -190,6 +349,9 @@ pub struct Entry {
     /// Belongs to the user once installed: never overwritten, never removed silently.
     #[serde(skip_serializing_if = "is_false")]
     pub keep: bool,
+    /// Placeholders inside of the file are filled in while installing.
+    #[serde(skip_serializing_if = "is_false")]
+    pub fill: bool,
     #[serde(skip_serializing_if = "When::is_always")]
     pub when: When,
 }
@@ -346,6 +508,36 @@ pub struct Block {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn answers_are_checked() {
+        let question = |kind, required, min, max| Question {
+            kind,
+            required,
+            min,
+            max,
+            choices: vec![Alternative { value: "a".into(), label: "A".into() }],
+            ..Default::default()
+        };
+        let port = question(Kind::Number, true, Some(1), Some(65535));
+        let name = question(Kind::Text, false, Some(3), None);
+        for (question, answer, expected) in [
+            (&port, "8080", None),
+            (&port, " ", Some((Msg::AnswerMissing, ""))),
+            (&port, "x", Some((Msg::AnswerNumber, ""))),
+            (&port, "0", Some((Msg::AnswerSmall, "1"))),
+            (&port, "70000", Some((Msg::AnswerLarge, "65535"))),
+            (&name, "", None),
+            (&name, "äö", Some((Msg::AnswerShort, "3"))),
+            (&question(Kind::Choice, true, None, None), "b", Some((Msg::AnswerChoice, ""))),
+            (&question(Kind::Folder, true, None, None), "relative", Some((Msg::AnswerFolder, ""))),
+            (&question(Kind::File, true, None, None), "/no/such/file", Some((Msg::AnswerFile, ""))),
+            (&question(Kind::Checkbox, true, None, None), "true", None),
+        ] {
+            let problem = question.problem(answer);
+            assert_eq!(problem.as_ref().map(|(m, v)| (*m, v.as_str())), expected, "{answer:?}");
+        }
+    }
 
     #[test]
     fn conditions_must_all_hold() {

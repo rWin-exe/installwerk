@@ -96,6 +96,32 @@
       },
       "default": []
     },
+    "requirements": {
+      "description": "What the computer has to offer.",
+      "$ref": "#/$defs/Requirements",
+      "default": {
+        "windows": null,
+        "macos": null,
+        "glibc": null,
+        "memory": null
+      }
+    },
+    "software": {
+      "description": "Software of others that your program needs. If it is missing, its own installer runs first.",
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/Software"
+      },
+      "default": []
+    },
+    "pages": {
+      "description": "Pages with questions of your own. The answers can be used in files, arguments and values.",
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/Page"
+      },
+      "default": []
+    },
     "design": {
       "description": "Look and languages of the installer.",
       "$ref": "#/$defs/Design",
@@ -357,6 +383,11 @@
             "boolean",
             "null"
           ]
+        },
+        "fill": {
+          "description": "Replace placeholders such as `{app}` or `{answer:port}` inside of the file, for example in a\nconfiguration file.",
+          "type": "boolean",
+          "default": false
         },
         "only": {
           "description": "The systems this is meant for.\n\nFor example `\"windows\"` or `[\"macos\", \"linux-x64\"]`. Default: all.",
@@ -909,6 +940,350 @@
       "additionalProperties": false,
       "required": [
         "run"
+      ]
+    },
+    "Requirements": {
+      "type": "object",
+      "properties": {
+        "windows": {
+          "description": "Oldest version of Windows that works.\n\nFor example `\"10\"`, `\"11 24H2\"` or a build number such as `\"19045\"`.",
+          "type": [
+            "string",
+            "null"
+          ],
+          "default": null
+        },
+        "macos": {
+          "description": "Oldest version of macOS that works, for example `13`. Usually taken from your application.",
+          "type": [
+            "string",
+            "null"
+          ],
+          "default": null
+        },
+        "glibc": {
+          "description": "Oldest Linux that works, measured by its C library, for example `2.35`. Usually taken from your program.",
+          "type": [
+            "string",
+            "null"
+          ],
+          "default": null
+        },
+        "memory": {
+          "description": "Memory in gigabytes. People with less are warned but can go on.",
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "uint32",
+          "minimum": 0,
+          "default": null
+        },
+        "software": {
+          "description": "Common software that your program needs on Windows. If it is missing, it is loaded from its publisher.\n\nFor example `[\"vcredist\", \"dotnet-desktop-10\"]`. Known are `vcredist`, `webview2` and, with any version\nat the end, `dotnet-10`, `dotnet-desktop-10` and `aspnetcore-10`.",
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      },
+      "additionalProperties": false
+    },
+    "Software": {
+      "type": "object",
+      "properties": {
+        "name": {
+          "description": "Name of the software as people know it.",
+          "type": "string"
+        },
+        "found": {
+          "description": "How to recognise that it is installed already.\n\nFor example `{ path = \"C:/Acme/driver.dll\" }`, `{ command = \"acme\" }` or\n`{ registry = \"HKLM\\\\Software\\\\Acme\\\\Version\", version = \"2.1\" }`.",
+          "$ref": "#/$defs/Found"
+        },
+        "from": {
+          "description": "Its installer as a file of your project. It becomes a part of your installer.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "url": {
+          "description": "The address of its installer, if it is not a part of yours. It is only loaded when it is needed.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "sha256": {
+          "description": "Checksum (SHA-256) of the loaded file, so that nobody can replace it.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "args": {
+          "description": "Arguments that make it install without questions, for example `/quiet`.\n\nA list: `[\"/quiet\", \"/norestart\"]`.",
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "only": {
+          "description": "The systems this is meant for.\n\nFor example `\"windows\"` or `[\"macos\", \"linux-x64\"]`. Default: all.",
+          "$ref": "#/$defs/Systems"
+        },
+        "component": {
+          "description": "Only if this component is selected.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "option": {
+          "description": "Only if this option is ticked.",
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "name",
+        "found"
+      ]
+    },
+    "Found": {
+      "description": "Any of these is enough to know that a program is there.",
+      "type": "object",
+      "properties": {
+        "path": {
+          "description": "A file or folder. A star at the end stands for anything, for example `{programs}/Acme/2.*`.",
+          "type": [
+            "string",
+            "null"
+          ],
+          "default": null
+        },
+        "command": {
+          "description": "A program that can be started by its name.",
+          "type": [
+            "string",
+            "null"
+          ],
+          "default": null
+        },
+        "registry": {
+          "description": "A value in the Windows registry: the key and, after the last backslash, the name of the value.",
+          "type": [
+            "string",
+            "null"
+          ],
+          "default": null
+        },
+        "version": {
+          "description": "Oldest version that works. The registry value has to contain a version then.",
+          "type": [
+            "string",
+            "null"
+          ],
+          "default": null
+        }
+      },
+      "additionalProperties": false
+    },
+    "Page": {
+      "type": "object",
+      "properties": {
+        "title": {
+          "description": "Heading of the page.",
+          "$ref": "#/$defs/TextSchema"
+        },
+        "text": {
+          "description": "Explanation below the heading.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/TextSchema"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "fields": {
+          "description": "The questions on this page.",
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Field"
+          },
+          "default": []
+        },
+        "only": {
+          "description": "The systems this is meant for.\n\nFor example `\"windows\"` or `[\"macos\", \"linux-x64\"]`. Default: all.",
+          "$ref": "#/$defs/Systems"
+        },
+        "component": {
+          "description": "Only if this component is selected.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "option": {
+          "description": "Only if this option is ticked.",
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "title"
+      ]
+    },
+    "Field": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "description": "Short name, for example `port`. Use the answer as `{answer:port}`.",
+          "type": "string"
+        },
+        "label": {
+          "description": "The question or the name of the field.",
+          "$ref": "#/$defs/TextSchema"
+        },
+        "help": {
+          "description": "Explanation below the field.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/TextSchema"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "type": {
+          "description": "What can be entered.",
+          "$ref": "#/$defs/KindSchema",
+          "default": "text"
+        },
+        "default": {
+          "description": "The suggested answer.",
+          "$ref": "#/$defs/Answer",
+          "default": ""
+        },
+        "required": {
+          "description": "Nobody can go on without an answer.",
+          "type": "boolean",
+          "default": false
+        },
+        "min": {
+          "description": "Smallest number or, for texts, the least number of letters.",
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "int64"
+        },
+        "max": {
+          "description": "Largest number or, for texts, the greatest number of letters.",
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "int64"
+        },
+        "choices": {
+          "description": "The alternatives if the type is `choice`.\n\nFor example `[\"small\", \"large\"]` or `[{ value = \"s\", label = \"Small\" }]`.",
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Alternative"
+          }
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "label"
+      ]
+    },
+    "KindSchema": {
+      "oneOf": [
+        {
+          "description": "Any text.",
+          "type": "string",
+          "const": "text"
+        },
+        {
+          "description": "A whole number.",
+          "type": "string",
+          "const": "number"
+        },
+        {
+          "description": "Hidden while typing and never stored anywhere.",
+          "type": "string",
+          "const": "password"
+        },
+        {
+          "description": "One of several alternatives.",
+          "type": "string",
+          "const": "choice"
+        },
+        {
+          "description": "A folder on the computer.",
+          "type": "string",
+          "const": "folder"
+        },
+        {
+          "description": "A file that exists on the computer.",
+          "type": "string",
+          "const": "file"
+        },
+        {
+          "description": "Yes or no; the answer is `true` or `false`.",
+          "type": "string",
+          "const": "checkbox"
+        }
+      ]
+    },
+    "Answer": {
+      "description": "A text, a number or `true` and `false`.",
+      "anyOf": [
+        {
+          "type": "boolean"
+        },
+        {
+          "type": "integer",
+          "format": "int64"
+        },
+        {
+          "type": "string"
+        }
+      ]
+    },
+    "Alternative": {
+      "description": "A word, or a value together with the text that people see.",
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "object",
+          "properties": {
+            "value": {
+              "type": "string"
+            },
+            "label": {
+              "$ref": "#/$defs/TextSchema"
+            }
+          },
+          "required": [
+            "value",
+            "label"
+          ]
+        }
       ]
     },
     "Design": {

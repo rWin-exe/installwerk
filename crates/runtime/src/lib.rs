@@ -7,5 +7,6 @@ pub mod engine;
 pub mod folders;
 pub mod gui;
 pub mod log;
+pub mod requirements;
 pub mod sys;
 pub mod text;

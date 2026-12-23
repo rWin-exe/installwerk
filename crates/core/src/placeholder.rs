@@ -58,6 +58,30 @@ pub fn expand(input: &str, mut lookup: impl FnMut(&str) -> Option<String>) -> Re
     Ok(out)
 }
 
+/// Replaces only the placeholders that `lookup` knows. All other braces stay, because the text may be a file
+/// in which braces have a meaning of their own.
+pub fn expand_known(input: &str, mut lookup: impl FnMut(&str) -> Option<String>) -> String {
+    let mut out = String::with_capacity(input.len());
+    let mut rest = input;
+    while let Some(start) = rest.find('{') {
+        out.push_str(&rest[..start]);
+        rest = &rest[start..];
+        let name = rest[1..].split_once('}').map(|(name, _)| name);
+        let valid = |c: char| c.is_ascii_alphanumeric() || ":_-".contains(c);
+        match name.filter(|n| !n.is_empty() && n.chars().all(valid)).and_then(|n| Some((n, lookup(n)?))) {
+            Some((name, value)) => {
+                out.push_str(&value);
+                rest = &rest[name.len() + 2..];
+            }
+            None => {
+                out.push('{');
+                rest = &rest[1..];
+            }
+        }
+    }
+    out + rest
+}
+
 /// Protects braces in a text that is inserted into a pattern.
 pub fn escape(text: &str) -> String {
     text.replace('{', "{{").replace('}', "}}")
@@ -137,6 +161,22 @@ mod tests {
         assert_eq!(run("{app}/bin?{answer:port}").unwrap(), "/opt/notes/bin?8080");
         assert_eq!(run("a {{literal}} brace").unwrap(), "a {literal} brace");
         assert_eq!(names("{a}/{b}").unwrap(), ["a", "b"]);
+    }
+
+    #[test]
+    fn files_keep_their_own_braces() {
+        let lookup = |n: &str| match n {
+            "app" => Some("/opt/notes".to_owned()),
+            "answer:port" => Some("8080".to_owned()),
+            _ => None,
+        };
+        for (text, expected) in [
+            ("{ \"port\": {answer:port}, \"x\": {} }", "{ \"port\": 8080, \"x\": {} }"),
+            ("a {b} {{app}} {app", "a {b} {/opt/notes} {app"),
+            ("fn main() { {answer:port} }", "fn main() { 8080 }"),
+        ] {
+            assert_eq!(expand_known(text, lookup), expected);
+        }
     }
 
     #[test]

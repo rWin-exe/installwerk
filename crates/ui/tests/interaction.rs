@@ -4,7 +4,7 @@
 use installwerk_core::{
     Manifest, Text,
     lang::Language,
-    manifest::{Choice, Component, Scope, Style},
+    manifest::{Choice, Component, Form, Kind, Question, Scope, Style},
     record::Choices,
 };
 use installwerk_testing::Person;
@@ -15,7 +15,7 @@ use installwerk_ui::{
     },
     offscreen::Offscreen,
     shell::View,
-    wizard::{Host, Installed, Job, Outcome, Page, Pictures, Purpose, Wizard, Work, window_size},
+    wizard::{Browse, Host, Installed, Job, Outcome, Page, Pictures, Purpose, Wizard, Work, window_size},
 };
 use std::{
     path::{Path, PathBuf},
@@ -28,6 +28,8 @@ struct Fake {
     work: Work,
     launched: bool,
     open: Vec<String>,
+    lacks: Vec<(String, bool)>,
+    software: Vec<String>,
     closed: bool,
     cancelled: bool,
 }
@@ -39,13 +41,19 @@ impl Host for Fake {
     fn free_space(&self, _: &Path) -> Option<u64> {
         None
     }
+    fn lacks(&self, _: &Language) -> Vec<(String, bool)> {
+        self.lacks.clone()
+    }
+    fn missing_software(&self, _: &Choices) -> Vec<String> {
+        self.software.clone()
+    }
     fn problem_with(&self, folder: &Path, _: Scope, _: &Language) -> Option<String> {
         folder.as_os_str().is_empty().then(|| "empty".into())
     }
     fn can_browse(&self) -> bool {
         false
     }
-    fn browse(&mut self, _: &Path, _: &Context) {}
+    fn browse(&mut self, _: Browse, _: &Path, _: &Context) {}
     fn browsed(&mut self) -> Option<PathBuf> {
         None
     }
@@ -236,6 +244,70 @@ fn an_express_installation_takes_one_click_too() {
     let mut p = person(m, Purpose::Install(None));
     p.click("Customize");
     assert_eq!(p.view.page(), Page::Folder);
+}
+
+fn with_question(kind: Kind) -> Manifest {
+    let mut m = manifest();
+    let question = Question {
+        id: "port".into(),
+        label: "Port".into(),
+        kind,
+        required: true,
+        max: Some(65535),
+        ..Default::default()
+    };
+    m.forms.push(Form { title: "Server".into(), questions: vec![question], ..Default::default() });
+    m
+}
+
+#[test]
+fn questions_of_the_project_have_to_be_answered() {
+    let mut p = person(with_question(Kind::Number), Purpose::Install(None));
+    p.view.show(Page::Form(0));
+    p.look();
+    assert!(!p.sees("Please fill in this field."), "nobody is blamed for an untouched field");
+    p.click("Install");
+    assert!(p.view.host.jobs.is_empty());
+    p.fill("Port", "99999");
+    assert!(p.sees("The largest possible value is 65535."));
+    p.fill("Port", "8080");
+    p.click("Install");
+    let Job::Install(choices) = &p.view.host.jobs[0] else { panic!("not an installation") };
+    assert_eq!(choices.answers["port"], "8080");
+}
+
+#[test]
+fn an_update_only_asks_what_it_does_not_know() {
+    let installed =
+        || Purpose::Install(Some(Installed { version: "1.0".into(), choices: Choices::default() }));
+    let mut p = person(with_question(Kind::Number), installed());
+    assert_eq!(p.view.pages(), [Page::Welcome, Page::Form(0), Page::Progress, Page::Result]);
+    p.click("Next");
+    p.fill("Port", "80");
+    p.click("Back");
+    p.click("Next");
+    assert_eq!(p.view.page(), Page::Form(0), "the answer can still be changed");
+    p.click("Update");
+    assert_eq!(p.view.host.jobs.len(), 1);
+
+    let known = Choices { answers: [("port".into(), "80".into())].into(), ..Default::default() };
+    let mut p = person(with_question(Kind::Number), installed());
+    let (m, pictures) = (Arc::new(with_question(Kind::Number)), Pictures::default());
+    p.view.replace(&p.screen.ctx, m, pictures, known);
+    assert_eq!(p.view.pages(), [Page::Welcome, Page::Progress, Page::Result]);
+}
+
+#[test]
+fn a_computer_that_is_too_old_is_left_alone() {
+    let screen = Offscreen::new(window_size(&manifest(), &Purpose::Install(None)), 1.0, Theme::Light);
+    let host = Fake { lacks: vec![("Too old.".into(), true)], ..Default::default() };
+    let (m, pictures) = (Arc::new(manifest()), Pictures::default());
+    let choices = Choices { language: "en".into(), ..Choices::suggested(&m, None) };
+    let wizard = Wizard::new(&screen.ctx, m, pictures, Purpose::Install(None), choices, host);
+    let mut p = Person::new(screen, wizard);
+    assert!(p.sees("Too old.") && !p.sees("Next"));
+    p.click("Close");
+    assert!(p.view.finished() && p.view.host.jobs.is_empty());
 }
 
 #[test]

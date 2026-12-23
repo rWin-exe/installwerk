@@ -47,6 +47,7 @@ pub enum Order {
 #[serde(rename_all = "snake_case")]
 pub enum Answer {
     Stage(Stage),
+    About(String),
     Progress {
         done: u64,
         total: u64,
@@ -120,7 +121,9 @@ fn follow(
             send(&writer, &Order::Cancel)?;
         }
         match receiver.recv_timeout(Duration::from_millis(50)) {
-            Ok(Ok(answer @ (Answer::Stage(_) | Answer::Progress { .. } | Answer::Log(_)))) => observe(answer),
+            Ok(Ok(
+                answer @ (Answer::Stage(_) | Answer::About(_) | Answer::Progress { .. } | Answer::Log(_)),
+            )) => observe(answer),
             Ok(result) => return result.context("the engine gave an answer that nobody understands"),
             Err(mpsc::RecvTimeoutError::Timeout) => {}
             Err(mpsc::RecvTimeoutError::Disconnected) => bail!("the engine stopped unexpectedly"),
@@ -150,6 +153,10 @@ struct Remote {
 impl Observer for Remote {
     fn stage(&self, stage: Stage) {
         let _ = send(&self.out, &Answer::Stage(stage));
+    }
+
+    fn about(&self, name: &str) {
+        let _ = send(&self.out, &Answer::About(name.to_owned()));
     }
 
     fn progress(&self, done: u64, total: u64) {

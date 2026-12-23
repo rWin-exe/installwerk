@@ -242,6 +242,26 @@ pub fn card(ui: &mut Ui, selected: Option<bool>, icon: Icon, title: &str, text: 
     response.on_hover_cursor(CursorIcon::PointingHand)
 }
 
+/// One of a few alternatives that exclude each other.
+pub fn radio(ui: &mut Ui, selected: bool, label: &str) -> Response {
+    let p = palette(ui.ctx());
+    let space = ui.available_width() - 40.0;
+    let galley = ui.painter().layout(label.to_owned(), regular(14.0), p.text, space);
+    let size = vec2(ui.available_width(), galley.size().y + 12.0);
+    let (rect, response) = ui.allocate_exact_size(size, Sense::click());
+    response.widget_info(|| WidgetInfo::selected(Role::RadioButton, true, selected, label));
+    let on = ui.ctx().animate_bool(response.id, selected);
+    let hover = ui.ctx().animate_bool(response.id.with("hover"), response.hovered());
+    let painter = ui.painter();
+    painter.rect_filled(rect, RADIUS, p.side.gamma_multiply(hover));
+    let center = pos2(rect.left() + 12.0, rect.top() + 6.0 + galley.size().y.min(20.0) / 2.0);
+    painter.circle(center, 8.5, p.field, Stroke::new(1.5, p.field_line.lerp_to_gamma(p.accent, on)));
+    painter.circle_filled(center, 4.5 * on, p.accent);
+    painter.galley(rect.min + vec2(30.0, 6.0), galley, p.text);
+    focus_frame(ui, &response, rect.shrink(1.0), RADIUS);
+    response.on_hover_cursor(CursorIcon::PointingHand)
+}
+
 /// Single-line text field.
 #[derive(Default)]
 pub struct Field<'a> {
@@ -251,6 +271,8 @@ pub struct Field<'a> {
     pub wrong: bool,
     /// Shown as long as the field is empty.
     pub hint: &'a str,
+    /// Only dots are shown.
+    pub secret: bool,
     /// A name of its own keeps the focus even if other things appear above the field.
     pub id: Option<Id>,
 }
@@ -276,6 +298,7 @@ pub fn text_field(ui: &mut Ui, text: &mut String, field: Field) -> Response {
         .id(id)
         .font(regular(14.0))
         .hint_text(hint)
+        .password(field.secret)
         .frame(frame)
         .desired_width(field.width);
     let response = ui.add(edit);
