@@ -116,6 +116,7 @@
   "error_damaged": "此安装程序已损坏，请重新下载。",
   "error_newer": "已安装更新的版本（{old}）。如果要退回到 {version}，请先将其卸载。",
   "error_space": "可用空间不足。需要 {needed}，可用 {free}。",
+  "error_full": "可用空间不足。",
   "error_folder": "请选择其他文件夹，此文件夹无法使用。",
   "error_access": "访问被拒绝：{path}",
   "error_in_use": "{path} 正被其他程序使用。请关闭该程序后重试。",

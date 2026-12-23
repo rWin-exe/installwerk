@@ -116,6 +116,7 @@
   "error_damaged": "This installer is damaged. Please download it again.",
   "error_newer": "A newer version ({old}) is already installed. Remove it first if you want to go back to {version}.",
   "error_space": "There is not enough free space. {needed} are needed, {free} are available.",
+  "error_full": "There is not enough free space.",
   "error_folder": "Please choose another folder. This one cannot be used.",
   "error_access": "Access was denied: {path}",
   "error_in_use": "{path} is being used by another program. Close it and try again.",

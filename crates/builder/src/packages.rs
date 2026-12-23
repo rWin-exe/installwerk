@@ -12,11 +12,11 @@ mod tar;
 
 use crate::{
     compile::{Compiled, slug},
-    diagnostic::{Diagnostic, say},
+    diagnostic::{Diagnostic, Explain, say},
     project::{Format, Project},
     zip::Zip,
 };
-use anyhow::{Context, Result};
+use anyhow::Result;
 use image::imageops::{FilterType, resize};
 use installwerk_core::{
     Manifest, Os, Platform,
@@ -81,11 +81,11 @@ fn copy(content: &Content, out: &mut dyn FnMut(&[u8]) -> Result<()>) -> Result<(
     match content {
         Content::Bytes(bytes) => out(bytes),
         Content::File(path) => {
-            let explain = || format!("cannot read {}", path.display());
-            let mut file = std::fs::File::open(path).with_context(explain)?;
+            let message = || say!("cannot read {}", path.display());
+            let mut file = std::fs::File::open(path).explain(message)?;
             let mut buffer = vec![0; 1 << 18];
             loop {
-                let read = std::io::Read::read(&mut file, &mut buffer).with_context(explain)?;
+                let read = std::io::Read::read(&mut file, &mut buffer).explain(message)?;
                 if read == 0 {
                     return Ok(());
                 }
@@ -181,7 +181,7 @@ fn fill(content: &Content, path: &str, value: &dyn Fn(&str) -> Option<String>) -
         bytes.extend_from_slice(part);
         Ok(())
     })?;
-    let text = String::from_utf8(bytes).with_context(|| format!("{path} is not a text"))?;
+    let text = String::from_utf8(bytes).explain(|| say!("{} is not a text", path))?;
     let ending = path.rsplit('.').next().unwrap_or_default().to_lowercase();
     let text = placeholder::expand_known(&text, |name| Some(placeholder::escape_for(&ending, &value(name)?)));
     Ok(Content::Bytes(text.into_bytes()))
@@ -252,7 +252,7 @@ impl LinuxPackage {
             })
         };
         let app = placeholder::expand(&m.install.machine_folder, |n| system(n).map(str::to_owned))
-            .context("the installation folder is not possible in packages for Linux")?;
+            .map_err(|_| say!("the installation folder is not possible in packages for Linux"))?;
         let place = |name: &str| match name {
             "app" => Some(app.clone()),
             other => system(other).map(str::to_owned),

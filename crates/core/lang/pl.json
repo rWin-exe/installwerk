@@ -116,6 +116,7 @@
   "error_damaged": "Ten instalator jest uszkodzony. Pobierz go ponownie.",
   "error_newer": "Nowsza wersja ({old}) jest już zainstalowana. Najpierw ją usuń, jeśli chcesz wrócić do {version}.",
   "error_space": "Za mało wolnego miejsca. Potrzeba {needed}, dostępne jest {free}.",
+  "error_full": "Za mało wolnego miejsca.",
   "error_folder": "Wybierz inny folder. Tego nie można użyć.",
   "error_access": "Odmowa dostępu: {path}",
   "error_in_use": "{path} jest używany przez inny program. Zamknij go i spróbuj ponownie.",

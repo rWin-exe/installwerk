@@ -116,6 +116,7 @@
   "error_damaged": "Acest program de instalare este deteriorat. Descarcă-l din nou.",
   "error_newer": "Este deja instalată o versiune mai nouă ({old}). Elimin-o mai întâi dacă vrei să revii la {version}.",
   "error_space": "Nu este suficient spațiu liber. Sunt necesari {needed}, sunt disponibili {free}.",
+  "error_full": "Nu este suficient spațiu liber.",
   "error_folder": "Alege alt dosar. Acesta nu poate fi folosit.",
   "error_access": "Acces refuzat: {path}",
   "error_in_use": "{path} este folosit de alt program. Închide-l și încearcă din nou.",

@@ -45,6 +45,11 @@ impl Loaded {
         }
     }
 
+    /// What belongs to Installwerk and not to the program: the project file and the finished installers.
+    pub fn own_files(&self) -> [PathBuf; 2] {
+        [self.file.clone(), self.folder.join(&self.project.build.output)]
+    }
+
     /// Adds line and column to messages that only know the name of the field.
     pub fn locate(&self, diagnostics: &mut [Diagnostic]) {
         let Ok(document) = Document::parse(self.text.as_str()) else { return };

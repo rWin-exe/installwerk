@@ -2,7 +2,7 @@
 //! every key works: from a file, on a USB stick or in the cloud.
 
 use crate::{
-    diagnostic::{Diagnostic, mistake, say},
+    diagnostic::{Diagnostic, Explain, mistake, say},
     load::Loaded,
     packages::{Node, Tree},
 };
@@ -36,27 +36,29 @@ impl Signer {
     /// Lets the program sign the file in its place.
     pub fn sign(&self, file: &Path) -> Result<()> {
         let file = std::path::absolute(file)?;
-        let path = file.to_str().context("the path contains letters that cannot be passed on")?;
+        let path = file.to_str();
+        let path =
+            path.ok_or_else(|| say!("\"{}\" contains letters that cannot be passed on", file.display()))?;
         let fill = |part: &String| {
             placeholder::expand(part, |name| match name.strip_prefix("env:") {
                 Some(variable) => std::env::var(variable).ok(),
                 None => (name == "file").then(|| path.to_owned()),
             })
-            .map_err(|e| anyhow::anyhow!("signing: {e}"))
+            .map_err(|e| mistake(&e))
         };
-        let parts: Vec<String> = self.command.iter().map(fill).collect::<Result<_>>()?;
+        let parts: Vec<String> = self.command.iter().map(fill).collect::<Result<_, _>>()?;
         let (program, args) = parts.split_first().context("the command for signing is empty")?;
         let output = Command::new(program)
             .args(args)
             .current_dir(&self.folder)
             .stdin(Stdio::null())
             .output()
-            .with_context(|| format!("cannot start \"{program}\" to sign {}", file.display()))?;
+            .explain(|| say!("cannot start \"{}\" to sign {}", program, file.display()))?;
         if !output.status.success() {
             // The command itself may contain a password, its messages usually do not.
             let text = [output.stderr, output.stdout].concat();
             let text = String::from_utf8_lossy(&text);
-            bail!("\"{program}\" could not sign {}:\n{}", file.display(), text.trim());
+            bail!(say!("\"{}\" could not sign {}:\n{}", program, file.display(), text.trim()));
         }
         Ok(())
     }
@@ -65,17 +67,20 @@ impl Signer {
     /// head and everything that was appended.
     pub fn sign_program(&self, program: &[u8], folder: &Path) -> Result<Vec<u8>> {
         let path = folder.join("uninstall.exe");
-        fs::write(&path, program).with_context(|| format!("cannot write {}", path.display()))?;
+        fs::write(&path, program).explain(|| say!("cannot write {}", path.display()))?;
         self.sign(&path)?;
         let signed = fs::read(&path)?;
         fs::remove_file(&path)?;
         let (checksum, directory) = signed_fields(program).context("this is not a program for Windows")?;
-        ensure!(signed.len() > program.len(), "the program for signing did not add a signature");
+        ensure!(signed.len() > program.len(), say!("the program for signing did not add a signature"));
         let mut expected = program.to_vec();
         for range in [checksum..checksum + 4, directory..directory + 8] {
             expected[range.clone()].copy_from_slice(&signed[range]);
         }
-        ensure!(signed.starts_with(&expected), "the program for signing changed more than the signature");
+        ensure!(
+            signed.starts_with(&expected),
+            say!("the program for signing changed more than the signature")
+        );
         let fields = [&signed[checksum..checksum + 4], &signed[directory..directory + 8]].concat();
         Ok([&fields, &signed[program.len()..]].concat())
     }

@@ -5,7 +5,7 @@ use crate::{
     lang::{fill, t},
     preferences::Preferences,
 };
-use installwerk_builder::{load::FILE_NAME, scaffold};
+use installwerk_builder::{Loaded, load::FILE_NAME, scaffold};
 use installwerk_ui::{
     egui::{self, Align, CursorIcon, Label, Layout, Rect, Sense, Ui, Vec2, WidgetInfo, pos2, vec2},
     fonts::{bold, regular},
@@ -151,15 +151,37 @@ pub struct Found {
 
 /// The chosen folder is either the finished program itself or contains it in a folder such as `dist`.
 pub fn project_for(chosen: &Path) -> Found {
-    let (root, from) = match (scaffold::guess_folder(chosen), chosen.parent(), chosen.file_name()) {
-        _ if chosen.join(FILE_NAME).is_file() => (chosen, String::new()),
-        (Some(sub), ..) => (chosen, sub.to_owned()),
-        (None, Some(parent), Some(name)) => (parent, name.to_string_lossy().into_owned()),
-        _ => (chosen, ".".to_owned()),
+    let (root, from) = if chosen.join(FILE_NAME).is_file() {
+        (chosen, String::new())
+    } else if let Some(sub) = scaffold::guess_folder(chosen).filter(|sub| sub != ".") {
+        (chosen, sub)
+    } else {
+        around(chosen).unwrap_or((chosen, ".".into()))
     };
     let file = root.join(FILE_NAME);
     let text = (!file.is_file()).then(|| scaffold::inspect(root, &from).to_toml());
     Found { file, text }
+}
+
+/// The place for the project of a finished program outside of its folder, if there is a good one.
+fn around(program: &Path) -> Option<(&Path, String)> {
+    let root = scaffold::home_of(program)?;
+    // Nobody wants files directly on a drive, and most people may not even create them there.
+    root.parent()?;
+    let from = program.strip_prefix(root).ok()?.to_string_lossy().replace('\\', "/");
+    let file = root.join(FILE_NAME);
+    (!file.is_file() || takes(&file, &from)).then_some((root, from))
+}
+
+/// Whether a project is about this folder and not about another program next to it.
+fn takes(project: &Path, folder: &str) -> bool {
+    // One with mistakes gets opened as well, because the editor explains them.
+    let Ok(Ok(loaded)) = Loaded::open(project) else { return true };
+    loaded.project.files.iter().any(|section| {
+        let fixed = section.from.split('/').take_while(|part| !part.contains(['{', '*', '?', '[']));
+        let fixed: PathBuf = fixed.filter(|part| *part != ".").collect();
+        fixed.starts_with(folder) || Path::new(folder).starts_with(fixed)
+    })
 }
 
 macro_rules! example {
@@ -216,6 +238,36 @@ mod tests {
         }
         fs::write(project.join(FILE_NAME), "").unwrap();
         assert!(project_for(&project).text.is_none(), "an existing project is opened");
+    }
+
+    #[test]
+    fn programs_next_to_each_other_do_not_share_a_project() {
+        let dir = tempfile::tempdir().unwrap();
+        for name in ["Pixel Mal", "Notes"] {
+            fs::create_dir_all(dir.path().join(name).join("bin")).unwrap();
+            fs::write(dir.path().join(name).join("bin/start"), b"\x7fELF").unwrap();
+        }
+        let first = project_for(&dir.path().join("Pixel Mal"));
+        let text = first.text.unwrap();
+        assert_eq!(first.file, dir.path().join(FILE_NAME));
+        assert!(
+            text.contains("from = \"Pixel Mal\""),
+            "everything belongs to the program, not just bin: {text}"
+        );
+        fs::write(&first.file, text).unwrap();
+
+        let again = project_for(&dir.path().join("Pixel Mal"));
+        assert_eq!((again.file, again.text), (first.file, None), "its own project is opened again");
+        let second = project_for(&dir.path().join("Notes"));
+        assert_eq!(second.file, dir.path().join("Notes").join(FILE_NAME));
+        assert!(second.text.unwrap().contains("from = \".\""));
+    }
+
+    #[test]
+    fn the_project_file_never_goes_to_the_root_of_a_drive() {
+        let root = Path::new(if cfg!(windows) { "C:\\" } else { "/" });
+        let program = root.join("no such program");
+        assert_eq!(project_for(&program).file, program.join(FILE_NAME));
     }
 
     #[test]

@@ -20,7 +20,7 @@ Your program.
 | `support` | Address where people get help. |  |
 | `copyright` | Copyright notice, for example `© 2026 Example Ltd`. |  |
 | `main` | The program that is started from the menu. Endings such as `.exe` or `.app` are found automatically. The path is relative to the installation folder. |  |
-| `icon` | Icon as PNG file, square, ideally 1024 × 1024 pixels. |  |
+| `icon` | Icon as PNG or ICO file, square, ideally 1024 × 1024 pixels. |  |
 | `license` | Text file with licence terms that have to be accepted. One file or one per language: `{ en = "license.en.txt", de = "license.de.txt" }`. |  |
 
 ## `[install]`
@@ -40,7 +40,7 @@ The files to install.
 
 | Setting | Meaning | Default |
 |---|---|---|
-| `from` | A folder (its contents are installed), a single file, or a pattern such as `docs/**/*.pdf`. `{os}`, `{arch}` and `{target}` stand for the system being built for. | **required** |
+| `from` | A folder (its contents are installed), a single file, or a pattern such as `docs/**/*.pdf`. `{os}`, `{arch}` and `{target}` stand for the system being built for. The project file and the folder with the finished installers are left out automatically. | **required** |
 | `to` | Folder on the target computer. | `"{app}"` |
 | `exclude` | Files to leave out, for example `*.pdb` or `logs/**`. A list: `["*.pdb", "logs/**"]`. |  |
 | `rename` | Installs the file under another name. Possible only when `from` is a single file. |  |

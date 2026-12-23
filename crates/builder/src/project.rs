@@ -109,7 +109,7 @@ pub struct App {
     ///
     /// The path is relative to the installation folder.
     pub main: Option<PerSystem>,
-    /// Icon as PNG file, square, ideally 1024 × 1024 pixels.
+    /// Icon as PNG or ICO file, square, ideally 1024 × 1024 pixels.
     pub icon: Option<String>,
     /// Text file with licence terms that have to be accepted.
     ///
@@ -189,6 +189,8 @@ pub enum Scope {
 pub struct Files {
     /// A folder (its contents are installed), a single file, or a pattern such as `docs/**/*.pdf`.
     /// `{os}`, `{arch}` and `{target}` stand for the system being built for.
+    ///
+    /// The project file and the folder with the finished installers are left out automatically.
     pub from: String,
     /// Folder on the target computer.
     #[serde(default = "app_folder")]

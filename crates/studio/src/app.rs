@@ -111,7 +111,7 @@ impl Studio {
             Err(e) => {
                 self.preferences.forget(&file);
                 self.tell(
-                    fill(t("{0} cannot be opened: {1}"), &[&file.display().to_string(), &e.to_string()]),
+                    fill(t("{0} cannot be opened: {1}"), &[&file.display().to_string(), &lang::failure(&e)]),
                     true,
                 );
             }
@@ -161,7 +161,7 @@ impl Studio {
                 true
             }
             Err(e) => {
-                self.tell(fill(t("The project cannot be saved: {0}"), &[&e.to_string()]), true);
+                self.tell(fill(t("The project cannot be saved: {0}"), &[&lang::failure(&e)]), true);
                 false
             }
         }
@@ -413,9 +413,10 @@ impl View for Studio {
                 Some(Choice::Open) => self.ask_open(&ctx),
                 Some(Choice::Example) => match start::unpack_example() {
                     Ok(file) => self.open(&ctx, &file),
-                    Err(e) => {
-                        self.tell(fill(t("The example cannot be written: {0}"), &[&e.to_string()]), true)
-                    }
+                    Err(e) => self.tell(
+                        fill(t("The example cannot be written: {0}"), &[&lang::failure(&e.into())]),
+                        true,
+                    ),
                 },
                 Some(Choice::Recent(path)) => self.open(&ctx, &path),
                 Some(Choice::Forget(path)) => self.preferences.forget(&path),

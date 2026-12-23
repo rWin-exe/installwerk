@@ -116,6 +116,7 @@
   "error_damaged": "Dit installatieprogramma is beschadigd. Download het opnieuw.",
   "error_newer": "Er is al een nieuwere versie ({old}) geïnstalleerd. Verwijder die eerst als je terug wilt naar {version}.",
   "error_space": "Er is niet genoeg vrije ruimte. {needed} is nodig, {free} is beschikbaar.",
+  "error_full": "Er is niet genoeg vrije ruimte.",
   "error_folder": "Kies een andere map. Deze kan niet worden gebruikt.",
   "error_access": "Toegang geweigerd: {path}",
   "error_in_use": "{path} wordt door een ander programma gebruikt. Sluit het en probeer het opnieuw.",

@@ -1,12 +1,12 @@
 //! Looking at a folder and writing a first project file for it.
 
-use crate::compile::slug;
+use crate::{compile::slug, picture};
 use installwerk_core::{Arch, Os, Platform};
 use std::{
     collections::{BTreeMap, BTreeSet},
     fmt::Write,
     fs,
-    path::Path,
+    path::{Path, PathBuf},
 };
 use walkdir::WalkDir;
 
@@ -15,6 +15,7 @@ use walkdir::WalkDir;
 pub struct Draft {
     /// Folder with the finished program, relative to the project folder.
     pub from: String,
+    pub exclude: Vec<String>,
     pub name: String,
     pub version: String,
     pub publisher: String,
@@ -26,16 +27,116 @@ pub struct Draft {
     pub targets: Vec<Platform>,
 }
 
-/// Folder names that usually contain the finished program.
-const USUAL: [&str; 7] = ["dist", "publish", "bin", "release", "build", "app", "target/release"];
+/// Where installers go if the usual folder already contains the program.
+pub const OTHER_OUTPUT: &str = "installers";
 
-/// The most likely folder with the finished program.
-pub fn guess_folder(project: &Path) -> Option<&'static str> {
-    USUAL.into_iter().find(|name| {
-        let folder = project.join(name);
-        folder.is_dir()
-            && WalkDir::new(folder).max_depth(3).into_iter().flatten().any(|f| f.file_type().is_file())
+/// Folders that only exist to hold the result of a build.
+const RESULTS: [&str; 8] = [
+    "dist",
+    "publish",
+    "release",
+    "build/windows/x64/runner/Release",
+    "build/linux/x64/release/bundle",
+    "target/release",
+    "bin/Release",
+    "x64/Release",
+];
+/// Finished programs often contain these as well, so they only count next to source code.
+const MAYBE: [&str; 3] = ["bin", "build", "app"];
+/// More names that say nothing about the program inside.
+const NAMELESS: [&str; 3] = ["target", "out", "bundle"];
+/// What Cargo leaves next to the finished program.
+const CARGO: [&str; 7] = [".*", "*.d", "*.pdb", "build", "deps", "examples", "incremental"];
+
+/// The most likely folder with the finished program: `.` if it is this one.
+pub fn guess_folder(project: &Path) -> Option<String> {
+    let is_source = is_source(project);
+    if !is_source && !find_programs(project, 1).is_empty() {
+        return Some(".".into());
+    }
+    let filled = |name: &&str| {
+        WalkDir::new(project.join(name)).max_depth(3).into_iter().flatten().any(|f| f.file_type().is_file())
+    };
+    let usual = || RESULTS.into_iter().find(filled).map(|name| below(project, name));
+    if let Some(result) = published(project).or_else(usual) {
+        Some(result)
+    } else if is_source {
+        MAYBE.into_iter().find(filled).map(str::to_owned)
+    } else {
+        (!find_programs(project, 4).is_empty()).then(|| ".".into())
+    }
+}
+
+/// `dotnet publish` puts the finished program deep below `bin`.
+fn published(project: &Path) -> Option<String> {
+    let folders = WalkDir::new(project.join("bin")).max_depth(4).sort_by_file_name().into_iter().flatten();
+    let found = folders.filter(|f| f.file_type().is_dir()).find(|f| f.file_name() == "publish")?;
+    Some(slashes(found.path().strip_prefix(project).ok()?))
+}
+
+/// Some tools give the program a folder of its own below the usual one: `dist/notes`, `dist/win-unpacked`.
+fn below(project: &Path, folder: &str) -> String {
+    let mut children: Vec<String> = fs::read_dir(project.join(folder))
+        .into_iter()
+        .flatten()
+        .flatten()
+        .map(|e| e.file_name().to_string_lossy().into_owned())
+        .filter(|name| !name.starts_with('.'))
+        .collect();
+    children.sort();
+    let unpacked = children.iter().rfind(|name| name.ends_with("-unpacked"));
+    let only = if let [only] = &children[..] { Some(only) } else { None };
+    // `dist/windows` is one of several folders, even if the others do not exist yet.
+    let is_own = |name: &&String| name.parse::<Platform>().is_err() && !name.ends_with(".app");
+    match unpacked.or(only).filter(is_own).map(|name| format!("{folder}/{name}")) {
+        Some(deeper) if project.join(&deeper).is_dir() => deeper,
+        _ => folder.to_owned(),
+    }
+}
+
+/// The best folder for the project file of a finished program: that of the source code if the program is the
+/// result of its build, otherwise the one around the program.
+pub fn home_of(program: &Path) -> Option<&Path> {
+    let of_source = program.ancestors().take(8).filter(|f| is_nameless(f)).filter_map(Path::parent);
+    of_source.into_iter().find(|f| is_source(f)).or(program.parent())
+}
+
+/// Something that only exists next to source code.
+fn is_source(folder: &Path) -> bool {
+    const NAMES: [&str; 15] = [
+        ".git",
+        "src",
+        "Cargo.toml",
+        "CMakeLists.txt",
+        "Makefile",
+        "build.gradle",
+        "build.gradle.kts",
+        "go.mod",
+        "meson.build",
+        "package.json",
+        "pom.xml",
+        "pubspec.yaml",
+        "pyproject.toml",
+        "requirements.txt",
+        "setup.py",
+    ];
+    // Projects of Visual Studio, Xcode, Qt, Pascal and PyInstaller.
+    const ENDINGS: [&str; 6] = [".sln", ".slnx", "proj", ".pro", ".lpi", ".spec"];
+    fs::read_dir(folder).into_iter().flatten().flatten().any(|entry| {
+        let name = entry.file_name().to_string_lossy().into_owned();
+        NAMES.contains(&name.as_str()) || ENDINGS.iter().any(|e| name.ends_with(e))
     })
+}
+
+/// Whether the name of a folder only says that a program is in there, but not which one.
+fn is_nameless(folder: &Path) -> bool {
+    let name = folder.file_name().map(|n| n.to_string_lossy().to_lowercase()).unwrap_or_default();
+    name.ends_with("-unpacked")
+        || [&RESULTS[..], &MAYBE, &NAMELESS].iter().any(|list| list.contains(&name.as_str()))
+}
+
+fn slashes(path: &Path) -> String {
+    path.to_string_lossy().replace('\\', "/")
 }
 
 /// Examines a folder with a finished program.
@@ -62,17 +163,22 @@ pub fn inspect(project: &Path, from: &str) -> Draft {
         let detailed = named.iter().any(|(p, _)| p.arch.is_some());
         draft.from = format!("{}/{}", draft.from, if detailed { "{target}" } else { "{os}" });
         for (platform, name) in &named {
-            let mut found = find_programs(&folder.join(name), Some(platform.os));
-            for p in &mut found {
-                p.platform.arch = platform.arch.or(p.platform.arch);
+            for mut p in find_programs(&folder.join(name), 4) {
+                if p.platform.os == platform.os {
+                    p.platform.arch = platform.arch.or(p.platform.arch);
+                    programs.push(p);
+                }
             }
-            programs.extend(found);
             if platform.arch.is_some() {
                 draft.targets.push(*platform);
             }
         }
     } else {
-        programs = find_programs(&folder, None);
+        programs = find_programs(&folder, 4);
+    }
+    if from.ends_with("target/release") && project.join("Cargo.toml").is_file() {
+        draft.exclude = CARGO.map(str::to_owned).to_vec();
+        programs.retain(|p| p.depth == 0);
     }
 
     // The largest program of each system is most likely the one people want to start.
@@ -81,11 +187,12 @@ pub fn inspect(project: &Path, from: &str) -> Draft {
         if let Some(main) = of_system.max_by_key(|p| (p.depth == 0, p.size)) {
             draft.main.insert(os, main.path.clone());
             draft.targets.push(if os == Os::Macos { Platform::new(os, None) } else { main.platform });
+            let details = details(&main.file, os);
             for (value, known) in [
-                (&mut draft.name, &main.details.name),
-                (&mut draft.version, &main.details.version),
-                (&mut draft.publisher, &main.details.publisher),
-                (&mut draft.copyright, &main.details.copyright),
+                (&mut draft.name, &details.name),
+                (&mut draft.version, &details.version),
+                (&mut draft.publisher, &details.publisher),
+                (&mut draft.copyright, &details.copyright),
             ] {
                 if value.is_empty() {
                     known.clone_into(value);
@@ -96,30 +203,29 @@ pub fn inspect(project: &Path, from: &str) -> Draft {
     let mut seen = BTreeSet::new();
     draft.targets.retain(|t| seen.insert(*t));
     if draft.name.is_empty() {
-        let fallback = project.canonicalize().ok();
-        let fallback =
-            fallback.as_deref().and_then(Path::file_name).map(|n| n.to_string_lossy().into_owned());
-        let base = draft.main.values().next().cloned().or(fallback).unwrap_or_default();
-        draft.name = pretty(&base);
+        // `Pixel Mal/pixelmal.exe`: the folder knows best how the name is written.
+        let place = if from.is_empty() || from == "." || is_nameless(&folder) { project } else { &folder };
+        let place = place.canonicalize().unwrap_or_default();
+        let place = place.file_name().map(|n| pretty(&n.to_string_lossy())).unwrap_or_default();
+        let main = draft.main.values().next().map(|p| pretty(p)).unwrap_or_default();
+        draft.name = if main.is_empty() || same(&main, &place) { place } else { main };
     }
     if draft.version.is_empty() {
         draft.version = "1.0.0".into();
     }
-    draft.icon = find_icon(project);
-    draft.license = ["LICENSE.txt", "LICENSE", "LICENCE.txt", "EULA.txt", "COPYING"]
-        .into_iter()
-        .find(|n| project.join(n).is_file())
-        .map(str::to_owned);
+    let places = if from.is_empty() || from == "." { vec![project] } else { vec![project, &folder] };
+    draft.icon = find_icon(project, &places, &draft.name);
+    draft.license = find_license(project, &places);
     draft
 }
 
 struct Program {
     platform: Platform,
+    file: PathBuf,
     /// Relative to the folder.
     path: String,
     depth: usize,
     size: u64,
-    details: Details,
 }
 
 #[derive(Default)]
@@ -130,46 +236,55 @@ struct Details {
     copyright: String,
 }
 
-fn find_programs(folder: &Path, only: Option<Os>) -> Vec<Program> {
+fn find_programs(folder: &Path, max_depth: usize) -> Vec<Program> {
     let mut found = Vec::new();
-    let mut walker = WalkDir::new(folder).min_depth(1).max_depth(4).sort_by_file_name().into_iter();
+    let mut walker = WalkDir::new(folder).min_depth(1).max_depth(max_depth).sort_by_file_name().into_iter();
     while let Some(item) = walker.next() {
         let Ok(item) = item else { continue };
-        let relative = item.path().strip_prefix(folder).unwrap_or(item.path());
-        let path = relative.to_string_lossy().replace('\\', "/");
+        let file = item.path().to_owned();
+        let path = slashes(file.strip_prefix(folder).unwrap_or(&file));
         let depth = item.depth() - 1;
         if item.file_type().is_dir() {
             if path.ends_with(".app") {
                 walker.skip_current_dir();
-                let plist = fs::read_to_string(item.path().join("Contents/Info.plist")).unwrap_or_default();
-                let value = |key: &str| {
-                    let rest = plist.split_once(&format!("<key>{key}</key>"))?.1;
-                    let text = rest.split_once("<string>")?.1.split_once("</string>")?.0;
-                    Some(text.trim().to_owned())
-                };
-                let details = Details {
-                    name: value("CFBundleDisplayName").or_else(|| value("CFBundleName")).unwrap_or_default(),
-                    version: value("CFBundleShortVersionString").unwrap_or_default(),
-                    copyright: value("NSHumanReadableCopyright").unwrap_or_default(),
-                    ..Default::default()
-                };
                 let platform = Platform::new(Os::Macos, None);
-                found.push(Program { platform, path, depth, size: u64::MAX, details });
+                found.push(Program { platform, file, path, depth, size: u64::MAX });
             }
             continue;
         }
-        let Some(platform) = platform_of(item.path()) else { continue };
+        let Some(platform) = platform_of(&file) else { continue };
         let is_library =
             [".dll", ".so", ".dylib", ".node", ".sys"].iter().any(|e| path.to_lowercase().contains(e));
-        if is_library || only.is_some_and(|os| os != platform.os) {
-            continue;
+        if !is_library {
+            let size = item.metadata().map_or(0, |m| m.len());
+            found.push(Program { platform, file, path, depth, size });
         }
-        let details =
-            if platform.os == Os::Windows { windows_details(item.path()) } else { Details::default() };
-        let size = item.metadata().map_or(0, |m| m.len());
-        found.push(Program { platform, path, depth, size, details });
     }
     found
+}
+
+/// What a program says about itself.
+fn details(program: &Path, os: Os) -> Details {
+    match os {
+        Os::Windows => windows_details(program),
+        Os::Macos => macos_details(program),
+        Os::Linux => Details::default(),
+    }
+}
+
+fn macos_details(bundle: &Path) -> Details {
+    let plist = fs::read_to_string(bundle.join("Contents/Info.plist")).unwrap_or_default();
+    let value = |key: &str| {
+        let rest = plist.split_once(&format!("<key>{key}</key>"))?.1;
+        let text = rest.split_once("<string>")?.1.split_once("</string>")?.0;
+        Some(text.trim().to_owned())
+    };
+    Details {
+        name: value("CFBundleDisplayName").or_else(|| value("CFBundleName")).unwrap_or_default(),
+        version: value("CFBundleShortVersionString").unwrap_or_default(),
+        copyright: value("NSHumanReadableCopyright").unwrap_or_default(),
+        ..Default::default()
+    }
 }
 
 /// Which system a program was compiled for.
@@ -224,29 +339,63 @@ fn windows_details(path: &Path) -> Details {
     }
 }
 
-/// A square PNG with a telling name.
-fn find_icon(project: &Path) -> Option<String> {
-    let square = |path: &Path| {
-        use std::io::Read;
-        let mut head = [0; 24];
-        fs::File::open(path).and_then(|mut f| f.read_exact(&mut head)).is_ok()
-            && head[..8] == *b"\x89PNG\r\n\x1a\n"
-            && head[16..20] == head[20..24]
+/// A square picture with a telling name: that of the program, `icon` or `logo`. The largest one wins.
+fn find_icon(project: &Path, places: &[&Path], program: &str) -> Option<String> {
+    let mut found = Vec::new();
+    for place in places {
+        for sub in ["", "assets", "icons", "images", "resources", "res", "img"] {
+            for entry in fs::read_dir(place.join(sub)).into_iter().flatten().flatten() {
+                let path = entry.path();
+                let name = entry.file_name().to_string_lossy().to_lowercase();
+                let Some((stem, "png" | "ico")) = name.rsplit_once('.') else { continue };
+                if !(same(stem, program) || stem.contains("icon") || stem.contains("logo")) {
+                    continue;
+                }
+                if let Some((width, height)) = picture::size(&path)
+                    && width == height
+                    && let Ok(relative) = path.strip_prefix(project)
+                {
+                    found.push((width, slashes(relative)));
+                }
+            }
+        }
+    }
+    // With the same size, the first name in the alphabet is as good as any other.
+    found.sort_by(|a, b| b.0.cmp(&a.0).then_with(|| a.1.cmp(&b.1)));
+    found.into_iter().next().map(|(_, path)| path)
+}
+
+fn find_license(project: &Path, places: &[&Path]) -> Option<String> {
+    const NAMES: [&str; 9] = [
+        "license.txt",
+        "license",
+        "licence.txt",
+        "licence",
+        "eula.txt",
+        "eula",
+        "copying",
+        "copying.txt",
+        "lizenz.txt",
+    ];
+    let files = |place: &&Path| -> Vec<PathBuf> {
+        fs::read_dir(place)
+            .into_iter()
+            .flatten()
+            .flatten()
+            .map(|e| e.path())
+            .filter(|p| p.is_file())
+            .collect()
     };
-    let mut found: Vec<(u64, String)> = ["", "assets", "icons", "images", "resources", "res", "img"]
-        .iter()
-        .flat_map(|sub| fs::read_dir(project.join(sub)).into_iter().flatten().flatten())
-        .filter(|e| {
-            let name = e.file_name().to_string_lossy().to_lowercase();
-            name.ends_with(".png") && (name.contains("icon") || name.contains("logo")) && square(&e.path())
-        })
-        .filter_map(|e| {
-            let relative = e.path().strip_prefix(project).ok()?.to_string_lossy().replace('\\', "/");
-            Some((e.metadata().ok()?.len(), relative))
-        })
-        .collect();
-    found.sort();
-    found.pop().map(|(_, path)| path)
+    let files: Vec<PathBuf> = places.iter().flat_map(files).collect();
+    let is = |file: &Path, name| file.file_name().is_some_and(|f| f.to_string_lossy().to_lowercase() == name);
+    let found = NAMES.iter().find_map(|name| files.iter().find(|f| is(f, *name)))?;
+    Some(slashes(found.strip_prefix(project).ok()?))
+}
+
+/// Whether two names only differ in the way they are written: `Pixel Mal` and `pixel-mal`.
+fn same(a: &str, b: &str) -> bool {
+    let plain = |s: &str| -> String { s.to_lowercase().chars().filter(|c| c.is_alphanumeric()).collect() };
+    plain(a) == plain(b)
 }
 
 /// `acme-notes.exe` becomes `Acme Notes`.
@@ -289,15 +438,26 @@ impl Draft {
         if let Some(license) = &self.license {
             let _ = writeln!(out, "license = {}", text(license));
         }
+        let list = |items: &[String]| items.iter().map(|i| text(i)).collect::<Vec<_>>().join(", ");
         let _ = writeln!(out, "\n[[files]]\nfrom = {}", text(&self.from));
+        if !self.exclude.is_empty() {
+            let _ = writeln!(out, "exclude = [{}]", list(&self.exclude));
+        }
         if !self.main.is_empty() {
             out.push_str(
                 "\n[shortcuts]\ndesktop = \"optional\"   # true, false, \"optional\" or \"suggested\"\n",
             );
         }
-        if !self.targets.is_empty() {
-            let list: Vec<String> = self.targets.iter().map(|t| text(&t.to_string())).collect();
-            let _ = writeln!(out, "\n[build]\ntargets = [{}]", list.join(", "));
+        let targets: Vec<String> = self.targets.iter().map(|t| t.to_string()).collect();
+        let is_taken = self.from.split('/').next() == Some("out");
+        if !targets.is_empty() || is_taken {
+            out.push_str("\n[build]\n");
+        }
+        if !targets.is_empty() {
+            let _ = writeln!(out, "targets = [{}]", list(&targets));
+        }
+        if is_taken {
+            let _ = writeln!(out, "output = {}   # \"out\" is the program itself", text(OTHER_OUTPUT));
         }
         out
     }
@@ -325,7 +485,7 @@ impl Draft {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{Loaded, compile, diagnostic::Severity};
+    use crate::{Loaded, compile, diagnostic::Severity, files};
 
     fn write(root: &Path, name: &str, bytes: &[u8]) {
         let path = root.join(name);
@@ -363,7 +523,7 @@ mod tests {
         write(root, "dist/macos/Acme Notes.app/Contents/Info.plist", b"<plist></plist>");
         write(root, "LICENSE.txt", b"Terms");
 
-        assert_eq!(guess_folder(root), Some("dist"));
+        assert_eq!(guess_folder(root).as_deref(), Some("dist"));
         let draft = inspect(root, "dist");
         assert_eq!(draft.from, "dist/{os}");
         assert_eq!((draft.name.as_str(), draft.version.as_str()), ("Acme Notes", "1.4.0"));
@@ -375,6 +535,162 @@ mod tests {
         let loaded = Loaded::from_text(&root.join("installwerk.toml"), text.clone())
             .unwrap_or_else(|p| panic!("{}\n{text}", p.diagnostic));
         assert_eq!(compile::check(&loaded), [], "{text}");
+    }
+
+    /// Finished programs often have a folder `bin`. Only next to source code it is all there is to install.
+    #[test]
+    fn a_finished_program_is_not_cut_into_pieces() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path().join("Pixel Mal");
+        write(&root, "bin/pixelmal", &elf());
+        write(&root, "help/index.html", b"<p>");
+        write(&root, "License.txt", b"Terms");
+        write(&root, "small-icon.png", &png(64));
+        write(&root, "pixelmal.png", &png(256));
+        write(&root, "wide-logo.png", &[&png(512)[..20], &[0, 0, 0, 9]].concat());
+        assert_eq!(guess_folder(&root).as_deref(), Some("."));
+
+        let draft = inspect(dir.path(), "Pixel Mal");
+        assert_eq!((draft.name.as_str(), draft.from.as_str()), ("Pixel Mal", "Pixel Mal"));
+        assert_eq!(draft.main[&Os::Linux], "bin/pixelmal");
+        assert_eq!(draft.icon.as_deref(), Some("Pixel Mal/pixelmal.png"));
+        assert_eq!(draft.license.as_deref(), Some("Pixel Mal/License.txt"));
+        let inside = inspect(&root, ".");
+        assert_eq!((inside.name.as_str(), inside.icon.as_deref()), ("Pixel Mal", Some("pixelmal.png")));
+
+        write(&root, "Makefile", b"all:");
+        assert_eq!(guess_folder(&root).as_deref(), Some("bin"));
+    }
+
+    /// The tools that the guide names. The project folder is enough to find the finished program.
+    #[test]
+    fn results_of_usual_tools_are_found() {
+        let windows = windows_program(&[]);
+        let elf = elf();
+        /// Tool, its files, the folder that should be found, and the main program in there.
+        type Case<'a> = (&'a str, &'a [(&'a str, &'a [u8])], &'a str, &'a str);
+        let tools: [Case; 8] = [
+            (
+                ".NET",
+                &[
+                    ("Notes.csproj", b""),
+                    ("bin/Debug/net10.0/Notes.exe", &windows),
+                    ("bin/Release/net10.0/win-x64/Notes.exe", &windows),
+                    ("bin/Release/net10.0/win-x64/publish/Notes.exe", &windows),
+                ],
+                "bin/Release/net10.0/win-x64/publish",
+                "Notes.exe",
+            ),
+            (
+                ".NET without publishing",
+                &[
+                    ("Notes.sln", b""),
+                    ("bin/Debug/a.exe", &windows),
+                    ("bin/Release/net10.0/Notes.exe", &windows),
+                ],
+                "bin/Release/net10.0",
+                "Notes.exe",
+            ),
+            (
+                "Electron",
+                &[
+                    ("package.json", b"{}"),
+                    ("dist/Notes Setup 1.0.0.exe", &windows),
+                    ("dist/win-unpacked/Notes.exe", &windows),
+                    ("dist/win-unpacked/resources/app.asar", b""),
+                ],
+                "dist/win-unpacked",
+                "Notes.exe",
+            ),
+            (
+                "Flutter",
+                &[
+                    ("pubspec.yaml", b""),
+                    ("build/windows/x64/runner/Release/notes.exe", &windows),
+                    ("build/windows/x64/runner/Debug/notes.exe", &windows),
+                ],
+                "build/windows/x64/runner/Release",
+                "notes.exe",
+            ),
+            (
+                "Rust",
+                &[
+                    ("Cargo.toml", b""),
+                    ("target/release/notes", &elf),
+                    ("target/release/notes.d", b""),
+                    ("target/release/.cargo-lock", b""),
+                    ("target/release/build/helper", &elf),
+                ],
+                "target/release",
+                "notes",
+            ),
+            (
+                "PyInstaller",
+                &[
+                    ("notes.py", b""),
+                    ("notes.spec", b""),
+                    ("build/notes/notes.pkg", b""),
+                    ("dist/notes/notes.exe", &windows),
+                    ("dist/notes/_internal/python.dll", &windows),
+                ],
+                "dist/notes",
+                "notes.exe",
+            ),
+            (
+                "Java",
+                &[("lib/app/notes.jar", b""), ("lib/runtime/release", b""), ("bin/notes", &elf)],
+                ".",
+                "bin/notes",
+            ),
+            ("one folder per system", &[("dist/windows/notes.exe", &windows)], "dist", "notes.exe"),
+        ];
+        for (tool, files, folder, main) in tools {
+            let dir = tempfile::tempdir().unwrap();
+            let root = dir.path().join("Notes");
+            for (name, bytes) in files {
+                write(&root, name, bytes);
+            }
+            let guess = guess_folder(&root).unwrap_or_else(|| panic!("{tool}: nothing found"));
+            assert_eq!(guess, folder, "{tool}");
+            let draft = inspect(&root, &guess);
+            assert_eq!(draft.main.values().collect::<Vec<_>>(), [main], "{tool}");
+            assert!(same(&draft.name, "notes"), "{tool}: {}", draft.name);
+            // Whoever chooses the inner folder gets the same project.
+            let home = if folder == "." { dir.path() } else { &root };
+            assert_eq!(home_of(&root.join(folder).components().collect::<PathBuf>()), Some(home), "{tool}");
+            let loaded = Loaded::from_text(&root.join("installwerk.toml"), draft.to_toml()).unwrap();
+            let messages = compile::check(&loaded);
+            assert!(messages.iter().all(|m| m.severity == Severity::Hint), "{tool}: {messages:?}");
+            if tool == "Rust" {
+                let found = files::collect(&loaded, &loaded.project.files[0], "", draft.targets[0], "1");
+                let paths: Vec<String> = found.unwrap().into_iter().map(|f| f.path).collect();
+                assert_eq!(paths, ["{app}/notes"], "only the program");
+            }
+        }
+    }
+
+    /// The usual folder for the installers may be the one with the program.
+    #[test]
+    fn installers_do_not_end_up_in_the_program() {
+        let dir = tempfile::tempdir().unwrap();
+        write(dir.path(), "out/notes", &elf());
+        let text = inspect(dir.path(), "out").to_toml();
+        let check = |text: String| {
+            compile::check(&Loaded::from_text(&dir.path().join("installwerk.toml"), text).unwrap())
+        };
+        assert!(check(text.clone()).iter().all(|d| d.severity == Severity::Hint), "{text}");
+        let worse = text.lines().filter(|l| !l.starts_with("output")).collect::<Vec<_>>().join("\n");
+        let messages = check(worse);
+        let warning = messages.iter().find(|d| d.severity == Severity::Warning).expect("a warning");
+        assert_eq!(warning.field, "build.output");
+        assert_eq!(warning.fix.as_ref().unwrap().value, "\"installers\"");
+    }
+
+    /// The first bytes of a square picture.
+    fn png(edge: u32) -> Vec<u8> {
+        let mut head = b"\x89PNG\r\n\x1a\n\0\0\0\x0dIHDR".to_vec();
+        head.extend([edge.to_be_bytes(), edge.to_be_bytes()].concat());
+        head
     }
 
     #[test]

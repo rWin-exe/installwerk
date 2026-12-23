@@ -116,6 +116,7 @@
   "error_damaged": "此安裝程式已損毀，請重新下載。",
   "error_newer": "已安裝較新的版本（{old}）。如果要回到 {version}，請先將它移除。",
   "error_space": "可用空間不足。需要 {needed}，可用 {free}。",
+  "error_full": "可用空間不足。",
   "error_folder": "請選擇其他資料夾，此資料夾無法使用。",
   "error_access": "存取遭拒：{path}",
   "error_in_use": "{path} 正由其他程式使用。請關閉該程式後再試一次。",

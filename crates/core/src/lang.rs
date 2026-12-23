@@ -194,6 +194,7 @@ messages! {
     ErrorDamaged "error_damaged"
     ErrorNewer "error_newer"
     ErrorSpace "error_space"
+    ErrorFull "error_full"
     ErrorFolder "error_folder"
     ErrorAccess "error_access"
     ErrorInUse "error_in_use"

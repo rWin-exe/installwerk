@@ -1,7 +1,7 @@
 //! The program without an installer: unpack it anywhere and start it.
 
 use super::{Suggested, Tree, tar::Tar};
-use crate::compile::Compiled;
+use crate::{compile::Compiled, diagnostic::say};
 use anyhow::{Result, ensure};
 use flate2::{Compression, write::GzEncoder};
 use installwerk_core::{Manifest, Os};
@@ -34,7 +34,7 @@ pub fn write<W: Write>(
             tree.add(&if loose { inside } else { format!("{root}/{inside}") }, node);
         }
     }
-    ensure!(!tree.nodes.is_empty(), "there are no files for a portable version");
+    ensure!(!tree.nodes.is_empty(), say!("there are no files for a portable version"));
     let total = tree.size();
     let mut done = 0;
     let mut step = |n: u64| {

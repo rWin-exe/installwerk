@@ -116,6 +116,7 @@
   "error_damaged": "Installasjonsprogrammet er skadet. Last det ned på nytt.",
   "error_newer": "En nyere versjon ({old}) er allerede installert. Fjern den først hvis du vil tilbake til {version}.",
   "error_space": "Det er ikke nok ledig plass. {needed} trengs, {free} er ledig.",
+  "error_full": "Det er ikke nok ledig plass.",
   "error_folder": "Velg en annen mappe. Denne kan ikke brukes.",
   "error_access": "Ingen tilgang: {path}",
   "error_in_use": "{path} brukes av et annet program. Lukk det og prøv igjen.",

@@ -2,7 +2,10 @@
 
 use installwerk_core::placeholder::Mistake;
 use serde::{Serialize, Serializer};
-use std::fmt::{self, Write};
+use std::{
+    fmt::{self, Write},
+    io,
+};
 
 /// A sentence with gaps (`{}`), so that the Studio can translate it as a whole.
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
@@ -52,6 +55,58 @@ impl fmt::Display for Phrase {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.write_str(&self.fill(self.text))
     }
+}
+
+impl std::error::Error for Phrase {}
+
+/// A failure with an explanation that the Studio can translate.
+#[derive(Debug)]
+struct Explained {
+    message: Phrase,
+    cause: anyhow::Error,
+}
+
+impl fmt::Display for Explained {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        self.message.fmt(f)
+    }
+}
+
+impl std::error::Error for Explained {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        Some(self.cause.as_ref())
+    }
+}
+
+/// Like `context` of `anyhow`, but the Studio can translate the explanation.
+pub trait Explain<T> {
+    fn explain(self, message: impl FnOnce() -> Phrase) -> anyhow::Result<T>;
+}
+
+impl<T, E: Into<anyhow::Error>> Explain<T> for Result<T, E> {
+    fn explain(self, message: impl FnOnce() -> Phrase) -> anyhow::Result<T> {
+        self.map_err(|e| Explained { message: message(), cause: e.into() }.into())
+    }
+}
+
+/// What went wrong, from the outside to the inside, as far as possible in sentences that can be translated.
+pub fn causes(error: &anyhow::Error) -> Vec<Phrase> {
+    let phrase = |cause: &(dyn std::error::Error + 'static)| {
+        if let Some(explained) = cause.downcast_ref::<Explained>() {
+            return explained.message.clone();
+        }
+        // The systems say this only in their own language, if at all.
+        match cause.downcast_ref::<io::Error>().map(io::Error::kind) {
+            Some(io::ErrorKind::NotFound) => say!("it does not exist"),
+            Some(io::ErrorKind::PermissionDenied) => say!("access denied"),
+            Some(io::ErrorKind::ReadOnlyFilesystem) => say!("this place cannot be written to"),
+            Some(io::ErrorKind::StorageFull | io::ErrorKind::QuotaExceeded) => {
+                say!("not enough space on the disk")
+            }
+            _ => cause.downcast_ref::<Phrase>().cloned().unwrap_or_else(|| say!("{}", cause)),
+        }
+    };
+    error.chain().map(phrase).collect()
 }
 
 impl Serialize for Phrase {
@@ -237,6 +292,22 @@ mod tests {
         assert_eq!(similar("verison", known), Some("version"));
         assert_eq!(similar("Name", known), Some("name"));
         assert_eq!(similar("colour", known), None);
+    }
+
+    /// The command line shows failures in English, the Studio translates sentence by sentence.
+    #[test]
+    fn failures_consist_of_phrases() {
+        let full = Err::<(), _>(io::Error::from(io::ErrorKind::StorageFull));
+        let error =
+            full.explain(|| say!("cannot write {}", "a.txt")).explain(|| say!("outside")).unwrap_err();
+        assert_eq!(
+            causes(&error),
+            [say!("outside"), say!("cannot write {}", "a.txt"), say!("not enough space on the disk")]
+        );
+        assert!(format!("{error:#}").starts_with("outside: cannot write a.txt: "));
+        let plain = anyhow::anyhow!(say!("the project contains errors"));
+        assert_eq!(causes(&plain), [say!("the project contains errors")]);
+        assert_eq!(causes(&anyhow::anyhow!("something else")), [say!("{}", "something else")]);
     }
 
     #[test]

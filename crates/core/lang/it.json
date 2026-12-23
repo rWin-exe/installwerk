@@ -116,6 +116,7 @@
   "error_damaged": "Questo programma di installazione è danneggiato. Scaricalo di nuovo.",
   "error_newer": "È già installata una versione più recente ({old}). Rimuovila prima se vuoi tornare alla {version}.",
   "error_space": "Lo spazio libero non basta. Servono {needed}, sono disponibili {free}.",
+  "error_full": "Lo spazio libero non basta.",
   "error_folder": "Scegli un’altra cartella. Questa non può essere usata.",
   "error_access": "Accesso negato: {path}",
   "error_in_use": "{path} è in uso da un altro programma. Chiudilo e riprova.",

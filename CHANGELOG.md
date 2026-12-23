@@ -9,6 +9,7 @@ Everything that is planned for version 1.0:
 ### Building
 
 - One readable project file, `installwerk.toml`, for Windows, macOS and Linux
+- A new project fills itself in: program folder, name, version, main program, icon and licence are found
 - **Studio:** a visual editor with the real installer as live preview, explained mistakes and quick fixes, in
   English and German
 - **Command line:** `new`, `check`, `build`, `key`, `texts` and `schema`

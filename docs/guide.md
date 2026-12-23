@@ -15,8 +15,9 @@ needed.
 
 ## With the Studio
 
-1. **Choose the folder.** Start the Studio and select the folder with your program. Name, version, main program
-   and icon are filled in as far as they can be found.
+1. **Choose the folder.** Start the Studio and select the folder with your program. The folder of your project
+   is fine as well; Installwerk knows where the usual tools put their results. Name, version, main program, icon
+   and licence are filled in as far as they can be found.
 2. **Look at the preview.** At the right is the real installer. Click through it, switch to another language,
    to the dark theme or to another system.
 3. **Fill in what is missing.** Whatever needs your attention is listed at the bottom. A click leads to the

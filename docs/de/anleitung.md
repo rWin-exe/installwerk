@@ -15,8 +15,9 @@ Quellcode ist nicht nötig.
 
 ## Mit dem Studio
 
-1. **Ordner auswählen.** Starte das Studio und wähle den Ordner mit deinem Programm. Name, Version,
-   Hauptprogramm und Symbol werden ausgefüllt, soweit sie zu finden sind.
+1. **Ordner auswählen.** Starte das Studio und wähle den Ordner mit deinem Programm. Der Ordner deines Projekts
+   geht auch, denn Installwerk weiß, wo die üblichen Werkzeuge ihre Ergebnisse ablegen. Name, Version,
+   Hauptprogramm, Symbol und Lizenz werden ausgefüllt, soweit sie zu finden sind.
 2. **Vorschau ansehen.** Rechts siehst du den echten Installer. Klick dich durch, wechsle die Sprache, zur
    dunklen Darstellung oder zu einem anderen System.
 3. **Ergänzen, was fehlt.** Was deine Aufmerksamkeit braucht, steht ganz unten. Ein Klick führt an die richtige

@@ -4,7 +4,9 @@ use egui::Context;
 use installwerk_builder::{
     Diagnostic, Loaded,
     build::{self, Built, Runtimes},
-    compile, files,
+    compile,
+    diagnostic::{Phrase, causes},
+    files,
     project::Format,
     publish,
 };
@@ -93,8 +95,7 @@ fn check(request: Request) -> Report {
     let messages = compile::check(&loaded);
     let (draft, _) = compile::draft(&loaded, request.target);
     let sections = loaded.project.files.iter().map(|section| {
-        let found =
-            files::collect(&loaded.folder, section, "", request.target, &loaded.project.app.version).ok()?;
+        let found = files::collect(&loaded, section, "", request.target, &loaded.project.app.version).ok()?;
         let size = |f: &files::Found| match &f.kind {
             files::Kind::File { source, .. } => source.metadata().map_or(0, |m| m.len()),
             _ => 0,
@@ -140,7 +141,8 @@ pub struct Job {
     pub target: Platform,
     pub format: Format,
     pub fraction: f32,
-    pub result: Option<Result<Built, String>>,
+    /// Only the window knows the language, so failures get translated there.
+    pub result: Option<Result<Built, Vec<Phrase>>>,
 }
 
 /// State of the last build, shared with the thread that does it.
@@ -148,7 +150,7 @@ pub struct Job {
 pub struct Build {
     jobs: Arc<Mutex<Vec<Job>>>,
     /// Names of the package managers that got a description.
-    described: Arc<Mutex<Result<Vec<&'static str>, String>>>,
+    described: Arc<Mutex<Result<Vec<&'static str>, Vec<Phrase>>>>,
 }
 
 impl Default for Build {
@@ -167,7 +169,7 @@ impl Build {
         *self.jobs.lock().unwrap_or_else(|e| e.into_inner()) = jobs;
     }
 
-    pub fn described(&self) -> Result<Vec<&'static str>, String> {
+    pub fn described(&self) -> Result<Vec<&'static str>, Vec<Phrase>> {
         self.described.lock().unwrap_or_else(|e| e.into_inner()).clone()
     }
 
@@ -198,7 +200,7 @@ impl Build {
                         let fraction = if total == 0 { 1.0 } else { done as f32 / total as f32 };
                         change(&|job| job.fraction = fraction);
                     })
-                    .map_err(|e| format!("{e:#}"));
+                    .map_err(|e| causes(&e));
                 if let (true, Ok(built)) = (start, &result) {
                     launch(&built.path);
                 }
@@ -207,8 +209,7 @@ impl Build {
                 if !start && finished.len() == count {
                     let managers = loaded.project.publish.managers.iter().map(|m| m.label()).collect();
                     let result = publish::finish(&loaded, &finished).map(|_| managers);
-                    *described.lock().unwrap_or_else(|e| e.into_inner()) =
-                        result.map_err(|e| format!("{e:#}"));
+                    *described.lock().unwrap_or_else(|e| e.into_inner()) = result.map_err(|e| causes(&e));
                 }
                 change(&|job| job.result = Some(result.clone()));
             }

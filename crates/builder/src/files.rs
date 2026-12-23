@@ -2,6 +2,7 @@
 
 use crate::{
     diagnostic::{Diagnostic, Phrase, mistake, say, similar},
+    load::Loaded,
     project::Files,
 };
 use globset::{GlobBuilder, GlobSet, GlobSetBuilder};
@@ -43,12 +44,13 @@ pub fn build_value(name: &str, target: Platform, version: &str) -> Option<String
 
 /// Lists everything that belongs to one section. `field` is its name for messages.
 pub fn collect(
-    folder: &Path,
+    loaded: &Loaded,
     section: &Files,
     field: &str,
     target: Platform,
     version: &str,
 ) -> Result<Vec<Found>, Diagnostic> {
+    let folder = loaded.folder.as_path();
     let from_field = format!("{field}.from");
     let from = placeholder::expand(&section.from, |name| build_value(name, target, version))
         .map_err(|e| {
@@ -64,6 +66,7 @@ pub fn collect(
     let to = to.trim_end_matches('/');
     let exclude = patterns(&section.exclude).map_err(|e| Diagnostic::error(format!("{field}.exclude"), e))?;
 
+    let own: Vec<PathBuf> = loaded.own_files().iter().filter_map(|p| p.canonicalize().ok()).collect();
     let mut found = Vec::new();
     if from.contains(['*', '?', '[']) {
         let fixed: Vec<&str> = from.split('/').take_while(|p| !p.contains(['*', '?', '['])).collect();
@@ -73,7 +76,7 @@ pub fn collect(
         if !base.is_dir() {
             return Err(missing(folder, &section.from, &fixed.join("/"), &from_field, target));
         }
-        walk(&base, target, &mut |relative, kind| {
+        walk(&base, target, &own, &mut |relative, kind| {
             if include.is_match(relative) && !exclude.is_match(relative) && kind != Kind::Folder {
                 found.push(Found { kind, path: join(to, relative) });
             }
@@ -85,7 +88,7 @@ pub fn collect(
         if source.is_dir() {
             // An application bundle is one thing; its folder has to stay around the contents.
             let to = if name.ends_with(".app") { join(to, name) } else { to.to_owned() };
-            walk(&source, target, &mut |relative, kind| {
+            walk(&source, target, &own, &mut |relative, kind| {
                 if !exclude.is_match(relative) {
                     found.push(Found { kind, path: join(&to, relative) });
                 }
@@ -132,9 +135,18 @@ fn drop_empty_folders(found: &mut Vec<Found>) {
     found.retain(|f| f.kind != Kind::Folder || !parents.contains(&f.path));
 }
 
-fn walk(base: &Path, target: Platform, add: &mut dyn FnMut(&str, Kind)) -> Result<(), Phrase> {
+/// Visits everything in a folder except for `own`, the files of the project itself.
+fn walk(
+    base: &Path,
+    target: Platform,
+    own: &[PathBuf],
+    add: &mut dyn FnMut(&str, Kind),
+) -> Result<(), Phrase> {
+    let is_own = |path: &Path| {
+        own.iter().any(|o| o.file_name() == path.file_name() && path.canonicalize().is_ok_and(|p| p == *o))
+    };
     let walker = WalkDir::new(base).min_depth(1).sort_by_file_name().follow_links(target.os == Os::Windows);
-    for item in walker {
+    for item in walker.into_iter().filter_entry(|item| !is_own(item.path())) {
         let item = item.map_err(|e| say!("{}", e))?;
         if item.file_name().to_str().is_some_and(|n| JUNK.contains(&n)) {
             continue;
@@ -288,10 +300,15 @@ mod tests {
         dir
     }
 
-    fn paths(dir: &tempfile::TempDir, toml: &str, target: &str) -> Result<Vec<String>, Diagnostic> {
+    fn find(dir: &tempfile::TempDir, toml: &str, target: &str) -> Result<Vec<Found>, Diagnostic> {
         let section: Files = toml::from_str(toml).unwrap();
-        collect(dir.path(), &section, "files[0]", target.parse().unwrap(), "1.0")
-            .map(|v| v.into_iter().map(|f| f.path).collect())
+        let project = "[app]\nid = \"a\"\nname = \"A\"\nversion = \"1\"\n".to_owned();
+        let loaded = Loaded::from_text(&dir.path().join("installwerk.toml"), project).unwrap();
+        collect(&loaded, &section, "files[0]", target.parse().unwrap(), "1.0")
+    }
+
+    fn paths(dir: &tempfile::TempDir, toml: &str, target: &str) -> Result<Vec<String>, Diagnostic> {
+        find(dir, toml, target).map(|v| v.into_iter().map(|f| f.path).collect())
     }
 
     #[test]
@@ -321,6 +338,19 @@ mod tests {
         assert_eq!(p("from = \"dist/macos/Notes.app\"", "macos"), ["{app}/Notes.app/Contents/Info.plist"]);
     }
 
+    /// Otherwise every installer would contain the one before, and grow with each build.
+    #[test]
+    fn the_project_does_not_pack_itself() {
+        let dir =
+            tree(&["notes", "installwerk.toml", "out/Setup.exe", "docs/out/a.txt", "docs/installwerk.toml"]);
+        let p = |toml: &str| paths(&dir, toml, "linux").unwrap();
+        let rest = ["{app}/docs/installwerk.toml", "{app}/docs/out/a.txt", "{app}/notes"];
+        for from in [".", "./", "**/*"] {
+            assert_eq!(p(&format!("from = \"{from}\"")), rest, "{from}");
+        }
+        assert_eq!(p("from = \"installwerk.toml\""), ["{app}/installwerk.toml"], "on purpose it is fine");
+    }
+
     #[test]
     fn missing_folders_come_with_a_suggestion() {
         let dir = tree(&["dist/windows/notes.exe", "dist/linux/notes"]);
@@ -340,9 +370,7 @@ mod tests {
         let dir = tree(&["dist/lib.so.1", "outside.txt"]);
         std::os::unix::fs::symlink("lib.so.1", dir.path().join("dist/lib.so")).unwrap();
         std::os::unix::fs::symlink("../outside.txt", dir.path().join("dist/copy.txt")).unwrap();
-        let section: Files = toml::from_str("from = \"dist\"").unwrap();
-        let get =
-            |target: &str| collect(dir.path(), &section, "files[0]", target.parse().unwrap(), "1").unwrap();
+        let get = |target: &str| find(&dir, "from = \"dist\"", target).unwrap();
         let linux = get("linux");
         assert_eq!(linux[1].kind, Kind::Link { target: "lib.so.1".into() });
         assert!(matches!(&linux[0].kind, Kind::File { .. }), "a link that leaves the folder is copied");

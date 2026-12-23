@@ -1,5 +1,5 @@
 use crate::{
-    form::{Form, IMAGES, TEXTS},
+    form::{Form, ICONS, TEXTS},
     lang::t,
 };
 use installwerk_ui::egui::Ui;
@@ -10,7 +10,7 @@ pub fn show(form: &mut Form, ui: &mut Ui) {
         form.text(ui, "app.version");
         form.text(ui, "app.publisher");
         form.translated(ui, "app.description", None);
-        form.file(ui, "app.icon", IMAGES);
+        form.file(ui, "app.icon", ICONS);
         form.per_system(ui, "app.main", true);
     });
     form.group(ui, t("Legal"), "", |form, ui| {

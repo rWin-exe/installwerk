@@ -116,6 +116,7 @@
   "error_damaged": "Ce programme d’installation est endommagé. Veuillez le télécharger à nouveau.",
   "error_newer": "Une version plus récente ({old}) est déjà installée. Supprimez-la d’abord si vous voulez revenir à la version {version}.",
   "error_space": "L’espace libre est insuffisant. Il faut {needed}, {free} sont disponibles.",
+  "error_full": "L’espace libre est insuffisant.",
   "error_folder": "Veuillez choisir un autre dossier. Celui-ci ne peut pas être utilisé.",
   "error_access": "Accès refusé : {path}",
   "error_in_use": "{path} est utilisé par un autre programme. Fermez-le et réessayez.",

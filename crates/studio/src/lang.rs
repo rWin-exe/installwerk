@@ -1,6 +1,6 @@
 //! Texts of the Studio. The English ones are in the source code, `lang/de.json` contains the German ones.
 
-use installwerk_builder::diagnostic::Phrase;
+use installwerk_builder::diagnostic::{self, Phrase};
 use std::{cell::Cell, collections::HashMap, sync::OnceLock};
 
 thread_local! {
@@ -39,6 +39,15 @@ pub fn fill(text: &str, values: &[&str]) -> String {
 /// A message about the project in the language of the user.
 pub fn phrase(phrase: &Phrase) -> String {
     phrase.fill(t(phrase.text))
+}
+
+/// What went wrong, from the outside to the inside.
+pub fn causes(causes: &[Phrase]) -> String {
+    causes.iter().map(phrase).collect::<Vec<_>>().join(": ")
+}
+
+pub fn failure(error: &anyhow::Error) -> String {
+    causes(&diagnostic::causes(error))
 }
 
 /// `1.5 MB` in the notation of the language.

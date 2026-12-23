@@ -142,8 +142,8 @@ fn new(folder: Option<String>, yes: bool, force: bool) -> Result<bool> {
     let folder = match folder {
         Some(folder) => folder,
         None => {
-            let guess = scaffold::guess_folder(root).unwrap_or("dist");
-            question("Folder with your finished program", guess, ask)?
+            let guess = scaffold::guess_folder(root).unwrap_or_else(|| "dist".into());
+            question("Folder with your finished program", &guess, ask)?
         }
     };
     if !root.join(&folder).is_dir() {
@@ -229,8 +229,8 @@ fn build(path: &Path, only: &[Platform], formats: &[Format], fast: bool, unsigne
         println!(
             "{target}: {} ({}, unpacked {}, {:.1} s)",
             built.path.strip_prefix(".").unwrap_or(&built.path).display(),
-            size(built.size),
-            size(built.unpacked),
+            lang::size(built.size, "en"),
+            lang::size(built.unpacked, "en"),
             start.elapsed().as_secs_f32()
         );
         finished.push(built);
@@ -293,11 +293,6 @@ fn write_key(loaded: &Loaded, public: &str) -> Result<()> {
     edit::set(&mut document, "publish.key", public);
     std::fs::write(&loaded.file, document.to_string())
         .with_context(|| format!("cannot write {}", loaded.file.display()))
-}
-
-/// `12.3 MB`
-fn size(bytes: u64) -> String {
-    format!("{:.1} MB", bytes as f64 / 1e6)
 }
 
 fn check(path: &Path, json: bool) -> Result<bool> {

@@ -116,6 +116,7 @@
   "error_damaged": "Ez a telepítő sérült. Töltse le újra.",
   "error_newer": "Már egy újabb verzió ({old}) van telepítve. Ha vissza szeretne térni a(z) {version} verzióra, előbb távolítsa el.",
   "error_space": "Nincs elég szabad hely. Szükséges: {needed}, szabad: {free}.",
+  "error_full": "Nincs elég szabad hely.",
   "error_folder": "Válasszon másik mappát. Ez nem használható.",
   "error_access": "Hozzáférés megtagadva: {path}",
   "error_in_use": "{path}: egy másik program használja. Zárja be, és próbálja újra.",

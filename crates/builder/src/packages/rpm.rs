@@ -1,7 +1,10 @@
 //! Packages for Fedora, openSUSE, Red Hat and their relatives, in version 4 of the format.
 
 use super::{DATE, LinuxPackage, Node, copy, size_of_node, xz};
-use crate::compile::Compiled;
+use crate::{
+    compile::Compiled,
+    diagnostic::{Explain, say},
+};
 use anyhow::{Context, Result, ensure};
 use installwerk_core::{
     Arch, Platform,
@@ -216,7 +219,7 @@ fn write_contents(
     });
     for (i, (name, mode, size)) in entries.chain([end]).enumerate() {
         let node = nodes.get(i).map(|(_, node)| *node);
-        let size = u32::try_from(size).with_context(|| format!("{name} is too large for a package"))?;
+        let size = u32::try_from(size).explain(|| say!("{} is too large for a package", name))?;
         let (inode, links) = if node.is_some() { (i as u32 + 1, 1) } else { (0, 1) };
         out.write_all(b"070701")?;
         let time = if node.is_some() { DATE } else { 0 };
@@ -294,7 +297,7 @@ fn header(
     h.text(1044, &format!("{}-{}-1.src.rpm", package.name, package.version));
 
     let count = nodes.len();
-    ensure!(count > 0, "there are no files for a package");
+    ensure!(count > 0, say!("there are no files for a package"));
     let (mut sizes, mut modes, mut digests, mut targets, mut flags) =
         (Vec::new(), Vec::new(), Vec::new(), Vec::new(), Vec::new());
     let (mut folders, mut indexes, mut names) = (Vec::<String>::new(), Vec::new(), Vec::new());

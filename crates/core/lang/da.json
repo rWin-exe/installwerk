@@ -116,6 +116,7 @@
   "error_damaged": "Installationsprogrammet er beskadiget. Hent det igen.",
   "error_newer": "En nyere version ({old}) er allerede installeret. Fjern den først, hvis du vil tilbage til {version}.",
   "error_space": "Der er ikke nok ledig plads. Der kræves {needed}, og der er {free} ledigt.",
+  "error_full": "Der er ikke nok ledig plads.",
   "error_folder": "Vælg en anden mappe. Denne kan ikke bruges.",
   "error_access": "Adgang nægtet: {path}",
   "error_in_use": "{path} bruges af et andet program. Luk det, og prøv igen.",

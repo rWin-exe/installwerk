@@ -597,6 +597,7 @@ fn message(reason: &Reason, manifest: &Manifest, language: &Language) -> String 
         Reason::Newer(old) => language.fill(Msg::ErrorNewer, &[("old", old), ("version", version)]),
         Reason::Space { needed, free } => language
             .fill(Msg::ErrorSpace, &[("needed", &language.size(*needed)), ("free", &language.size(*free))]),
+        Reason::Full => language.get(Msg::ErrorFull).to_owned(),
         Reason::Access(p) => language.fill(Msg::ErrorAccess, &[("path", &path(p))]),
         Reason::InUse(p) => language.fill(Msg::ErrorInUse, &[("path", &path(p))]),
         Reason::Occupied(p) => language.fill(Msg::ErrorOccupied, &[("path", &path(p))]),

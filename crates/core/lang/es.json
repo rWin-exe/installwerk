@@ -116,6 +116,7 @@
   "error_damaged": "Este instalador está dañado. Descárgalo de nuevo.",
   "error_newer": "Ya hay instalada una versión más reciente ({old}). Quítala primero si quieres volver a la {version}.",
   "error_space": "No hay suficiente espacio libre. Se necesitan {needed} y hay {free} disponibles.",
+  "error_full": "No hay suficiente espacio libre.",
   "error_folder": "Elige otra carpeta. Esta no se puede usar.",
   "error_access": "Acceso denegado: {path}",
   "error_in_use": "Otro programa está usando {path}. Ciérralo e inténtalo de nuevo.",

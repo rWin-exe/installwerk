@@ -2,6 +2,7 @@
 
 use crate::{
     compile::{self, Compiled},
+    diagnostic::{Explain, say},
     files,
     load::Loaded,
     macos,
@@ -10,7 +11,7 @@ use crate::{
     signing::Signer,
     windows,
 };
-use anyhow::{Context, Result, anyhow, ensure};
+use anyhow::{Context, Result, ensure};
 use image::{
     RgbaImage,
     imageops::{FilterType, resize},
@@ -63,11 +64,11 @@ impl Runtimes {
     fn read(&self, target: Platform) -> Result<Vec<u8>> {
         // Archives and packages can be built without them.
         let folder = self.0.as_ref();
-        let folder =
-            folder.context("the folder \"runtimes\" is missing; please install Installwerk again")?;
+        let folder = folder
+            .ok_or_else(|| say!("the folder \"runtimes\" is missing; please install Installwerk again"))?;
         let path = folder.join(Self::file_name(target));
-        fs::read(&path).with_context(|| {
-            format!("this copy of Installwerk cannot build for {target} ({} is missing)", path.display())
+        fs::read(&path).explain(|| {
+            say!("this copy of Installwerk cannot build for {}: {} is missing", target, path.display())
         })
     }
 }
@@ -103,7 +104,7 @@ pub fn build(
     let (compiled, messages) = compile::compile(loaded, target);
     let compiled = compiled.ok_or_else(|| {
         let first = messages.into_iter().min_by_key(|m| m.severity);
-        anyhow!("{}", first.map_or_else(|| "the project contains errors".into(), |m| m.message.to_string()))
+        first.map_or_else(|| say!("the project contains errors"), |m| m.message)
     })?;
     let level = level.unwrap_or(match loaded.project.build.compression {
         Compression::Small => Level::Small,
@@ -117,11 +118,11 @@ pub fn build(
     let folder = path.parent().context("a file is always in a folder")?;
     // An unfinished file must never look like a finished one.
     let workshop = folder.join(".unfinished");
-    let explain = || format!("cannot create {}", workshop.display());
+    let message = || say!("cannot create {}", workshop.display());
     if workshop.exists() {
-        fs::remove_dir_all(&workshop).with_context(explain)?;
+        fs::remove_dir_all(&workshop).explain(message)?;
     }
-    fs::create_dir_all(&workshop).with_context(explain)?;
+    fs::create_dir_all(&workshop).explain(message)?;
     let unfinished = workshop.join(name);
     let mut unpacked = 0;
     let mut progress = |done: u64, total: u64| {
@@ -173,7 +174,7 @@ pub fn build(
         for entry in fs::read_dir(&workshop)? {
             let from = entry?.path();
             let to = folder.join(from.file_name().unwrap_or_default());
-            fs::rename(&from, &to).with_context(|| format!("cannot write {}", to.display()))?;
+            fs::rename(&from, &to).explain(|| say!("cannot write {}", to.display()))?;
         }
         Ok(())
     });
@@ -225,13 +226,13 @@ fn macos_installer(
 }
 
 fn create(path: &Path) -> Result<BufWriter<File>> {
-    let file = File::create(path).with_context(|| format!("cannot write {}", path.display()))?;
+    let file = File::create(path).explain(|| say!("cannot write {}", path.display()))?;
     Ok(BufWriter::new(file))
 }
 
 fn finish(out: BufWriter<File>) -> Result<()> {
-    let file = out.into_inner().map_err(|e| anyhow!("cannot write the installer: {e}"))?;
-    file.sync_all().context("cannot write the installer")
+    let file = out.into_inner().map_err(|e| e.into_error()).explain(|| say!("cannot write the installer"))?;
+    file.sync_all().explain(|| say!("cannot write the installer"))
 }
 
 /// Returns the signature for the uninstaller, whose package it gets.

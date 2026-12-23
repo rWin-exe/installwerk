@@ -6,7 +6,7 @@ use crate::{
     controls::{self, icon_button, nav, segmented},
     document::Document,
     form::{self, Form, FormState, message_row},
-    lang::{fill, t},
+    lang::{self, fill, t},
     picker::{Picker, relative},
     preview::Preview,
     search::{Found, Search},
@@ -146,7 +146,7 @@ impl Editor {
         let result = keys::find(&public).and_then(|key| keys::export(&key, &name, &file));
         self.form.key_result = Some(match result {
             Ok(()) => Ok(fill(t("The copy is in {}"), &[&file.display().to_string()])),
-            Err(e) => Err(format!("{e:#}")),
+            Err(e) => Err(lang::failure(&e)),
         });
     }
 
@@ -154,12 +154,12 @@ impl Editor {
     pub fn load_key(&mut self, file: &Path) {
         let public = edit::text(&self.document.toml, "publish.key");
         let load = || -> Result<(), String> {
-            let text = std::fs::read_to_string(file).map_err(|e| e.to_string())?;
-            let key = keys::Key::parse(&text).map_err(|e| e.to_string())?;
+            let text = std::fs::read_to_string(file).map_err(|e| lang::failure(&e.into()))?;
+            let key = keys::Key::parse(&text).map_err(|e| lang::failure(&e))?;
             if public.is_some_and(|p| p != key.public) {
                 return Err(t("This key belongs to another project").to_owned());
             }
-            keys::store(&key, "").map(|_| ()).map_err(|e| format!("{e:#}"))
+            keys::store(&key, "").map(|_| ()).map_err(|e| lang::failure(&e))
         };
         self.form.key_result = Some(load().map(|()| t("The key is on this computer now").to_owned()));
         self.form.forget_key();
@@ -208,7 +208,7 @@ impl Editor {
                     && self.document.is_changed()
                     && let Err(e) = self.document.save()
                 {
-                    self.trouble = Some(fill(t("The project cannot be saved: {0}"), &[&e.to_string()]));
+                    self.trouble = Some(fill(t("The project cannot be saved: {0}"), &[&lang::failure(&e)]));
                     return;
                 }
                 self.build.run(loaded, test, ctx);

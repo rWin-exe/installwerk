@@ -1,6 +1,7 @@
 //! Writes TAR archives in which everything belongs to the administrator.
 
 use super::{DATE, Node, copy, size_of_node};
+use crate::diagnostic::say;
 use anyhow::{Result, ensure};
 use std::io::Write;
 
@@ -24,7 +25,7 @@ impl<W: Write> Tar<W> {
                     progress(part.len() as u64);
                     Ok(self.0.write_all(part)?)
                 })?;
-                ensure!(written == size, "{path} was changed while it was being read");
+                ensure!(written == size, say!("{} was changed while it was being read", path));
                 self.pad(size)
             }
         }
@@ -42,7 +43,7 @@ impl<W: Write> Tar<W> {
     }
 
     fn head(&mut self, path: &str, kind: u8, mode: u32, size: u64, link: &str) -> Result<()> {
-        ensure!(size < 8 << 30, "{path} is too large for a package");
+        ensure!(size < 8 << 30, say!("{} is too large for a package", path));
         // Longer names are announced by an entry of their own.
         for (text, kind) in [(path, b'L'), (link, b'K')] {
             if text.len() > 100 {

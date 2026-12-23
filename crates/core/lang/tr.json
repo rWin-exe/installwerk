@@ -116,6 +116,7 @@
   "error_damaged": "Bu kurulum dosyası bozuk. Lütfen yeniden indirin.",
   "error_newer": "Daha yeni bir sürüm ({old}) zaten kurulu. {version} sürümüne dönmek istiyorsanız önce onu kaldırın.",
   "error_space": "Yeterli boş alan yok. {needed} gerekli, {free} boş.",
+  "error_full": "Yeterli boş alan yok.",
   "error_folder": "Lütfen başka bir klasör seçin. Bu klasör kullanılamaz.",
   "error_access": "Erişim engellendi: {path}",
   "error_in_use": "{path} başka bir program tarafından kullanılıyor. Programı kapatıp yeniden deneyin.",

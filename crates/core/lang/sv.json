@@ -116,6 +116,7 @@
   "error_damaged": "Installationsprogrammet är skadat. Hämta det igen.",
   "error_newer": "En nyare version ({old}) är redan installerad. Ta bort den först om du vill gå tillbaka till {version}.",
   "error_space": "Det finns inte tillräckligt med ledigt utrymme. {needed} behövs, {free} är ledigt.",
+  "error_full": "Det finns inte tillräckligt med ledigt utrymme.",
   "error_folder": "Välj en annan mapp. Den här kan inte användas.",
   "error_access": "Åtkomst nekad: {path}",
   "error_in_use": "{path} används av ett annat program. Stäng det och försök igen.",

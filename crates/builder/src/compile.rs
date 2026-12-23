@@ -6,9 +6,11 @@ use crate::{
     diagnostic::{Diagnostic, Phrase, Severity, mistake, say, similar},
     files::{self, Kind},
     load::Loaded,
+    picture,
     project::{self, Asked, Offer, PerSystem, Updating},
+    scaffold,
 };
-use image::{ImageReader, RgbaImage, imageops::FilterType};
+use image::RgbaImage;
 use installwerk_core::{
     Arch, Manifest, Os, Platform, Text,
     container::{Content, Source},
@@ -133,19 +135,6 @@ pub fn draft(loaded: &Loaded, target: Platform) -> (Compiled, Vec<Diagnostic>) {
     (compiled, c.messages)
 }
 
-/// Reads a picture and shrinks it to a size that is sharp enough for every screen.
-fn picture(folder: &Path, name: &str, width: u32, height: u32) -> Result<RgbaImage, String> {
-    let reader = ImageReader::open(folder.join(name)).map_err(|e| e.to_string())?;
-    let image =
-        reader.with_guessed_format().map_err(|e| e.to_string())?.decode().map_err(|e| e.to_string())?;
-    let image = if image.width() > width || image.height() > height {
-        image.resize(width, height, FilterType::Lanczos3)
-    } else {
-        image
-    };
-    Ok(image.into_rgba8())
-}
-
 struct Compiler<'a> {
     loaded: &'a Loaded,
     target: Platform,
@@ -267,7 +256,7 @@ impl Compiler<'_> {
         };
         m.license = app.license.as_ref().and_then(|l| self.long_text(l, "app.license"));
         if let Some(icon) = &app.icon {
-            self.png(icon, "app.icon", true);
+            self.image(icon, "app.icon", true);
         }
     }
 
@@ -312,27 +301,15 @@ impl Compiler<'_> {
         }
     }
 
-    /// Checks an image without decoding it: file type and size are in the first bytes.
-    fn png(&mut self, name: &str, field: &str, square: bool) {
-        use std::io::Read;
-        let mut head = Vec::new();
-        let read = std::fs::File::open(self.loaded.folder.join(name))
-            .and_then(|f| f.take(24).read_to_end(&mut head));
-        let d = match read {
+    /// Checks an image without decoding it.
+    fn image(&mut self, name: &str, field: &str, is_icon: bool) {
+        let d = match picture::examine(&self.loaded.folder.join(name)) {
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
                 Diagnostic::error(field, say!("\"{}\" does not exist", name))
             }
             Err(_) => Diagnostic::error(field, say!("\"{}\" cannot be read", name)),
-            Ok(_) if head.len() < 24 || head[..8] != *b"\x89PNG\r\n\x1a\n" => {
-                Diagnostic::error(field, say!("\"{}\" is not a PNG image", name))
-                    .help(say!("save the image as PNG"))
-            }
-            Ok(_) => {
-                let int = |at: usize| u32::from_be_bytes(head[at..at + 4].try_into().unwrap());
-                let (width, height) = (int(16), int(20));
-                if !square {
-                    return;
-                }
+            Ok(Some((picture::Kind::Png, ..))) if !is_icon => return,
+            Ok(Some((_, width, height))) if is_icon => {
                 if width != height {
                     Diagnostic::error(field, say!("the icon is not square ({} × {})", width, height))
                 } else if width < 256 {
@@ -342,6 +319,14 @@ impl Compiler<'_> {
                     return;
                 }
             }
+            Ok(_) => {
+                let message = if is_icon {
+                    say!("\"{}\" is neither a PNG nor an ICO image", name)
+                } else {
+                    say!("\"{}\" is not a PNG image", name)
+                };
+                Diagnostic::error(field, message).help(say!("save the image as PNG"))
+            }
         };
         self.messages.push(d);
     }
@@ -350,7 +335,7 @@ impl Compiler<'_> {
         if self.messages.iter().any(|m| m.field == field && m.severity == Severity::Error) {
             return None;
         }
-        match picture(&self.loaded.folder, name, width, height) {
+        match picture::load(&self.loaded.folder.join(name), width, height) {
             Ok(image) => Some(image),
             Err(e) => {
                 self.messages.push(Diagnostic::error(field, say!("\"{}\" cannot be read: {}", name, e)));
@@ -378,7 +363,7 @@ impl Compiler<'_> {
             }
         }
         if let Some(banner) = &design.banner {
-            self.png(banner, "design.banner", false);
+            self.image(banner, "design.banner", false);
         }
         m.languages = if design.languages.is_empty() {
             lang::LANGUAGES.iter().map(|(c, _)| (*c).to_owned()).collect()
@@ -502,9 +487,10 @@ impl Compiler<'_> {
             }
             let section =
                 project::Files { to: self.path(&section.to, &format!("{field}.to")), ..section.clone() };
-            match files::collect(&self.loaded.folder, &section, &field, self.target, &self.version) {
+            match files::collect(self.loaded, &section, &field, self.target, &self.version) {
                 Err(d) => self.messages.push(d),
                 Ok(list) => {
+                    self.separate(&section.from);
                     for item in list {
                         let mut entry = Entry {
                             path: item.path.clone(),
@@ -542,6 +528,23 @@ impl Compiler<'_> {
             m.entries.push(entry);
         }
         groups.into_values().collect()
+    }
+
+    /// Finished installers in the folder with the program would be packed by the next one.
+    fn separate(&mut self, from: &str) {
+        let known = |name: &str| files::build_value(name, self.target, &self.version);
+        let real = |path: &str| self.loaded.folder.join(path).canonicalize().ok();
+        let from = placeholder::expand(from, known).ok().and_then(|f| real(&f));
+        if from.is_some() && from == real(&self.loaded.project.build.output) {
+            self.messages.push(
+                Diagnostic::warning(
+                    "build.output",
+                    say!("the finished installers end up in the folder with your program"),
+                )
+                .help(say!("the next installer would contain them; choose another folder"))
+                .fix(say!("Use \"{}\"", scaffold::OTHER_OUTPUT), format!("{:?}", scaffold::OTHER_OUTPUT)),
+            );
+        }
     }
 
     /// Drops the system from a condition when the target already answers it.
@@ -1391,7 +1394,10 @@ mod tests {
             (format!("{APP}[[files]]\nfrom = \"dist\"\nto = \"{{ap}}/bin\"\n"), "did you mean {app}?"),
             (format!("{APP}[[files]]\nfrom = \"dist\"\nto = \"{{app}}/../x\"\n"), "must not contain \"..\""),
             (format!("{APP}[[files]]\nfrom = \"dist\"\ncomponent = \"docs\"\n"), "id = \"docs\""),
-            (format!("{APP}icon = \"dist/b.txt\"\n[[files]]\nfrom = \"dist\"\n"), "not a PNG image"),
+            (
+                format!("{APP}icon = \"dist/b.txt\"\n[[files]]\nfrom = \"dist\"\n"),
+                "neither a PNG nor an ICO image",
+            ),
             (
                 format!("{APP}website = \"acme.example\"\n[[files]]\nfrom = \"dist\"\n"),
                 "starts with https://",

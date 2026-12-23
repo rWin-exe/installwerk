@@ -243,7 +243,7 @@
           ]
         },
         "icon": {
-          "description": "Icon as PNG file, square, ideally 1024 × 1024 pixels.",
+          "description": "Icon as PNG or ICO file, square, ideally 1024 × 1024 pixels.",
           "type": [
             "string",
             "null"
@@ -372,7 +372,7 @@
       "type": "object",
       "properties": {
         "from": {
-          "description": "A folder (its contents are installed), a single file, or a pattern such as `docs/**/*.pdf`.\n`{os}`, `{arch}` and `{target}` stand for the system being built for.",
+          "description": "A folder (its contents are installed), a single file, or a pattern such as `docs/**/*.pdf`.\n`{os}`, `{arch}` and `{target}` stand for the system being built for.\n\nThe project file and the folder with the finished installers are left out automatically.",
           "type": "string"
         },
         "to": {

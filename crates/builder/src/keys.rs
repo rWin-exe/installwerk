@@ -1,7 +1,8 @@
 //! Keys for updates. The public half is a part of the project and of every installer; the secret half stays
 //! on the computer of the author, outside of the project, so that it never gets published by accident.
 
-use anyhow::{Context, Result, bail, ensure};
+use crate::diagnostic::{Explain, say};
+use anyhow::{Result, bail, ensure};
 use installwerk_core::update::{public_key, unhex};
 use std::{
     fs,
@@ -25,7 +26,7 @@ pub fn personal_folder() -> Option<PathBuf> {
 }
 
 fn key_folder() -> Result<PathBuf> {
-    Ok(personal_folder().context("your personal folder cannot be found")?.join("keys"))
+    Ok(personal_folder().ok_or_else(|| say!("your personal folder cannot be found"))?.join("keys"))
 }
 
 /// Both halves of a key.
@@ -48,7 +49,7 @@ impl Key {
     pub fn parse(text: &str) -> Result<Key> {
         let line = text.lines().find_map(|l| l.trim().strip_prefix("secret:")).unwrap_or(text);
         let seed = unhex(line).ok().and_then(|bytes| bytes.try_into().ok());
-        Ok(Key::from_seed(seed.context("this is not a key for updates")?))
+        Ok(Key::from_seed(seed.ok_or_else(|| say!("this is not a key for updates"))?))
     }
 
     fn to_text(&self, name: &str) -> String {
@@ -65,25 +66,25 @@ impl Key {
 
 /// Where the secret half of a key is on this computer.
 pub fn place(public: &str) -> Result<PathBuf> {
-    ensure!(unhex(public).is_ok_and(|k| k.len() == 32), "\"{public}\" is not a key for updates");
+    ensure!(unhex(public).is_ok_and(|k| k.len() == 32), say!("\"{}\" is not a key for updates", public));
     Ok(key_folder()?.join(format!("{}.txt", &public[..16])))
 }
 
 /// Finds the secret half: in the environment or on this computer.
 pub fn find(public: &str) -> Result<Key> {
     let key = if let Ok(text) = std::env::var(VARIABLE) {
-        Key::parse(&text).with_context(|| format!("the variable {VARIABLE}"))?
+        Key::parse(&text).explain(|| say!("the variable {}", VARIABLE))?
     } else {
         let path = place(public)?;
-        let text = fs::read_to_string(&path).with_context(|| {
-            format!(
-                "the secret half of the key for updates is not on this computer; \
-                 copy it with \"installwerk key --import\" or set {VARIABLE}"
+        let text = fs::read_to_string(&path).explain(|| {
+            say!(
+                "the secret half of the key for updates is not on this computer; copy it with \"installwerk key --import\" or set {}",
+                VARIABLE
             )
         })?;
-        Key::parse(&text).with_context(|| path.display().to_string())?
+        Key::parse(&text).explain(|| say!("{}", path.display()))?
     };
-    ensure!(key.public == public, "the secret key does not belong to the key in the project");
+    ensure!(key.public == public, say!("the secret key does not belong to the key in the project"));
     Ok(key)
 }
 
@@ -99,7 +100,8 @@ pub fn create(name: &str) -> Result<Key> {
 /// Stores a key on this computer.
 pub fn store(key: &Key, name: &str) -> Result<PathBuf> {
     let path = place(&key.public)?;
-    fs::create_dir_all(key_folder()?).context("cannot create the folder for keys")?;
+    let folder = key_folder()?;
+    fs::create_dir_all(&folder).explain(|| say!("cannot create {}", folder.display()))?;
     write(&path, &key.to_text(name))?;
     Ok(path)
 }
@@ -107,20 +109,20 @@ pub fn store(key: &Key, name: &str) -> Result<PathBuf> {
 /// Writes a copy that people can put into a safe place.
 pub fn export(key: &Key, name: &str, path: &Path) -> Result<()> {
     if path.exists() {
-        bail!("{} exists already", path.display());
+        bail!(say!("{} exists already", path.display()));
     }
     write(path, &key.to_text(name))
 }
 
 /// Only the owner may read it.
 fn write(path: &Path, text: &str) -> Result<()> {
-    let explain = || format!("cannot write {}", path.display());
+    let message = || say!("cannot write {}", path.display());
     let mut options = fs::OpenOptions::new();
     options.write(true).create(true).truncate(true);
     #[cfg(unix)]
     std::os::unix::fs::OpenOptionsExt::mode(&mut options, 0o600);
-    let mut file = options.open(path).with_context(explain)?;
-    std::io::Write::write_all(&mut file, text.as_bytes()).with_context(explain)
+    let mut file = options.open(path).explain(message)?;
+    std::io::Write::write_all(&mut file, text.as_bytes()).explain(message)
 }
 
 #[cfg(test)]

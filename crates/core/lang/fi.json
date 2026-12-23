@@ -116,6 +116,7 @@
   "error_damaged": "Tämä asennusohjelma on vioittunut. Lataa se uudelleen.",
   "error_newer": "Uudempi versio ({old}) on jo asennettu. Poista se ensin, jos haluat palata versioon {version}.",
   "error_space": "Vapaata tilaa ei ole tarpeeksi. Tarvitaan {needed}, vapaana on {free}.",
+  "error_full": "Vapaata tilaa ei ole tarpeeksi.",
   "error_folder": "Valitse toinen kansio. Tätä ei voi käyttää.",
   "error_access": "Käyttö estetty: {path}",
   "error_in_use": "Toinen ohjelma käyttää kohdetta {path}. Sulje se ja yritä uudelleen.",

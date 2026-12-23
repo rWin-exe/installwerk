@@ -116,6 +116,7 @@
   "error_damaged": "Tento instalátor je poškozený. Stáhněte ho znovu.",
   "error_newer": "Novější verze ({old}) už je nainstalovaná. Pokud se chcete vrátit k verzi {version}, nejdřív ji odeberte.",
   "error_space": "Není dost volného místa. Je potřeba {needed}, k dispozici je {free}.",
+  "error_full": "Není dost volného místa.",
   "error_folder": "Vyberte jinou složku. Tuto nelze použít.",
   "error_access": "Přístup odepřen: {path}",
   "error_in_use": "{path} používá jiný program. Zavřete ho a zkuste to znovu.",

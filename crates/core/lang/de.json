@@ -116,6 +116,7 @@
   "error_damaged": "Dieser Installer ist beschädigt. Bitte lade ihn erneut herunter.",
   "error_newer": "Es ist bereits eine neuere Version ({old}) installiert. Entferne sie zuerst, wenn du zu {version} zurückkehren möchtest.",
   "error_space": "Es ist nicht genug Speicherplatz frei. Benötigt werden {needed}, verfügbar sind {free}.",
+  "error_full": "Es ist nicht genug Speicherplatz frei.",
   "error_folder": "Bitte wähle einen anderen Ordner. Dieser kann nicht verwendet werden.",
   "error_access": "Der Zugriff wurde verweigert: {path}",
   "error_in_use": "{path} wird gerade von einem anderen Programm benutzt. Schließe es und versuche es erneut.",

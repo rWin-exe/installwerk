@@ -3,7 +3,7 @@
 //! After an intended change, look at the pictures that `UPDATE_IMAGES=1 cargo test -p installwerk-studio
 //! --test pictures` creates.
 
-use installwerk_builder::{build::Built, project::Format};
+use installwerk_builder::{build::Built, project::Format, say};
 use installwerk_studio::{
     Job, Studio,
     catalog::Area,
@@ -170,8 +170,12 @@ fn progress_and_results_of_building() {
     };
     let (setup, image) = (Format::Installer, Format::Dmg);
     let windows = built("windows-x64", setup, "Acme-Notes-Setup-1.4.0-windows-x64.exe", 12_300_000);
-    let error =
-        "\"signtool\" could not sign Acme-Notes-Setup-1.4.0-windows-x64.exe:\nNo certificates were found.";
+    let error = say!(
+        "\"{}\" could not sign {}:\n{}",
+        "signtool",
+        "Acme-Notes-Setup-1.4.0-windows-x64.exe",
+        "No certificates were found."
+    );
     for (name, theme, jobs) in [
         (
             "build-running-light-en",
@@ -183,15 +187,15 @@ fn progress_and_results_of_building() {
             ],
         ),
         (
-            "build-failed-dark-en",
+            "build-failed-dark-de",
             Theme::Dark,
             vec![
-                job("windows-x64", setup, 1.0, Some(Err(error.into()))),
+                job("windows-x64", setup, 1.0, Some(Err(vec![error]))),
                 job("macos", image, 1.0, built("macos", image, "Acme-Notes-1.4.0-macos.dmg", 14_100_000)),
             ],
         ),
     ] {
-        let mut person = studio(theme, "en", Some(&project));
+        let mut person = studio(theme, &name[name.len() - 2..], Some(&project));
         let editor = person.view.editor().unwrap();
         editor.show_area(Area::Build);
         editor.build.pretend(jobs);

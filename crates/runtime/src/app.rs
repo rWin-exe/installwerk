@@ -89,7 +89,7 @@ fn exit_code(error: &Error) -> u8 {
         Some(Reason::Cancelled) => code::CANCELLED,
         Some(Reason::NeedsAdmin) => code::NEEDS_ADMIN,
         Some(Reason::Running(_)) => code::RUNNING,
-        Some(Reason::Newer(_) | Reason::Space { .. } | Reason::System(..)) => code::IMPOSSIBLE,
+        Some(Reason::Newer(_) | Reason::Space { .. } | Reason::Full | Reason::System(..)) => code::IMPOSSIBLE,
         _ => code::FAILED,
     }
 }

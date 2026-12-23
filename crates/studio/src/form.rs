@@ -29,6 +29,7 @@ use installwerk_ui::{
 use std::collections::BTreeSet;
 
 pub const IMAGES: Pick = Pick::File(&["png"]);
+pub const ICONS: Pick = Pick::File(&["png", "ico"]);
 pub const TEXTS: Pick = Pick::File(&["txt", "md"]);
 pub const ANY_FILE: Pick = Pick::File(&[]);
 

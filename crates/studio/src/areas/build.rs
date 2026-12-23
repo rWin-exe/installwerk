@@ -110,7 +110,7 @@ fn results(form: &mut Form, ui: &mut Ui, build: &Build, jobs: &[Job]) {
             }
             Err(e) => {
                 ui.add_space(8.0);
-                widgets::small(ui, &e, palette(ui.ctx()).danger);
+                widgets::small(ui, &lang::causes(&e), palette(ui.ctx()).danger);
             }
         }
         if let Some(folder) = folder.filter(|_| !build.is_running()) {
@@ -197,7 +197,7 @@ fn key(form: &mut Form, ui: &mut Ui) {
             let name = form.text_of("app.name").unwrap_or_default();
             match keys::create(&name) {
                 Ok(key) => form.choose(path, key.public, false),
-                Err(e) => form.state.key_result = Some(Err(format!("{e:#}"))),
+                Err(e) => form.state.key_result = Some(Err(lang::failure(&e))),
             }
         }
         let p = palette(ui.ctx());
@@ -275,8 +275,8 @@ fn show_job(ui: &mut Ui, job: &Job) {
                     show_folder(folder);
                 }
             }
-            Some(Err(message)) => {
-                widgets::small(ui, message, p.danger);
+            Some(Err(causes)) => {
+                widgets::small(ui, &lang::causes(causes), p.danger);
             }
         }
     });

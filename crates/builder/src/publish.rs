@@ -5,7 +5,7 @@ mod managers;
 use crate::{
     build::Built,
     compile::{self, Compiled},
-    diagnostic::{Diagnostic, mistake, say},
+    diagnostic::{Diagnostic, Explain, mistake, say},
     files, keys,
     load::Loaded,
     project::{Format, Manager, Updating},
@@ -162,10 +162,10 @@ pub fn finish(loaded: &Loaded, built: &[Built]) -> Result<Vec<PathBuf>> {
         let (compiled, _) = compile::compile(loaded, built.target);
         let name = built.path.file_name().unwrap_or_default().to_string_lossy();
         files.push(Published {
-            url: address(loaded, built.target, &name).map_err(|e| anyhow::anyhow!("publish.url: {e}"))?,
+            url: address(loaded, built.target, &name).map_err(|e| mistake(&e))?,
             sha256: file_hash(&built.path)?,
             built: built.clone(),
-            compiled: compiled.context("the project contains errors")?,
+            compiled: compiled.ok_or_else(|| say!("the project contains errors"))?,
         });
     }
     let mut written = Vec::new();
@@ -176,8 +176,8 @@ pub fn finish(loaded: &Loaded, built: &[Built]) -> Result<Vec<PathBuf>> {
         for (name, text) in managers::describe(*manager, &files) {
             let path = loaded.folder.join(&loaded.project.build.output).join(manager.key()).join(name);
             let folder = path.parent().context("a file is always in a folder")?;
-            fs::create_dir_all(folder).with_context(|| format!("cannot create {}", folder.display()))?;
-            fs::write(&path, text).with_context(|| format!("cannot write {}", path.display()))?;
+            fs::create_dir_all(folder).explain(|| say!("cannot create {}", folder.display()))?;
+            fs::write(&path, text).explain(|| say!("cannot write {}", path.display()))?;
             written.push(path);
         }
     }
@@ -189,7 +189,8 @@ fn describe_update(loaded: &Loaded, files: &[Published]) -> Result<Option<PathBu
     let installers = files.iter().filter(|f| f.built.format == Format::Installer);
     let Some(first) = installers.clone().next() else { return Ok(None) };
     let app = &first.compiled.manifest.app;
-    let public = loaded.project.publish.key.as_deref().context("updates need a key")?;
+    let public = loaded.project.publish.key.as_deref();
+    let public = public.ok_or_else(|| say!("updates need a key"))?;
     let key = keys::find(public)?;
     let mut release = Release {
         id: app.id.clone(),
@@ -207,8 +208,7 @@ fn describe_update(loaded: &Loaded, files: &[Published]) -> Result<Option<PathBu
         let download = Download { url: file.url.clone(), size: file.built.size, sha256: file.sha256.clone() };
         release.files.insert(file.built.target.to_string(), download);
     }
-    fs::write(&path, release.signed(key.seed())?)
-        .with_context(|| format!("cannot write {}", path.display()))?;
+    fs::write(&path, release.signed(key.seed())?).explain(|| say!("cannot write {}", path.display()))?;
     Ok(Some(path))
 }
 

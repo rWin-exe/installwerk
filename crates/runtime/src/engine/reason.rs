@@ -16,6 +16,8 @@ pub enum Reason {
         needed: u64,
         free: u64,
     },
+    /// The space ran out in between, for example because of a quota or another program.
+    Full,
     Access(PathBuf),
     InUse(PathBuf),
     /// Something that is not ours occupies the place.
@@ -48,6 +50,7 @@ impl fmt::Display for Reason {
             Reason::Space { needed, free } => {
                 write!(f, "not enough space: {} needed, {} available", size(*needed, "en"), size(*free, "en"))
             }
+            Reason::Full => f.write_str("not enough space on the disk"),
             Reason::Access(path) => write!(f, "access denied: {}", path.display()),
             Reason::InUse(path) => write!(f, "{} is used by another program", path.display()),
             Reason::Occupied(path) => write!(f, "{} exists and is not part of the program", path.display()),
@@ -81,9 +84,7 @@ pub fn explain(error: io::Error, action: &str, path: &Path) -> anyhow::Error {
         io::ErrorKind::PermissionDenied | io::ErrorKind::ReadOnlyFilesystem => {
             Reason::Access(path.to_owned()).into()
         }
-        io::ErrorKind::StorageFull | io::ErrorKind::QuotaExceeded => {
-            Reason::Space { needed: 0, free: 0 }.into()
-        }
+        io::ErrorKind::StorageFull | io::ErrorKind::QuotaExceeded => Reason::Full.into(),
         _ => anyhow::Error::new(error).context(format!("cannot {action} {}", path.display())),
     }
 }
