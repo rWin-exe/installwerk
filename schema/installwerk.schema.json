@@ -695,7 +695,7 @@
       "type": "object",
       "properties": {
         "key": {
-          "description": "The key, for example `Software\\\\Acme\\\\Notes`. It belongs to the user or to the computer, depending on\nwho the program is installed for. Start with `HKCU\\\\` or `HKLM\\\\` to decide yourself.",
+          "description": "The key, for example `Software\\Acme\\Notes`. It belongs to the user or to the computer, depending on who\nthe program is installed for. Start with `HKCU\\` or `HKLM\\` to decide yourself.\n\nInside of quotes, every backslash has to be written twice.",
           "type": "string"
         },
         "name": {

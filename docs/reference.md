@@ -139,7 +139,7 @@ Values in the Windows registry. Your program only needs this for things that oth
 
 | Setting | Meaning | Default |
 |---|---|---|
-| `key` | The key, for example `Software\\Acme\\Notes`. It belongs to the user or to the computer, depending on who the program is installed for. Start with `HKCU\\` or `HKLM\\` to decide yourself. | **required** |
+| `key` | The key, for example `Software\Acme\Notes`. It belongs to the user or to the computer, depending on who the program is installed for. Start with `HKCU\` or `HKLM\` to decide yourself. Inside of quotes, every backslash has to be written twice. | **required** |
 | `name` | Name of the value. Without a name, it is the default value of the key. |  |
 | `value` | A text, a number or a list of texts. | **required** |
 | `component` | Only if this component is selected. |  |

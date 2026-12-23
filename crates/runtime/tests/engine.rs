@@ -424,7 +424,19 @@ fn open_programs_are_found_by_their_file_and_closed() {
     let mut foreign = start(&other);
     std::thread::sleep(std::time::Duration::from_millis(300));
 
-    let record = f.record().unwrap();
+    #[cfg_attr(windows, allow(unused_mut))]
+    let mut record = f.record().unwrap();
+    // Somebody may have installed through a link to the folder.
+    #[cfg(unix)]
+    {
+        let link = f.dir.path().join("link");
+        std::os::unix::fs::symlink(&f.app, &link).unwrap();
+        for item in &mut record.items {
+            if let installwerk_core::record::Item::File(path) = item {
+                *path = link.join(path.strip_prefix(&f.app).unwrap());
+            }
+        }
+    }
     let open: Vec<u32> = engine::open_programs(&record).iter().map(|(id, _)| *id).collect();
     assert_eq!(open, [mine.id()], "the same name in another folder does not count");
     let waiter = std::thread::spawn(move || mine.wait().unwrap());

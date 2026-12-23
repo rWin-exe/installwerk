@@ -22,7 +22,7 @@ use plan::{Plan, PlannedFile};
 use reason::{Reason, explain};
 use std::{
     cmp::Ordering,
-    collections::BTreeSet,
+    collections::{BTreeMap, BTreeSet},
     fs::{self, File},
     io::{Read, Write},
     path::{Path, PathBuf},
@@ -390,8 +390,18 @@ pub fn open_programs(record: &Record) -> Vec<(u32, PathBuf)> {
         let text = p.to_string_lossy().into_owned();
         if cfg!(windows) { text.to_lowercase() } else { text }
     };
-    let files: BTreeSet<String> =
-        record.items.iter().filter_map(|i| if let Item::File(p) = i { Some(key(p)) } else { None }).collect();
+    // Unix reports the real place of a program, even if it was started through a link to its folder.
+    let mut real: BTreeMap<&Path, PathBuf> = BTreeMap::new();
+    let mut files = BTreeSet::new();
+    for path in record.items.iter().filter_map(|i| if let Item::File(p) = i { Some(p) } else { None }) {
+        files.insert(key(path));
+        if let (true, Some(folder), Some(name)) = (cfg!(unix), path.parent(), path.file_name()) {
+            let folder = real
+                .entry(folder)
+                .or_insert_with(|| folder.canonicalize().unwrap_or_else(|_| folder.to_owned()));
+            files.insert(key(&folder.join(name)));
+        }
+    }
     let own = std::process::id();
     crate::sys::processes()
         .into_iter()
