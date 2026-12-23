@@ -101,6 +101,7 @@ impl Test {
             return installer.to_owned();
         }
         let folder = self.path("unpacked").join(installer.file_stem().unwrap());
+        fs::create_dir_all(&folder).unwrap();
         let status = Command::new("unzip").arg("-q").arg(installer).arg("-d").arg(&folder).status().unwrap();
         assert!(status.success());
         let bundle = fs::read_dir(&folder).unwrap().next().unwrap().unwrap().path();
