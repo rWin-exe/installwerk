@@ -57,6 +57,8 @@ pub struct Editor {
     pub build: Build,
     /// Something new has appeared above everything else in this area.
     to_the_top: bool,
+    /// Something that the window should tell.
+    pub trouble: Option<String>,
     search: Option<Search>,
     followed: u64,
 }
@@ -76,6 +78,7 @@ impl Editor {
             show_problems: false,
             build: Build::default(),
             to_the_top: false,
+            trouble: None,
             search: None,
             followed: document.revision,
             document,
@@ -199,6 +202,14 @@ impl Editor {
                 if test {
                     let folder = std::env::temp_dir().join("installwerk-test");
                     loaded.project.build.output = folder.to_string_lossy().into_owned();
+                }
+                // Whatever gets published has to be in the project, above all the key for updates.
+                if !test
+                    && self.document.is_changed()
+                    && let Err(e) = self.document.save()
+                {
+                    self.trouble = Some(fill(t("The project cannot be saved: {0}"), &[&e.to_string()]));
+                    return;
                 }
                 self.build.run(loaded, test, ctx);
                 self.to_the_top = true;

@@ -404,6 +404,9 @@ impl View for Studio {
                 Some(Action::Preferences) => self.show_preferences = true,
                 None => {}
             }
+            if let Some(text) = self.editor.as_mut().and_then(|e| e.trouble.take()) {
+                self.tell(text, true);
+            }
         } else {
             match start::show(ui, &self.preferences, self.logo.as_ref()) {
                 Some(Choice::New) => self.picker.ask(Wish::New, Pick::Folder, &self.usual_folder(), &ctx),

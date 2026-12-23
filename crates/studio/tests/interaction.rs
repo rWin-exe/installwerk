@@ -133,6 +133,7 @@ fn paths_can_be_typed() {
 fn results_of_building_are_visible_at_once() {
     let project = PROJECT.replace("[build]\n", "[build]\nformats = [\"portable\", \"deb\"]\n");
     let mut desk = Desk::new(Some(&project));
+    desk.person.fill("Publisher", "Other");
     desk.person.screen.resize(vec2(1320.0, 840.0), 1.0);
     let ctx = desk.person.screen.ctx.clone();
     desk.person.view.editor().unwrap().start_build(false, &ctx);
@@ -143,6 +144,8 @@ fn results_of_building_are_visible_at_once() {
         desk.think();
     }
     assert!(desk.folder().join("out/notes_1.0_amd64.deb").is_file());
+    let saved = fs::read_to_string(desk.folder().join("installwerk.toml")).unwrap();
+    assert!(saved.contains("publisher = \"Other\""), "what was built is what the project says");
     for text in ["Finished", "notes_1.0_amd64.deb", "Notes-Portable-1.0-linux-x64.tar.gz", "Open the folder"]
     {
         let node = desk.person.find(text).unwrap_or_else(|| panic!("nobody can see {text:?}"));
