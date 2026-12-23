@@ -1,6 +1,9 @@
 //! The window: connects egui, the renderer and the operating system.
 
-use crate::raster::{Canvas, Renderer};
+use crate::{
+    raster::{Canvas, Renderer},
+    screen::{self, Area},
+};
 use anyhow::{Context as _, Result};
 use egui::{Context, ThemePreference, Ui, Vec2, ViewportId};
 use egui_winit::accesskit_winit;
@@ -14,7 +17,7 @@ use winit::{
     dpi::{LogicalSize, PhysicalPosition, PhysicalSize},
     event::WindowEvent,
     event_loop::{ActiveEventLoop, ControlFlow, EventLoop, EventLoopProxy},
-    window::{Icon, Window, WindowId},
+    window::{Icon, Window, WindowButtons, WindowId},
 };
 
 pub struct Options {
@@ -50,6 +53,8 @@ pub trait View {
 pub fn run(options: Options, create: impl FnOnce(&Context) -> Box<dyn View>) -> Result<()> {
     let events = EventLoop::<Event>::with_user_event().build().context("there is no screen")?;
     let ctx = Context::default();
+    // Larger contents would push the buttons out of a window with a fixed size.
+    ctx.options_mut(|o| o.zoom_with_keyboard = options.min_size.is_some());
     let proxy = events.create_proxy();
     let waker = proxy.clone();
     ctx.set_request_repaint_callback(move |info| {
@@ -92,18 +97,24 @@ struct Open {
 impl App {
     fn open(&mut self, events: &ActiveEventLoop) -> Result<Open> {
         let size = |v: Vec2| LogicalSize::new(f64::from(v.x), f64::from(v.y));
+        let resizable = self.options.min_size.is_some();
         let mut attributes = Window::default_attributes()
             .with_title(&self.options.title)
             .with_inner_size(size(self.options.size))
             .with_min_inner_size(size(self.options.min_size.unwrap_or(self.options.size)))
-            .with_resizable(self.options.min_size.is_some())
+            .with_resizable(resizable)
+            .with_enabled_buttons(if resizable {
+                WindowButtons::all()
+            } else {
+                WindowButtons::CLOSE | WindowButtons::MINIMIZE
+            })
             // The screen reader has to be connected before the window appears.
             .with_visible(false);
         if let Some((width, height, rgba)) = self.options.icon.take() {
             attributes = attributes.with_window_icon(Icon::from_rgba(rgba, width, height).ok());
         }
         let window = Rc::new(events.create_window(attributes)?);
-        center(&window);
+        self.place(&window);
         let fail = |e: softbuffer::SoftBufferError| anyhow::anyhow!("cannot draw into the window: {e}");
         let display = softbuffer::Context::new(window.clone()).map_err(fail)?;
         let surface = softbuffer::Surface::new(&display, window.clone()).map_err(fail)?;
@@ -114,6 +125,37 @@ impl App {
         input.init_accesskit(events, &window, self.proxy.clone());
         window.set_visible(true);
         Ok(Open { window, surface, input, renderer: Renderer::default() })
+    }
+
+    /// Puts the window into the middle of the free space on the screen.
+    fn place(&self, window: &Window) {
+        let monitor = window.current_monitor().or_else(|| window.primary_monitor());
+        let Some(monitor) = monitor.or_else(|| window.available_monitors().next()) else { return };
+        let scale = window.scale_factor();
+        let (corner, area) = (monitor.position(), monitor.size());
+        let screen = Area {
+            x: corner.x.into(),
+            y: corner.y.into(),
+            width: area.width.into(),
+            height: area.height.into(),
+        };
+        let (inner, outer) = (window.inner_size(), window.outer_size());
+        // Some systems add the title bar later.
+        let title = f64::from(outer.height.saturating_sub(inner.height)).max(32.0 * scale);
+        let frame = (f64::from(outer.width.saturating_sub(inner.width)), title);
+        let pixels = |v: Vec2| (f64::from(v.x) * scale, f64::from(v.y) * scale);
+        let least = pixels(self.options.min_size.unwrap_or(self.options.size));
+        let fit = screen::fit(screen.without_bars(scale), frame, pixels(self.options.size), least);
+        if fit.zoom < 1.0 {
+            self.ctx.options_mut(|o| o.zoom_factor = fit.zoom as f32);
+            let least = (least.0 * fit.zoom, least.1 * fit.zoom);
+            window.set_min_inner_size(Some(PhysicalSize::new(least.0 as u32, least.1 as u32)));
+        }
+        let size = PhysicalSize::new(fit.size.0 as u32, fit.size.1 as u32);
+        if size != inner {
+            let _ = window.request_inner_size(size);
+        }
+        window.set_outer_position(PhysicalPosition::new(fit.corner.0 as i32, fit.corner.1 as i32));
     }
 
     fn draw(&mut self) -> Result<()> {
@@ -235,27 +277,6 @@ impl ApplicationHandler<Event> for App {
             None => ControlFlow::Wait,
         };
         events.set_control_flow(flow);
-    }
-}
-
-/// Puts the window into the middle of the screen. If it can be resized, it never gets larger than that.
-fn center(window: &Window) {
-    let Some(monitor) = window.current_monitor().or_else(|| window.primary_monitor()) else { return };
-    let (area, mut size, origin) = (monitor.size(), window.outer_size(), monitor.position());
-    if window.is_resizable() {
-        // Task bars and title bars need some space as well.
-        let most = PhysicalSize::new(area.width * 95 / 100, area.height * 88 / 100);
-        let inner = window.inner_size();
-        let wanted = PhysicalSize::new(inner.width.min(most.width), inner.height.min(most.height));
-        if wanted != inner {
-            let _ = window.request_inner_size(wanted);
-            size = wanted;
-        }
-    }
-    if area.width > size.width && area.height > size.height {
-        let x = origin.x + (area.width - size.width) as i32 / 2;
-        let y = origin.y + (area.height - size.height) as i32 / 2;
-        window.set_outer_position(PhysicalPosition::new(x, y));
     }
 }
 

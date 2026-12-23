@@ -6,6 +6,7 @@ pub mod icons;
 pub mod offscreen;
 pub mod picture;
 pub mod raster;
+mod screen;
 pub mod shell;
 pub mod theme;
 pub mod update;
