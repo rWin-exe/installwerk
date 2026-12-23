@@ -130,6 +130,7 @@
         "style": "guided",
         "accent": null,
         "banner": null,
+        "background": null,
         "languages": []
       }
     },
@@ -1330,6 +1331,14 @@
           ],
           "default": null
         },
+        "background": {
+          "description": "PNG image behind the icons of a disk image for macOS, best with 1280 x 800 pixels.\n\nOnly for `dmg`. Without one, an arrow in your colour shows where to drag the application.",
+          "type": [
+            "string",
+            "null"
+          ],
+          "default": null
+        },
         "languages": {
           "description": "Languages that people can choose from. The one of their computer is suggested.\n\nFor example `[\"en\", \"de\"]`. Default: all that Installwerk knows.",
           "type": "array",
@@ -1422,6 +1431,11 @@
           "description": "An archive that only has to be unpacked. Nothing gets installed.",
           "type": "string",
           "const": "portable"
+        },
+        {
+          "description": "A disk image for macOS. An application is dragged into the folder of all applications; if there is\nmore to set up, the image contains the installer.",
+          "type": "string",
+          "const": "dmg"
         },
         {
           "description": "A package for Debian, Ubuntu and their relatives.",

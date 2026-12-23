@@ -69,6 +69,11 @@ impl From<String> for Text {
     }
 }
 
+/// Protects the letters that have a meaning in XML.
+pub fn escape_xml(text: &str) -> String {
+    text.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;").replace('"', "&quot;")
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

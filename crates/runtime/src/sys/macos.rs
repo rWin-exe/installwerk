@@ -6,6 +6,7 @@ use anyhow::{Context, Result, ensure};
 use installwerk_core::{
     manifest::{Data, Place, Requirements, Scope},
     record::Item,
+    text::escape_xml,
     version,
 };
 use std::path::{Path, PathBuf};
@@ -163,8 +164,7 @@ pub fn integrate(setting: &Setting, _: &mut dyn FnMut(&Data) -> Result<Vec<u8>>)
 
 /// The description that macOS wants for programs it starts by itself.
 fn agent(label: &str, command: &[String], automatic: bool, keep_alive: bool) -> String {
-    let safe = |s: &str| s.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;");
-    let parts: String = command.iter().map(|c| format!("\t\t<string>{}</string>\n", safe(c))).collect();
+    let parts: String = command.iter().map(|c| format!("\t\t<string>{}</string>\n", escape_xml(c))).collect();
     let restart = if keep_alive {
         "\t<key>KeepAlive</key>\n\t<dict>\n\t\t<key>SuccessfulExit</key>\n\t\t<false/>\n\t</dict>\n"
     } else {
@@ -176,7 +176,7 @@ fn agent(label: &str, command: &[String], automatic: bool, keep_alive: bool) -> 
          <plist version=\"1.0\">\n<dict>\n\t<key>Label</key>\n\t<string>{}</string>\n\
          \t<key>ProgramArguments</key>\n\t<array>\n{parts}\t</array>\n\t<key>RunAtLoad</key>\n\t<{automatic}/>\n\
          {restart}</dict>\n</plist>\n",
-        safe(label)
+        escape_xml(label)
     )
 }
 

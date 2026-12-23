@@ -26,6 +26,7 @@ pub enum Level {
 }
 
 /// One file to be packed.
+#[derive(Clone, Debug)]
 pub struct Source {
     /// Only used to put similar files next to each other, which makes the result smaller.
     pub name: String,

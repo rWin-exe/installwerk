@@ -13,6 +13,10 @@ pub fn show(form: &mut Form, ui: &mut Ui) {
         form.choice(ui, "design.theme", &themes, "auto");
         form.color(ui, "design.accent");
         form.file(ui, "design.banner", IMAGES);
+        let disk_image = edit::texts(&form.document.toml, "build.formats").iter().any(|f| f == "dmg");
+        if disk_image || form.exists("design.background") {
+            form.file(ui, "design.background", IMAGES);
+        }
         let styles = [("guided", t("Guided")), ("express", t("Express"))];
         form.choice(ui, "design.style", &styles, "guided");
     });

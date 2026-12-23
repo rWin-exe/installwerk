@@ -22,10 +22,13 @@ use std::{
 };
 
 /// An installer that only lacks the compressed files.
+#[derive(Clone)]
 pub struct Compiled {
     pub manifest: Manifest,
     pub icon: Option<RgbaImage>,
     pub banner: Option<RgbaImage>,
+    /// Behind the icons of a disk image.
+    pub background: Option<RgbaImage>,
     /// Files that are installed under the same condition: position in `manifest.entries` and contents.
     pub groups: Vec<Vec<(usize, Source)>>,
     /// Installers of other software: position in `manifest.requirements.software` and file.
@@ -166,7 +169,12 @@ impl Compiler<'_> {
         let icon = project.app.icon.as_ref().and_then(|name| self.picture(name, "app.icon", 1024, 1024));
         let banner =
             project.design.banner.as_ref().and_then(|name| self.picture(name, "design.banner", 960, 2400));
-        Compiled { manifest: m, icon, banner, groups, software }
+        let background = project
+            .design
+            .background
+            .as_ref()
+            .and_then(|name| self.picture(name, "design.background", 1280, 1280));
+        Compiled { manifest: m, icon, banner, background, groups, software }
     }
 
     fn app(&mut self, m: &mut Manifest) {

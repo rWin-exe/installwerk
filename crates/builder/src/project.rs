@@ -6,7 +6,7 @@
 //! leaves out.
 
 use installwerk_core::{
-    Platform, Text,
+    Os, Platform, Text,
     manifest::{Kind, RegistryData, Style, Theme, When},
 };
 use schemars::JsonSchema;
@@ -135,8 +135,7 @@ impl Default for PerSystem {
 }
 
 impl PerSystem {
-    pub fn get(&self, os: installwerk_core::Os) -> Option<&str> {
-        use installwerk_core::Os;
+    pub fn get(&self, os: Os) -> Option<&str> {
         match self {
             PerSystem::Same(s) => Some(s),
             PerSystem::Each(e) => match os {
@@ -736,6 +735,10 @@ pub struct Design {
     pub accent: Option<String>,
     /// PNG image shown at the side of the first page.
     pub banner: Option<String>,
+    /// PNG image behind the icons of a disk image for macOS, best with 1280 x 800 pixels.
+    ///
+    /// Only for `dmg`. Without one, an arrow in your colour shows where to drag the application.
+    pub background: Option<String>,
     /// Languages that people can choose from. The one of their computer is suggested.
     ///
     /// For example `["en", "de"]`. Default: all that Installwerk knows.
@@ -781,6 +784,9 @@ pub enum Format {
     Installer,
     /// An archive that only has to be unpacked. Nothing gets installed.
     Portable,
+    /// A disk image for macOS. An application is dragged into the folder of all applications; if there is
+    /// more to set up, the image contains the installer.
+    Dmg,
     /// A package for Debian, Ubuntu and their relatives.
     Deb,
     /// A package for Fedora, openSUSE, Red Hat and their relatives.
@@ -788,17 +794,21 @@ pub enum Format {
 }
 
 impl Format {
-    pub const ALL: [Format; 4] = [Format::Installer, Format::Portable, Format::Deb, Format::Rpm];
+    pub const ALL: [Format; 5] = [Format::Installer, Format::Portable, Format::Dmg, Format::Deb, Format::Rpm];
 
-    /// Packages for package managers only exist on Linux.
-    pub fn fits(self, os: installwerk_core::Os) -> bool {
-        !matches!(self, Format::Deb | Format::Rpm) || os == installwerk_core::Os::Linux
+    pub fn fits(self, os: Os) -> bool {
+        match self {
+            Format::Installer | Format::Portable => true,
+            Format::Dmg => os == Os::Macos,
+            Format::Deb | Format::Rpm => os == Os::Linux,
+        }
     }
 
     pub fn key(self) -> &'static str {
         match self {
             Format::Installer => "installer",
             Format::Portable => "portable",
+            Format::Dmg => "dmg",
             Format::Deb => "deb",
             Format::Rpm => "rpm",
         }

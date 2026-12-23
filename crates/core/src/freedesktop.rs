@@ -5,6 +5,7 @@ use crate::{
     Manifest, Text,
     lang::{self, Msg},
     manifest::{FileType, Place, Service, When},
+    text::escape_xml,
 };
 use anyhow::Result;
 
@@ -147,21 +148,19 @@ pub fn shell_quote(text: &str) -> String {
 }
 
 fn mime_file(types: &[&FileType]) -> String {
-    let safe =
-        |s: &str| s.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;").replace('"', "&quot;");
     let mut out = String::from(
         "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n\
          <mime-info xmlns=\"http://www.freedesktop.org/standards/shared-mime-info\">\n",
     );
     for t in types {
-        out.push_str(&format!("  <mime-type type=\"{}\">\n", safe(&t.mime)));
-        out.push_str(&format!("    <comment>{}</comment>\n", safe(t.name.get("en"))));
+        out.push_str(&format!("  <mime-type type=\"{}\">\n", escape_xml(&t.mime)));
+        out.push_str(&format!("    <comment>{}</comment>\n", escape_xml(t.name.get("en"))));
         if let Text::PerLanguage(names) = &t.name {
             for (code, name) in names.iter().filter(|(c, _)| *c != "en") {
-                out.push_str(&format!("    <comment xml:lang=\"{code}\">{}</comment>\n", safe(name)));
+                out.push_str(&format!("    <comment xml:lang=\"{code}\">{}</comment>\n", escape_xml(name)));
             }
         }
-        out.push_str(&format!("    <glob pattern=\"*.{}\"/>\n  </mime-type>\n", safe(&t.extension)));
+        out.push_str(&format!("    <glob pattern=\"*.{}\"/>\n  </mime-type>\n", escape_xml(&t.extension)));
     }
     out + "</mime-info>\n"
 }

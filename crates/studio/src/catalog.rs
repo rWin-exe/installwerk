@@ -218,6 +218,7 @@ pub fn label(path: &str) -> &'static str {
             "theme" => t("Light or dark"),
             "accent" => t("Colour"),
             "banner" => t("Picture at the side"),
+            "background" => t("Picture in the disk image"),
             "languages" => t("Languages"),
             "output" => t("Output folder"),
             "targets" => t("Systems"),

@@ -1,54 +1,52 @@
 //! Wraps the macOS runtime into an application bundle.
 
-use crate::{windows::png, zip::Zip};
+use crate::{
+    packages::{Node, Tree},
+    windows::png,
+};
 use anyhow::Result;
 use image::{
     RgbaImage,
     imageops::{FilterType, resize},
 };
-use installwerk_core::manifest::App;
-use std::io::Write;
+use installwerk_core::{container::Content, manifest::App, text::escape_xml};
 
-/// Writes `Install <name>.app` into an archive. `package` is stored as separate file, because nothing may be
+/// The application `Install <name>.app` with its name. `package` is a separate file, because nothing may be
 /// attached to a signed program on macOS.
-pub fn bundle<W: Write>(
-    out: W,
-    program: &[u8],
-    package: &[u8],
+pub fn bundle(
+    program: Vec<u8>,
+    package: Vec<u8>,
     app: &App,
     icon: Option<&RgbaImage>,
-) -> Result<W> {
+) -> Result<(String, Tree)> {
     let name = format!("Install {}", app.name.replace(['/', ':'], "-"));
-    let mut zip = Zip::new(out);
-    let contents = format!("{name}.app/Contents");
-    for folder in
-        [&format!("{name}.app"), &contents, &format!("{contents}/MacOS"), &format!("{contents}/Resources")]
-    {
-        zip.folder(folder)?;
-    }
-    zip.file(&format!("{contents}/Info.plist"), info(app, &name, icon.is_some()).as_bytes(), false)?;
-    zip.file(&format!("{contents}/PkgInfo"), b"APPL????", false)?;
-    zip.file(&format!("{contents}/MacOS/installer"), program, true)?;
+    let mut tree = Tree::default();
+    let mut add = |path: &str, data: Vec<u8>, executable: bool| {
+        let node = Node::File { content: Content::Bytes(data), executable };
+        tree.add(&format!("{name}.app/Contents/{path}"), node);
+    };
+    add("Info.plist", info(app, &name, icon.is_some()).into_bytes(), false);
+    add("PkgInfo", b"APPL????".to_vec(), false);
+    add("MacOS/installer", program, true);
     if let Some(icon) = icon {
-        zip.file(&format!("{contents}/Resources/icon.icns"), &icns(icon)?, false)?;
+        add("Resources/icon.icns", icns(icon)?, false);
     }
-    zip.file(&format!("{contents}/Resources/installer.pack"), package, false)?;
-    zip.finish()
+    add("Resources/installer.pack", package, false);
+    Ok((format!("{name}.app"), tree))
 }
 
 fn info(app: &App, name: &str, icon: bool) -> String {
-    let safe = |s: &str| s.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;");
     let numbers = app.version.trim_start_matches(['v', 'V']).split(['-', '+']).next().unwrap_or("1");
     let mut entries = vec![
         ("CFBundleDevelopmentRegion", "en".to_owned()),
-        ("CFBundleDisplayName", safe(name)),
+        ("CFBundleDisplayName", escape_xml(name)),
         ("CFBundleExecutable", "installer".into()),
-        ("CFBundleIdentifier", format!("{}.installer", safe(&app.id))),
+        ("CFBundleIdentifier", format!("{}.installer", escape_xml(&app.id))),
         ("CFBundleInfoDictionaryVersion", "6.0".into()),
-        ("CFBundleName", safe(name)),
+        ("CFBundleName", escape_xml(name)),
         ("CFBundlePackageType", "APPL".into()),
-        ("CFBundleShortVersionString", safe(numbers)),
-        ("CFBundleVersion", safe(numbers)),
+        ("CFBundleShortVersionString", escape_xml(numbers)),
+        ("CFBundleVersion", escape_xml(numbers)),
         ("LSApplicationCategoryType", "public.app-category.utilities".into()),
         ("LSMinimumSystemVersion", "11.0".into()),
         ("NSPrincipalClass", "NSApplication".into()),
@@ -57,7 +55,7 @@ fn info(app: &App, name: &str, icon: bool) -> String {
         entries.push(("CFBundleIconFile", "icon".into()));
     }
     if !app.copyright.is_empty() {
-        entries.push(("NSHumanReadableCopyright", safe(&app.copyright)));
+        entries.push(("NSHumanReadableCopyright", escape_xml(&app.copyright)));
     }
     let lines: String =
         entries.iter().map(|(k, v)| format!("\t<key>{k}</key>\n\t<string>{v}</string>\n")).collect();

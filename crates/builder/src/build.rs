@@ -123,11 +123,21 @@ pub fn build(
                 runtime = windows::brand(&runtime, &compiled.manifest.app, compiled.icon.as_ref())?;
             }
             if target.os == Os::Macos {
-                write_bundle(&unfinished, &runtime, compiled, level, &mut progress)
+                write_bundle(&unfinished, runtime, compiled, level, &mut progress)
             } else {
                 write_program(&unfinished, &runtime, compiled, level, &mut progress)
             }
         }
+        Format::Dmg => create(&unfinished)
+            .and_then(|out| {
+                let installer = || {
+                    let (app, icon) = (compiled.manifest.app.clone(), compiled.icon.clone());
+                    let package = write_package(Vec::new(), compiled.clone(), level, &mut |_, _| {})?;
+                    macos::bundle(runtimes.read(target)?, package, &app, icon.as_ref())
+                };
+                packages::dmg::write(out, &compiled, installer, small, &mut progress)
+            })
+            .and_then(finish),
         Format::Portable => create(&unfinished)
             .and_then(|out| packages::portable::write(out, &compiled, small, &mut progress))
             .and_then(finish),
@@ -164,14 +174,15 @@ fn write_program(
 /// macOS: an application bundle inside of an archive.
 fn write_bundle(
     path: &Path,
-    runtime: &[u8],
+    runtime: Vec<u8>,
     compiled: Compiled,
     level: Level,
     progress: &mut dyn FnMut(u64, u64),
 ) -> Result<()> {
     let (app, icon) = (compiled.manifest.app.clone(), compiled.icon.clone());
     let package = write_package(Vec::new(), compiled, level, progress)?;
-    finish(macos::bundle(create(path)?, runtime, &package, &app, icon.as_ref())?)
+    let (_, tree) = macos::bundle(runtime, package, &app, icon.as_ref())?;
+    finish(packages::zip(create(path)?, &tree, &mut |_| {})?)
 }
 
 fn create(path: &Path) -> Result<BufWriter<File>> {
@@ -191,7 +202,7 @@ fn write_package<W: Write>(
     level: Level,
     progress: &mut dyn FnMut(u64, u64),
 ) -> Result<W> {
-    let Compiled { mut manifest, icon, banner, groups, software } = compiled;
+    let Compiled { mut manifest, icon, banner, groups, software, .. } = compiled;
     let size = |s: &Source| match &s.content {
         Content::File(p) => p.metadata().map_or(0, |m| m.len()),
         Content::Bytes(b) => b.len() as u64,
@@ -279,11 +290,15 @@ fn output_path(loaded: &Loaded, target: Platform, format: Format, compiled: &Com
         // Package managers expect names of a certain kind.
         Format::Deb => return Ok(folder.join(packages::deb::file_name(compiled, target)?)),
         Format::Rpm => return Ok(folder.join(packages::rpm::file_name(compiled, target)?)),
-        Format::Installer | Format::Portable => {}
+        Format::Installer | Format::Portable | Format::Dmg => {}
     }
     let pattern = match format {
         Format::Portable if build.name.contains("Setup") => build.name.replace("Setup", "Portable"),
         Format::Portable => format!("{}-portable", build.name),
+        // The name says everything if the image contains the program itself.
+        Format::Dmg if packages::dmg::application(compiled).is_some() => {
+            build.name.replace("-Setup", "").replace("Setup", "")
+        }
         _ => build.name.clone(),
     };
     let app = &compiled.manifest.app;
@@ -298,6 +313,7 @@ fn output_path(loaded: &Loaded, target: Platform, format: Format, compiled: &Com
         name.chars().map(|c| if c.is_whitespace() || "<>:\"/\\|?*".contains(c) { '-' } else { c }).collect();
     ensure!(!name.trim_matches(['-', '.']).is_empty(), "build.name results in an empty file name");
     let ending = match (format, target.os) {
+        (Format::Dmg, _) => "dmg",
         (Format::Portable, Os::Linux) => "tar.gz",
         (Format::Portable, _) | (_, Os::Macos) => "zip",
         (_, Os::Windows) => "exe",

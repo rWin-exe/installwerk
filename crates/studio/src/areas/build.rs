@@ -114,6 +114,7 @@ fn format_name(format: Format) -> &'static str {
     match format {
         Format::Installer => t("Installer"),
         Format::Portable => t("Portable archive"),
+        Format::Dmg => t("Disk image"),
         Format::Deb => t("Debian package"),
         Format::Rpm => t("RPM package"),
     }

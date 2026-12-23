@@ -245,6 +245,7 @@ Look and languages of the installer.
 | `style` | How people get through the installation.<br>`guided`: Leads through several pages and explains every step.<br>`express`: A single click is enough. Whoever wants to know more can open the details. | `"guided"` |
 | `accent` | Colour of buttons and highlights, for example `#2f6fed`. |  |
 | `banner` | PNG image shown at the side of the first page. |  |
+| `background` | PNG image behind the icons of a disk image for macOS, best with 1280 x 800 pixels. Only for `dmg`. Without one, an arrow in your colour shows where to drag the application. |  |
 | `languages` | Languages that people can choose from. The one of their computer is suggested. For example `["en", "de"]`. Default: all that Installwerk knows. |  |
 
 ## `[build]`
@@ -255,7 +256,7 @@ What to build.
 |---|---|---|
 | `output` | Folder for the finished installers. | `"out"` |
 | `name` | File name without ending. | `"{name}-Setup-{version}-{target}"` |
-| `formats` | What to build for each system. For example `["installer", "portable", "deb"]`. Default: `["installer"]`.<br>`installer`: The installer with its wizard.<br>`portable`: An archive that only has to be unpacked. Nothing gets installed.<br>`deb`: A package for Debian, Ubuntu and their relatives.<br>`rpm`: A package for Fedora, openSUSE, Red Hat and their relatives. |  |
+| `formats` | What to build for each system. For example `["installer", "portable", "deb"]`. Default: `["installer"]`.<br>`installer`: The installer with its wizard.<br>`portable`: An archive that only has to be unpacked. Nothing gets installed.<br>`dmg`: A disk image for macOS. An application is dragged into the folder of all applications; if there is more to set up, the image contains the installer.<br>`deb`: A package for Debian, Ubuntu and their relatives.<br>`rpm`: A package for Fedora, openSUSE, Red Hat and their relatives. |  |
 | `targets` | Systems to build for. Without a choice, it is the system you are using. For example `["windows-x64", "macos", "linux-x64"]`. |  |
 | `compression` | How thoroughly the files are compressed.<br>`small`: Small files for publishing. Takes a little longer.<br>`fast`: Larger files, but finished sooner. Good for trying things out. | `"small"` |
 

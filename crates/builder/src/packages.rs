@@ -4,6 +4,7 @@
 //! options and the default answers.
 
 pub mod deb;
+pub mod dmg;
 mod libraries;
 pub mod portable;
 pub mod rpm;
@@ -13,6 +14,7 @@ use crate::{
     compile::{Compiled, slug},
     diagnostic::{Diagnostic, say},
     project::{Format, Project},
+    zip::Zip,
 };
 use anyhow::{Context, Result};
 use image::imageops::{FilterType, resize};
@@ -50,7 +52,7 @@ pub struct Tree {
 }
 
 impl Tree {
-    fn add(&mut self, path: &str, node: Node) {
+    pub fn add(&mut self, path: &str, node: Node) {
         let path = path.trim_matches('/');
         for (i, _) in path.match_indices('/') {
             self.nodes.entry(path[..i].to_owned()).or_insert(Node::Folder);
@@ -91,6 +93,31 @@ fn copy(content: &Content, out: &mut dyn FnMut(&[u8]) -> Result<()>) -> Result<(
             }
         }
     }
+}
+
+/// Packs everything into a ZIP archive.
+pub fn zip<W: Write>(out: W, tree: &Tree, step: &mut dyn FnMut(u64)) -> Result<W> {
+    let mut zip = Zip::new(out);
+    for (path, node) in &tree.nodes {
+        match node {
+            Node::Folder => zip.folder(path)?,
+            Node::Link(target) => zip.link(path, target)?,
+            Node::File { content: Content::Bytes(bytes), executable } => {
+                zip.file(path, bytes, *executable)?;
+                step(bytes.len() as u64);
+            }
+            Node::File { content, executable } => {
+                let mut bytes = Vec::new();
+                copy(content, &mut |part| {
+                    bytes.extend_from_slice(part);
+                    Ok(())
+                })?;
+                zip.file(path, &bytes, *executable)?;
+                step(bytes.len() as u64);
+            }
+        }
+    }
+    zip.finish()
 }
 
 /// What a package manager runs besides copying files.

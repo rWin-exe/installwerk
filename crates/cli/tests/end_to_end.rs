@@ -233,6 +233,36 @@ fn from_folder_to_installer_and_back() {
     }
 }
 
+/// With a licence to agree to, dragging the application would not be enough.
+#[test]
+#[cfg(target_os = "macos")]
+fn disk_images_contain_the_installer() {
+    let t = Test::new("disk-image");
+    t.write("dist/notes", "#!/bin/sh\necho hello\n");
+    t.write("LICENSE", "Do what you want.");
+    t.write(
+        "installwerk.toml",
+        &format!(
+            "[app]\nid = \"{}\"\nname = \"Disk image\"\nversion = \"1.0\"\nlicense = \"LICENSE\"\n\
+             [[files]]\nfrom = \"dist\"\n[build]\nformats = [\"dmg\"]\n",
+            t.id
+        ),
+    );
+    t.installwerk(&["build", "--fast"]);
+    let image = fs::read_dir(t.path("out")).unwrap().next().unwrap().unwrap().path();
+    let mounted = t.path("mounted");
+    fs::create_dir_all(&mounted).unwrap();
+    let hdiutil = |args: &[&str]| assert!(t.command("hdiutil", args).status.success(), "{args:?}");
+    hdiutil(&["attach", "-nobrowse", "-mountpoint", mounted.to_str().unwrap(), image.to_str().unwrap()]);
+    let app = t.path("app");
+    let setup = mounted.join("Install Disk image.app/Contents/MacOS/installer");
+    let code = t.run(&setup, &["--silent", "--folder", app.to_str().unwrap()]);
+    let installed = app.join("notes").is_file();
+    hdiutil(&["detach", "-force", mounted.to_str().unwrap()]);
+    assert!(code == 0 && installed, "{code}");
+    assert_eq!(t.run(&t.state().join("uninstall"), &["--silent"]), 0);
+}
+
 #[test]
 fn a_shortened_download_is_recognised() {
     let t = Test::new("damaged");

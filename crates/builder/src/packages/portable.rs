@@ -1,7 +1,7 @@
 //! The program without an installer: unpack it anywhere and start it.
 
-use super::{Node, Suggested, Tree, copy, tar::Tar};
-use crate::{compile::Compiled, zip::Zip};
+use super::{Suggested, Tree, tar::Tar};
+use crate::compile::Compiled;
 use anyhow::{Result, ensure};
 use flate2::{Compression, write::GzEncoder};
 use installwerk_core::Os;
@@ -45,21 +45,5 @@ pub fn write<W: Write>(
         }
         return Ok(tar.finish()?.finish()?);
     }
-    let mut zip = Zip::new(out);
-    for (path, node) in &tree.nodes {
-        match node {
-            Node::Folder => zip.folder(path)?,
-            Node::Link(target) => zip.link(path, target)?,
-            Node::File { content, executable } => {
-                let mut bytes = Vec::new();
-                copy(content, &mut |part| {
-                    bytes.extend_from_slice(part);
-                    Ok(())
-                })?;
-                zip.file(path, &bytes, *executable)?;
-                step(bytes.len() as u64);
-            }
-        }
-    }
-    zip.finish()
+    super::zip(out, &tree, &mut step)
 }

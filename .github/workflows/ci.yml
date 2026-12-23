@@ -83,6 +83,13 @@ jobs:
       - run: >
           cargo run -q -p installwerk -- build examples/notes
           --target windows-x64 --target windows-arm64 --target macos --target linux-x64 --target linux-arm64
+          --format installer --format portable --format dmg --format deb --format rpm
+      # How the disk image looks can only be seen on a Mac.
+      - if: matrix.os == 'macos-latest'
+        continue-on-error: true
+        run: |
+          hdiutil verify examples/notes/out/*.dmg
+          open examples/notes/out/*.dmg && sleep 15 && screencapture -x examples/notes/out/disk-image.png
       - uses: actions/upload-artifact@v7
         with:
           name: installers-${{ matrix.os }}

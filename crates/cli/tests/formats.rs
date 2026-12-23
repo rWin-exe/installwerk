@@ -41,8 +41,11 @@ impl Project {
     /// Builds one form and returns the only file that comes out.
     fn build(&self, target: &str, format: &str) -> PathBuf {
         let _ = fs::remove_dir_all(self.path("out"));
-        let args = ["build", ".", "--target", target, "--format", format];
-        // Only installers need a runtime.
+        let mut args = vec!["build", ".", "--target", target, "--format", format];
+        // The test program in the packages is large, the one in disk images is small.
+        if format != "dmg" {
+            args.push("--fast");
+        }
         run(env!("CARGO_BIN_EXE_installwerk"), &args, self.0.path());
         let files: Vec<PathBuf> =
             fs::read_dir(self.path("out")).unwrap().map(|e| e.unwrap().path()).collect();
@@ -186,6 +189,61 @@ fn rpm_packages_are_complete() {
     run("rpm", &[&own[..], &["-V", "--nodeps", "--noscripts", "acme-notes"]].concat(), project.0.path());
 }
 
+/// An application for the Mac, with everything that is easily lost on the way.
+fn application() -> Project {
+    let project = Project(tempfile::tempdir().unwrap());
+    let app = "dist/Acme Notes.app/Contents";
+    project.write(&format!("{app}/Info.plist"), b"<plist><dict/></plist>");
+    project.write(&format!("{app}/MacOS/notes"), b"#!/bin/sh\necho hello\n");
+    project.write(&format!("{app}/Resources/empty.txt"), b"");
+    project.write(
+        &format!("{app}/Resources/large.bin"),
+        &(0..3_000_000u32).map(|i| (i.wrapping_mul(i) >> 7) as u8).collect::<Vec<_>>(),
+    );
+    for i in 0..300 {
+        project.write(&format!("{app}/Resources/für alle/Datei {i}.txt"), i.to_string().as_bytes());
+    }
+    #[cfg(unix)]
+    {
+        project.write(&format!("{app}/Frameworks/Core.framework/Versions/A/Core"), b"core");
+        let link = project.path(&format!("{app}/Frameworks/Core.framework/Versions/Current"));
+        std::os::unix::fs::symlink("A", link).unwrap();
+    }
+    let text = "[app]\nname = \"Acme Notes\"\nid = \"acme.notes\"\nversion = \"2.0\"\nmain = \"Acme Notes.app\"\n\n\
+                [[files]]\nfrom = \"dist\"\n";
+    project.write("installwerk.toml", text.as_bytes());
+    project
+}
+
+#[test]
+fn disk_images_contain_the_application() {
+    let project = application();
+    let image = project.build("macos", "dmg");
+    assert_eq!(name(&image), "Acme-Notes-2.0-macos.dmg");
+    let bytes = fs::read(&image).unwrap();
+    assert_eq!(&bytes[bytes.len() - 512..][..4], b"koly");
+    if !cfg!(target_os = "macos") {
+        return;
+    }
+    // The system itself judges best.
+    let (file, folder) = (image.to_str().unwrap(), project.0.path());
+    run("hdiutil", &["verify", file], folder);
+    let mounted = project.path("mounted");
+    fs::create_dir_all(&mounted).unwrap();
+    let place = mounted.to_str().unwrap();
+    let attached = run("hdiutil", &["attach", "-nobrowse", "-mountpoint", place, file], folder);
+    let result = std::panic::catch_unwind(|| {
+        let device = attached.split_whitespace().next().unwrap();
+        run("fsck_hfs", &["-n", "-f", &device.replace("/dev/disk", "/dev/rdisk")], folder);
+        run("diff", &["-r", "dist/Acme Notes.app", "mounted/Acme Notes.app"], folder);
+        assert_eq!(fs::read_link(mounted.join("Applications")).unwrap(), Path::new("/Applications"));
+        assert_eq!(run("mounted/Acme Notes.app/Contents/MacOS/notes", &[], folder), "hello\n");
+        assert!(run("diskutil", &["info", place], folder).contains("Acme Notes"));
+    });
+    run("hdiutil", &["detach", "-force", place], folder);
+    result.unwrap();
+}
+
 #[test]
 fn the_same_files_give_the_same_packages() {
     let project = Project::new(SETTINGS);
@@ -193,4 +251,7 @@ fn the_same_files_give_the_same_packages() {
         let first = fs::read(project.build("linux-arm64", format)).unwrap();
         assert!(first == fs::read(project.build("linux-arm64", format)).unwrap(), "{format} changed");
     }
+    let project = application();
+    let first = fs::read(project.build("macos", "dmg")).unwrap();
+    assert!(first == fs::read(project.build("macos", "dmg")).unwrap(), "the disk image changed");
 }
