@@ -13,7 +13,7 @@ use crate::{
     text_view::{TextView, color_of},
     work::{Build, Checker, Report, show_folder},
 };
-use installwerk_builder::{Diagnostic, Loaded, Severity, compile, edit, keys, project::Format};
+use installwerk_builder::{Diagnostic, Loaded, Severity, compile, edit, keys, project::Format, scaffold};
 use installwerk_core::Platform;
 use installwerk_ui::{
     egui::{
@@ -124,8 +124,17 @@ impl Editor {
         let first = edit::count(&self.document.toml, "files");
         self.document.edit("files", |d| {
             for path in paths {
+                let text = |i: usize, name: &str| edit::text(d, &format!("files[{i}].{name}"));
+                let known: Vec<(String, String)> = (0..edit::count(d, "files"))
+                    .map(|i| (text(i, "from").unwrap_or_default(), text(i, "to").unwrap_or("{app}".into())))
+                    .collect();
+                let from = relative(&folder, path);
+                let target = scaffold::target_for(&known, &from, path.is_dir());
                 let index = edit::add(d, "files");
-                edit::set(d, &format!("files[{index}].from"), relative(&folder, path));
+                edit::set(d, &format!("files[{index}].from"), from);
+                if let Some(target) = target {
+                    edit::set(d, &format!("files[{index}].to"), target);
+                }
             }
         });
         self.show_area(Area::Files);

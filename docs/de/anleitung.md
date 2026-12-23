@@ -91,6 +91,8 @@ Dateien, die es nicht mehr gibt, und behält die Einstellungen der Benutzer. Än
 - Normalerweise keine Frage nach Administratorrechten: Installiert wird für die Person, die den Installer
   startet. Mit `scope` lässt sich das ändern.
 - Geht etwas schief oder bricht jemand ab, ist danach alles wieder wie vorher.
+- Unter Linux dürfen heruntergeladene Dateien zunächst nicht ausgeführt werden. Erlaubt wird es in den
+  Eigenschaften der `.run`-Datei oder mit `chmod +x`. Die Pakete `.deb` und `.rpm` brauchen das nicht.
 
 Windows und macOS warnen vor Programmen ohne Signatur. Wie du signierst und alles Weitere rund ums
 Veröffentlichen steht unter [Publishing](../publishing.md) (englisch).

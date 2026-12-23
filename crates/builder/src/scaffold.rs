@@ -101,6 +101,26 @@ pub fn home_of(program: &Path) -> Option<&Path> {
     of_source.into_iter().find(|f| is_source(f)).or(program.parent())
 }
 
+/// The target folder for something that gets added to a project, unless it is the program folder itself. `known`
+/// has source and target of everything so far. What is packed already keeps its place, so that a section of its
+/// own can give it other settings, for example a component.
+pub fn target_for(known: &[(String, String)], new: &str, is_folder: bool) -> Option<String> {
+    let kept = known.iter().filter_map(|(from, to)| {
+        let from = from.trim_end_matches('/');
+        let rest = if from == "." { new } else { new.strip_prefix(from)?.strip_prefix('/')? };
+        let below = if is_folder { rest } else { rest.rsplit_once('/').map_or("", |(folder, _)| folder) };
+        let to = if below.is_empty() { to.clone() } else { format!("{}/{below}", to.trim_end_matches('/')) };
+        Some((from.len(), to))
+    });
+    if let Some((_, to)) = kept.max_by_key(|(length, _)| *length) {
+        return (to != "{app}").then_some(to);
+    }
+    let name = new.rsplit('/').next().unwrap_or(new);
+    let says_something =
+        !is_nameless(Path::new(name)) && name.parse::<Platform>().is_err() && !name.ends_with(".app");
+    (is_folder && !known.is_empty() && says_something).then(|| format!("{{app}}/{name}"))
+}
+
 /// Something that only exists next to source code.
 fn is_source(folder: &Path) -> bool {
     const NAMES: [&str; 15] = [
@@ -667,6 +687,29 @@ mod tests {
                 assert_eq!(paths, ["{app}/notes"], "only the program");
             }
         }
+    }
+
+    #[test]
+    fn added_files_go_where_people_expect_them() {
+        let known = [("Pixel Mal", "{app}"), ("Pixel Mal/lib", "{app}/libraries"), ("dist/{os}", "{app}")];
+        let known = known.map(|(from, to)| (from.to_owned(), to.to_owned()));
+        for (new, is_folder, target) in [
+            ("Pixel Mal/help", true, Some("{app}/help")),
+            ("Pixel Mal/help/index.html", false, Some("{app}/help")),
+            ("Pixel Mal/README.txt", false, None),
+            ("Pixel Mal/lib/extra", true, Some("{app}/libraries/extra")),
+            ("Pixel Malen", true, Some("{app}/Pixel Malen")),
+            ("manual", true, Some("{app}/manual")),
+            ("../shared/fonts", true, Some("{app}/fonts")),
+            ("assets/settings.ini", false, None),
+            ("dist/windows", true, None),
+            ("bin", true, None),
+        ] {
+            assert_eq!(target_for(&known, new, is_folder).as_deref(), target, "{new}");
+        }
+        assert_eq!(target_for(&[], "Pixel Mal", true), None, "the first folder is the program");
+        let all = [(".".to_owned(), "{app}".to_owned())];
+        assert_eq!(target_for(&all, "help", true).as_deref(), Some("{app}/help"));
     }
 
     /// The usual folder for the installers may be the one with the program.

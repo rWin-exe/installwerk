@@ -191,7 +191,8 @@ fn entries_are_added_and_removed() {
     let manual = desk.folder().join("manual");
     desk.person.view.picker.answer(Wish::AddFiles, manual);
     desk.think();
-    assert!(desk.text().contains("[[files]]\nfrom = \"manual\""), "{}", desk.text());
+    let entry = "[[files]]\nfrom = \"manual\"\nto = \"{app}/manual\"\n";
+    assert!(desk.text().contains(entry), "{}", desk.text());
     desk.click("Add component");
     desk.person.type_text("User manual");
     desk.think();
