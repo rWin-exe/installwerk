@@ -2,29 +2,16 @@
 
 For people who maintain Installwerk itself.
 
-1. Enter the new version in `Cargo.toml` (`[workspace.package]`) and describe the changes in `CHANGELOG.md`.
-2. Commit, wait until all checks are green, and push a tag:
-
-   ```sh
-   git tag v1.0.0
-   git push origin v1.0.0
-   ```
-
-3. The workflow *Release* builds the programs for every system, packs them with Installwerk itself, installs the
-   result on each system and creates a **draft** of the release, with the section of this version from
-   `CHANGELOG.md`. Look at it on the page *Releases* and publish it there. Until then, nobody else sees it.
+1. Enter the new version in `Cargo.toml` (`[workspace.package]`), and describe the changes in `CHANGELOG.md` in a
+   section such as `## 1.1.0 – 1 February 2027`.
+2. Push both to `main`. The workflow *Release* builds the programs for every system, packs them with Installwerk
+   itself, installs the result on each system and creates a **draft** of the release with this section as its
+   text. Nobody else sees the draft, and further changes of the programs update it.
+3. When all checks are green, open the draft on the page *Releases*, look at it, and choose *Edit* and *Publish
+   release*. GitHub sets the tag `v1.1.0` then, and `v1` for everyone who uses the [action](../action.yml). A
+   published release never changes again.
 4. `descriptions.zip` in the release contains the descriptions for WinGet, Homebrew and Scoop. Hand them in at
    the collections of these package managers.
-
-5. The [action](../action.yml) for other projects is used as `rWin-exe/installwerk@v1`. Move that tag to the
-   new version:
-
-   ```sh
-   git tag -f v1
-   git push -f origin v1
-   ```
-
-The action always loads the latest published release.
 
 ## Signatures and updates
 

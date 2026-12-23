@@ -1,10 +1,9 @@
-# Builds Installwerk with itself. A tag such as v1.0.0 leads to a draft of the release, which somebody has to
-# look at and publish. On other occasions the results can be tried out as artifacts of the run.
+# Builds Installwerk with itself and tries the result on every system; it can be loaded as artifact of the run.
+# A new version in Cargo.toml also leads to a draft of the release, which somebody has to look at and publish.
 name: Release
 
 on:
   push:
-    tags: ["v*.*.*"]
     branches: [main]
     paths:
       - Cargo.lock
@@ -103,9 +102,6 @@ jobs:
       - run: for folder in programs/program-*; do mv "$folder" "programs/${folder#programs/program-}"; done
       - run: |
           version=$(grep -m1 '^version' Cargo.toml | cut -d'"' -f2)
-          case "$GITHUB_REF" in
-            refs/tags/v*) [ "$GITHUB_REF" = "refs/tags/v$version" ] || { echo "the tag does not fit version $version"; exit 1; } ;;
-          esac
           echo "INSTALLWERK_VERSION=$version" >> "$GITHUB_ENV"
       - run: cargo run -q -p installwerk-builder --example prepare -- programs runtimes "$INSTALLWERK_VERSION"
       - run: cargo run -q --release -p installwerk -- build setup
@@ -155,28 +151,40 @@ jobs:
           test ! -e "$RUNNER_TEMP/Installwerk"
 
   draft:
-    if: startsWith(github.ref, 'refs/tags/v')
+    if: github.ref == 'refs/heads/main'
     needs: try
     runs-on: ubuntu-latest
     permissions:
       contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
     steps:
       - uses: actions/checkout@v7
-      - uses: actions/download-artifact@v8
+      - id: release
+        run: |
+          version=$(grep -m1 '^version' Cargo.toml | cut -d'"' -f2)
+          draft=$(gh release view "v$version" --json isDraft --jq .isDraft 2> /dev/null || echo new)
+          echo "version $version, draft: $draft"
+          printf 'version=%s\ndraft=%s\n' "$version" "$draft" >> "$GITHUB_OUTPUT"
+      # A published release never changes again.
+      - if: steps.release.outputs.draft != 'false'
+        uses: actions/download-artifact@v8
         with:
           name: installwerk
           path: files
-      - env:
-          GH_TOKEN: ${{ github.token }}
+      - if: steps.release.outputs.draft != 'false'
+        env:
+          VERSION: ${{ steps.release.outputs.version }}
+          DRAFT: ${{ steps.release.outputs.draft }}
         run: |
           (cd files && find . -maxdepth 1 -type f -exec sha256sum {} + | sort -k2 > checksums.txt)
-          zip -qr descriptions.zip files/winget files/homebrew files/scoop
-          version=${GITHUB_REF_NAME#v}
-          sh setup/release-notes.sh "$version" "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" > notes.md
-          # Whoever has created the release by hand gets the files and, if there is none, the text added to it.
-          if ! gh release view "$GITHUB_REF_NAME" > /dev/null 2>&1; then
-            gh release create "$GITHUB_REF_NAME" --draft --title "Installwerk $version" --notes-file notes.md
-          elif [ -z "$(gh release view "$GITHUB_REF_NAME" --json body --jq .body)" ]; then
-            gh release edit "$GITHUB_REF_NAME" --title "Installwerk $version" --notes-file notes.md
+          (cd files && zip -qr ../descriptions.zip winget homebrew scoop)
+          sh setup/release-notes.sh "$VERSION" "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" > notes.md
+          # GitHub sets the tag at this commit as soon as somebody publishes the draft.
+          about=(--target "$GITHUB_SHA" --title "Installwerk $VERSION" --notes-file notes.md)
+          if [ "$DRAFT" = new ]; then
+            gh release create "v$VERSION" --draft "${about[@]}"
+          else
+            gh release edit "v$VERSION" "${about[@]}"
           fi
-          gh release upload "$GITHUB_REF_NAME" --clobber $(find files -maxdepth 1 -type f) descriptions.zip
+          gh release upload "v$VERSION" --clobber $(find files -maxdepth 1 -type f) descriptions.zip

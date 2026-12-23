@@ -1,0 +1,20 @@
+# Other projects use the action as rWin-exe/installwerk@v1. This tag always belongs to the latest release.
+name: Published
+
+on:
+  release:
+    types: [published]
+
+permissions:
+  contents: write
+
+jobs:
+  tag:
+    if: ${{ !github.event.release.prerelease }}
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - run: |
+          major=${GITHUB_REF_NAME%%.*}
+          git tag -f "$major"
+          git push -f origin "$major"
