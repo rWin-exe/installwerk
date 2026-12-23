@@ -1,4 +1,4 @@
-# Other projects use the action as rWin-exe/installwerk@v1. This tag always belongs to the latest release.
+# Runs as soon as somebody has published a release.
 name: Published
 
 on:
@@ -6,15 +6,38 @@ on:
     types: [published]
 
 permissions:
-  contents: write
+  contents: read
 
 jobs:
+  # Other projects use the action as rWin-exe/installwerk@v1. This tag always belongs to the latest release.
   tag:
     if: ${{ !github.event.release.prerelease }}
     runs-on: ubuntu-latest
+    permissions:
+      contents: write
     steps:
       - uses: actions/checkout@v7
       - run: |
           major=${GITHUB_REF_NAME%%.*}
           git tag -f "$major"
           git push -f origin "$major"
+
+  # What people get from now on: the action loads the release and builds something with it.
+  try:
+    needs: tag
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: ./
+        with:
+          project: examples/notes
+          arguments: --target windows-x64 --target macos --target linux-x64
+      - shell: bash
+        run: |
+          installwerk --version | grep -F "${GITHUB_REF_NAME#v}"
+          files=(examples/notes/out/Acme-Notes-Setup-*)
+          test "${#files[@]}" = 3
