@@ -1,0 +1,275 @@
+//! Texts of the wizard in all languages.
+//!
+//! Each language is one file in `crates/core/lang`. To add one, copy `en.json`, translate the values and
+//! enter it in [`LANGUAGES`]; the tests check that nothing is missing.
+
+use crate::placeholder;
+use std::{
+    collections::{BTreeMap, HashMap},
+    sync::OnceLock,
+};
+
+macro_rules! languages {
+    ($($code:literal $name:literal)*) => {
+        /// Code and own name of every language.
+        pub const LANGUAGES: &[(&str, &str)] = &[$(($code, $name)),*];
+        const SOURCES: &[&str] = &[$(include_str!(concat!("../lang/", $code, ".json"))),*];
+    };
+}
+
+languages! {
+    "en" "English"
+    "de" "Deutsch"
+}
+
+macro_rules! messages {
+    ($($name:ident $key:literal)*) => {
+        /// Every text of the wizard. The names in quotes are the keys in the language files and in the
+        /// `[texts]` section of projects.
+        #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+        pub enum Msg { $($name),* }
+
+        impl Msg {
+            pub const ALL: &[Msg] = &[$(Msg::$name),*];
+
+            pub const fn key(self) -> &'static str {
+                match self { $(Msg::$name => $key),* }
+            }
+        }
+    };
+}
+
+messages! {
+    // Buttons
+    Next "next"
+    Back "back"
+    Install "install"
+    Update "update"
+    Cancel "cancel"
+    Close "close"
+    Finish "finish"
+    Browse "browse"
+    Retry "retry"
+    Yes "yes"
+    No "no"
+    Continue "continue"
+    Remove "remove"
+    Repair "repair"
+    Customize "customize"
+    ShowLog "show_log"
+
+    // Window titles
+    SetupTitle "setup_title"
+    UninstallTitle "uninstall_title"
+
+    // Names of the steps
+    StepWelcome "step_welcome"
+    StepLicense "step_license"
+    StepFolder "step_folder"
+    StepComponents "step_components"
+    StepOptions "step_options"
+    StepInstall "step_install"
+    StepFinish "step_finish"
+
+    // Welcome
+    WelcomeTitle "welcome_title"
+    WelcomeText "welcome_text"
+    WelcomeHint "welcome_hint"
+    UpdateTitle "update_title"
+    UpdateText "update_text"
+    InstalledTitle "installed_title"
+    InstalledText "installed_text"
+    RepairText "repair_text"
+    RemoveText "remove_text"
+
+    // Licence
+    LicenseTitle "license_title"
+    LicenseText "license_text"
+    LicenseAccept "license_accept"
+    LicenseImplied "license_implied"
+
+    // Folder
+    FolderTitle "folder_title"
+    FolderText "folder_text"
+    FolderLabel "folder_label"
+    ScopeUser "scope_user"
+    ScopeUserText "scope_user_text"
+    ScopeMachine "scope_machine"
+    ScopeMachineText "scope_machine_text"
+    SpaceNeeded "space_needed"
+    SpaceFree "space_free"
+
+    // Components and options
+    ComponentsTitle "components_title"
+    ComponentsText "components_text"
+    Required "required"
+    OptionsTitle "options_title"
+    OptionsText "options_text"
+    OptionMenu "option_menu"
+    OptionDesktop "option_desktop"
+    OptionAutostart "option_autostart"
+
+    // Progress
+    InstallTitle "install_title"
+    InstallText "install_text"
+    WorkPrepare "work_prepare"
+    WorkFiles "work_files"
+    WorkSystem "work_system"
+    WorkCleanup "work_cleanup"
+    WorkUndo "work_undo"
+    CancelQuestion "cancel_question"
+
+    // Result
+    DoneTitle "done_title"
+    DoneText "done_text"
+    DoneUpdate "done_update"
+    DoneRestart "done_restart"
+    StartNow "start_now"
+    FailedTitle "failed_title"
+    FailedText "failed_text"
+    FailedPartly "failed_partly"
+    CancelledTitle "cancelled_title"
+    CancelledText "cancelled_text"
+
+    // Uninstalling
+    UninstallQuestion "uninstall_question"
+    UninstallText "uninstall_text"
+    UninstallData "uninstall_data"
+    UninstallWork "uninstall_work"
+    UninstallDone "uninstall_done"
+    UninstallDoneText "uninstall_done_text"
+    UninstallLeft "uninstall_left"
+
+    // Problems
+    ErrorDamaged "error_damaged"
+    ErrorNewer "error_newer"
+    ErrorSpace "error_space"
+    ErrorFolder "error_folder"
+    ErrorAccess "error_access"
+    ErrorInUse "error_in_use"
+    ErrorSystem "error_system"
+    RunningTitle "running_title"
+    RunningText "running_text"
+    RunningClose "running_close"
+}
+
+fn table(index: usize) -> &'static HashMap<String, String> {
+    static TABLES: [OnceLock<HashMap<String, String>>; SOURCES.len()] =
+        [const { OnceLock::new() }; SOURCES.len()];
+    TABLES[index].get_or_init(|| serde_json::from_str(SOURCES[index]).expect("language files are tested"))
+}
+
+fn index(code: &str) -> Option<usize> {
+    LANGUAGES.iter().position(|(c, _)| *c == code)
+}
+
+/// The texts of one language, including changes made by the project.
+#[derive(Clone, Debug)]
+pub struct Language {
+    pub code: String,
+    index: usize,
+    changes: BTreeMap<String, String>,
+}
+
+impl Language {
+    pub fn new(code: &str, changes: &BTreeMap<String, BTreeMap<String, String>>) -> Self {
+        Language {
+            code: code.to_owned(),
+            index: index(code).unwrap_or(0),
+            changes: changes.get(code).cloned().unwrap_or_default(),
+        }
+    }
+
+    pub fn get(&self, msg: Msg) -> &str {
+        let key = msg.key();
+        self.changes
+            .get(key)
+            .or_else(|| table(self.index).get(key))
+            .or_else(|| table(0).get(key))
+            .map_or(key, String::as_str)
+    }
+
+    /// The text with its placeholders filled in. Unknown ones stay visible instead of failing.
+    pub fn fill(&self, msg: Msg, values: &[(&str, &str)]) -> String {
+        let text = self.get(msg);
+        placeholder::expand(text, |name| {
+            let value = values.iter().find(|(n, _)| *n == name).map(|(_, v)| (*v).to_owned());
+            Some(value.unwrap_or_else(|| format!("{{{name}}}")))
+        })
+        .unwrap_or_else(|_| text.to_owned())
+    }
+
+    /// Own name of the language, for example "Deutsch".
+    pub fn name(code: &str) -> &str {
+        index(code).map_or(code, |i| LANGUAGES[i].1)
+    }
+}
+
+pub fn is_known(code: &str) -> bool {
+    index(code).is_some()
+}
+
+/// The first language the user prefers and the installer offers. Without a match the first one offered.
+pub fn choose<'a>(preferred: &[String], offered: &'a [String]) -> Option<&'a str> {
+    let base = |s: &str| s.split(['-', '_']).next().unwrap_or_default().to_lowercase();
+    let same = |a: &str, b: &str| a.replace('_', "-").eq_ignore_ascii_case(b);
+    preferred
+        .iter()
+        .find_map(|p| {
+            offered.iter().find(|o| same(p, o)).or_else(|| offered.iter().find(|o| base(o) == base(p)))
+        })
+        .or(offered.first())
+        .map(String::as_str)
+}
+
+/// One text in all the given languages, for entries that the builder adds itself.
+pub fn everywhere(msg: Msg, languages: &[String]) -> crate::Text {
+    let none = BTreeMap::new();
+    crate::Text::PerLanguage(
+        languages.iter().map(|l| (l.clone(), Language::new(l, &none).get(msg).to_owned())).collect(),
+    )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn every_language_is_complete() {
+        let english = table(0);
+        assert_eq!(english.len(), Msg::ALL.len(), "en.json has unknown keys");
+        for (i, (code, _)) in LANGUAGES.iter().enumerate() {
+            let own = table(i);
+            for msg in Msg::ALL {
+                let key = msg.key();
+                let text = own.get(key).unwrap_or_else(|| panic!("{code}.json lacks \"{key}\""));
+                assert!(!text.trim().is_empty(), "{code}.json: \"{key}\" is empty");
+                let sorted = |t: &str| {
+                    let mut names = placeholder::names(t).unwrap_or_else(|e| panic!("{code}.json: {e}"));
+                    names.sort();
+                    names
+                };
+                assert_eq!(sorted(text), sorted(&english[key]), "{code}.json: placeholders of \"{key}\"");
+            }
+            assert_eq!(own.len(), english.len(), "{code}.json has unknown keys");
+        }
+    }
+
+    #[test]
+    fn picks_the_best_language() {
+        let list = |s: &[&str]| s.iter().map(|s| s.to_string()).collect::<Vec<_>>();
+        let offered = list(&["en", "de", "pt-BR"]);
+        assert_eq!(choose(&list(&["de-AT", "en"]), &offered), Some("de"));
+        assert_eq!(choose(&list(&["fr", "pt_PT"]), &offered), Some("pt-BR"));
+        assert_eq!(choose(&list(&["ja"]), &offered), Some("en"));
+    }
+
+    #[test]
+    fn projects_can_change_texts() {
+        let changes = [("de".to_owned(), [("next".to_owned(), "Los".to_owned())].into())].into();
+        assert_eq!(Language::new("de", &changes).get(Msg::Next), "Los");
+        assert_eq!(Language::new("en", &changes).get(Msg::Next), "Next");
+        let text = Language::new("en", &changes).fill(Msg::WelcomeTitle, &[("name", "Notes")]);
+        assert!(text.contains("Notes"), "{text}");
+    }
+}

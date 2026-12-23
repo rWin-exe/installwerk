@@ -2,6 +2,20 @@
 
 use anyhow::{Result, bail};
 
+/// Folders that differ between systems and are known only on the target computer. The second value is the
+/// explanation shown to authors of projects.
+pub const FOLDERS: &[(&str, &str)] = &[
+    ("app", "installation folder"),
+    ("programs", "folder that contains all programs"),
+    ("home", "personal folder of the user"),
+    ("desktop", "desktop"),
+    ("documents", "documents of the user"),
+    ("config", "settings of programs"),
+    ("data", "data of programs"),
+    ("bin", "folder for commands"),
+    ("temp", "temporary files"),
+];
+
 /// Replaces every placeholder using `lookup`. `{{` and `}}` stand for single braces.
 pub fn expand(input: &str, mut lookup: impl FnMut(&str) -> Option<String>) -> Result<String> {
     let mut out = String::with_capacity(input.len());
@@ -15,6 +29,11 @@ pub fn expand(input: &str, mut lookup: impl FnMut(&str) -> Option<String>) -> Re
         }
     }
     Ok(out)
+}
+
+/// Protects braces in a text that is inserted into a pattern.
+pub fn escape(text: &str) -> String {
+    text.replace('{', "{{").replace('}', "}}")
 }
 
 /// The names of all placeholders in a text, in order of appearance.

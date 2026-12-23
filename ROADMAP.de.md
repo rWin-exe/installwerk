@@ -9,9 +9,9 @@ gilt erst als fertig, wenn alles unter „Fertig, wenn“ auf echten Systemen ge
 
 | # | Meilenstein | Stand |
 |---|-------------|-------|
-| 0 | Fundament | in Arbeit |
-| 1 | Projektdatei | offen |
-| 2 | Paket und Installationskern | offen |
+| 0 | Fundament | fertig |
+| 1 | Projektdatei | fertig |
+| 2 | Paket und Installationskern | in Arbeit |
 | 3 | Setup-Assistent | offen |
 | 4 | Überall bauen | offen |
 | 5 | Systemintegration | offen |

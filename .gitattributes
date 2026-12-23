@@ -2,3 +2,5 @@
 *.png binary
 *.ico binary
 *.ttf binary
+docs/reference.md linguist-generated
+schema/*.json linguist-generated

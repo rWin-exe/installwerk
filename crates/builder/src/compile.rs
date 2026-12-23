@@ -1,0 +1,897 @@
+//! From the project file to the description of one installer, checking everything on the way.
+
+use crate::{
+    diagnostic::{Diagnostic, Severity, similar},
+    files::{self, Kind},
+    load::Loaded,
+    project::{self, Asked, Offer, PerSystem},
+};
+use installwerk_core::{
+    Arch, Manifest, Os, Platform, Text,
+    container::{Content, Source},
+    lang::{self, Msg},
+    manifest::{self, Entry, Place, Scope, Shortcut, When},
+    placeholder,
+};
+use std::collections::{BTreeMap, BTreeSet};
+
+/// An installer that only lacks the compressed files.
+pub struct Compiled {
+    pub manifest: Manifest,
+    /// Files that are installed under the same condition: position in `manifest.entries` and contents.
+    pub groups: Vec<Vec<(usize, Source)>>,
+}
+
+/// Every system an installer can be built for.
+pub const TARGETS: [Platform; 7] = [
+    Platform::new(Os::Windows, Some(Arch::X64)),
+    Platform::new(Os::Windows, Some(Arch::Arm64)),
+    Platform::new(Os::Macos, None),
+    Platform::new(Os::Macos, Some(Arch::Arm64)),
+    Platform::new(Os::Macos, Some(Arch::X64)),
+    Platform::new(Os::Linux, Some(Arch::X64)),
+    Platform::new(Os::Linux, Some(Arch::Arm64)),
+];
+
+/// The systems a project is built for; without an entry that is the current one.
+pub fn targets(loaded: &Loaded) -> Vec<Platform> {
+    let mut list: Vec<Platform> = loaded.project.build.targets.iter().map(|t| complete(*t)).collect();
+    if list.is_empty() {
+        list.push(Platform::current());
+    }
+    let mut seen = BTreeSet::new();
+    list.retain(|t| seen.insert(*t));
+    list
+}
+
+/// Without an architecture, macOS means both and the other systems mean x64.
+pub fn complete(target: Platform) -> Platform {
+    let arch = if target.os == Os::Macos { target.arch } else { target.arch.or(Some(Arch::X64)) };
+    Platform::new(target.os, arch)
+}
+
+/// Checks a project for all its targets. The list is sorted by position and free of repetitions.
+pub fn check(loaded: &Loaded) -> Vec<Diagnostic> {
+    let mut all = Vec::new();
+    for target in targets(loaded) {
+        all.extend(compile(loaded, target).1);
+    }
+    tidy(loaded, all)
+}
+
+pub(crate) fn tidy(loaded: &Loaded, mut list: Vec<Diagnostic>) -> Vec<Diagnostic> {
+    let mut seen = BTreeSet::new();
+    list.retain(|d| seen.insert((d.field.clone(), d.message.clone())));
+    loaded.locate(&mut list);
+    list.sort_by_key(|d| (d.severity, d.place.map_or(usize::MAX, |p| p.line)));
+    list
+}
+
+/// Prepares the installer for one system. There is no result if any message is an error.
+pub fn compile(loaded: &Loaded, target: Platform) -> (Option<Compiled>, Vec<Diagnostic>) {
+    let mut c = Compiler { loaded, target, version: String::new(), id: String::new(), messages: Vec::new() };
+    let compiled = c.run();
+    let failed = c.messages.iter().any(|d| d.severity == Severity::Error);
+    ((!failed).then_some(compiled), c.messages)
+}
+
+struct Compiler<'a> {
+    loaded: &'a Loaded,
+    target: Platform,
+    version: String,
+    id: String,
+    messages: Vec<Diagnostic>,
+}
+
+impl Compiler<'_> {
+    fn run(&mut self) -> Compiled {
+        let project = &self.loaded.project;
+        let mut m = Manifest { platform: Some(self.target), ..Default::default() };
+        self.app(&mut m);
+        self.design(&mut m);
+        self.parts(&mut m);
+        let groups = self.files(&mut m);
+
+        if let Some(main) = &project.app.main {
+            m.app.main = self.program(&m, main, "app.main");
+        }
+        self.install(&mut m);
+        self.shortcuts(&mut m);
+        self.unused_parts(&mut m);
+        Compiled { manifest: m, groups }
+    }
+
+    fn app(&mut self, m: &mut Manifest) {
+        let app = &self.loaded.project.app;
+        if app.name.trim().is_empty() {
+            self.messages.push(Diagnostic::error("app.name", "the name is empty"));
+        }
+        match placeholder::expand(&app.version, |n| files::build_value(n, self.target, "")) {
+            Ok(v) => self.version = v.trim().to_owned(),
+            Err(e) => self.messages.push(
+                Diagnostic::error("app.version", e.to_string())
+                    .help("with {env:NAME} the environment variable must be set while building"),
+            ),
+        }
+        if !self.version.trim_start_matches(['v', 'V']).starts_with(|c: char| c.is_ascii_digit()) {
+            let d = Diagnostic::error("app.version", "a version starts with a number")
+                .help("for example \"1.0.0\"; only then can Installwerk tell which one is newer");
+            if !self.messages.iter().any(|m| m.field == "app.version") {
+                self.messages.push(d);
+            }
+        }
+
+        let suggestion = match (slug(&app.publisher), slug(&app.name)) {
+            (p, n) if p.is_empty() || p == n => n,
+            (p, n) => format!("{p}.{n}"),
+        };
+        match &app.id {
+            Some(id) => {
+                let valid = |c: char| c.is_ascii_alphanumeric() || matches!(c, '.' | '-' | '_');
+                if id.is_empty()
+                    || !id.chars().all(valid)
+                    || !id.starts_with(|c: char| c.is_ascii_alphanumeric())
+                {
+                    self.messages.push(
+                        Diagnostic::error("app.id", format!("\"{id}\" cannot be used as ID"))
+                            .help("allowed are letters, digits, dots and hyphens")
+                            .fix("Use a valid ID", format!("{suggestion:?}")),
+                    );
+                }
+                self.id = id.clone();
+            }
+            None if suggestion.is_empty() => self.messages.push(
+                Diagnostic::error("app.id", "please give the program an ID")
+                    .help("for example id = \"com.example.notes\""),
+            ),
+            None => {
+                self.messages.push(
+                    Diagnostic::hint("app.id", "the project has no permanent ID yet")
+                        .help(format!(
+                            "add id = \"{suggestion}\" to [app], so that updates still find the program after \
+                             you rename it"
+                        ))
+                        .fix("Add an ID", format!("{suggestion:?}")),
+                );
+                self.id = suggestion;
+            }
+        }
+        if app.publisher.trim().is_empty() {
+            self.messages.push(
+                Diagnostic::hint("app.publisher", "the project does not say who publishes the program")
+                    .help("add publisher = \"…\" to [app]; it is shown in the list of installed programs"),
+            );
+        }
+        for (field, url) in [("app.website", &app.website), ("app.support", &app.support)] {
+            if !url.is_empty() && !url.starts_with("https://") && !url.starts_with("http://") {
+                self.messages.push(
+                    Diagnostic::error(field, "a web address starts with https://")
+                        .fix("Add https://", format!("{:?}", format!("https://{url}"))),
+                );
+            }
+        }
+
+        m.app = manifest::App {
+            id: self.id.clone(),
+            name: app.name.trim().to_owned(),
+            version: self.version.clone(),
+            publisher: app.publisher.trim().to_owned(),
+            description: app.description.clone().unwrap_or_default(),
+            website: app.website.clone(),
+            support: app.support.clone(),
+            copyright: app.copyright.clone(),
+            main: None,
+        };
+        m.license = app.license.as_ref().and_then(|l| self.license(l));
+        if let Some(icon) = &app.icon {
+            self.png(icon, "app.icon", true);
+        }
+    }
+
+    fn license(&mut self, files: &Text) -> Option<Text> {
+        let folder = &self.loaded.folder;
+        let mut read = |name: &str| match std::fs::read(folder.join(name)) {
+            Err(e) => {
+                let reason = if e.kind() == std::io::ErrorKind::NotFound {
+                    "does not exist"
+                } else {
+                    "cannot be read"
+                };
+                self.messages.push(Diagnostic::error("app.license", format!("\"{name}\" {reason}")));
+                None
+            }
+            Ok(bytes) if bytes.starts_with(b"{\\rtf") => {
+                self.messages.push(
+                    Diagnostic::error("app.license", format!("\"{name}\" is a formatted document"))
+                        .help("save it as plain text (.txt)"),
+                );
+                None
+            }
+            Ok(bytes) => match String::from_utf8(bytes) {
+                Ok(text) => {
+                    Some(text.trim_start_matches('\u{feff}').replace("\r\n", "\n").trim_end().to_owned())
+                }
+                Err(_) => {
+                    self.messages.push(
+                        Diagnostic::error(
+                            "app.license",
+                            format!("\"{name}\" contains unreadable characters"),
+                        )
+                        .help("save the file with the encoding UTF-8"),
+                    );
+                    None
+                }
+            },
+        };
+        match files {
+            Text::Same(name) => read(name).map(Text::Same),
+            Text::PerLanguage(map) => {
+                let texts: BTreeMap<_, _> =
+                    map.iter().filter_map(|(l, name)| Some((l.clone(), read(name)?))).collect();
+                (!texts.is_empty()).then_some(Text::PerLanguage(texts))
+            }
+        }
+    }
+
+    /// Checks an image without decoding it: file type and size are in the first bytes.
+    fn png(&mut self, name: &str, field: &str, square: bool) {
+        use std::io::Read;
+        let mut head = Vec::new();
+        let read = std::fs::File::open(self.loaded.folder.join(name))
+            .and_then(|f| f.take(24).read_to_end(&mut head));
+        let d = match read {
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+                Diagnostic::error(field, format!("\"{name}\" does not exist"))
+            }
+            Err(_) => Diagnostic::error(field, format!("\"{name}\" cannot be read")),
+            Ok(_) if head.len() < 24 || head[..8] != *b"\x89PNG\r\n\x1a\n" => {
+                Diagnostic::error(field, format!("\"{name}\" is not a PNG image"))
+                    .help("save the image as PNG")
+            }
+            Ok(_) => {
+                let int = |at: usize| u32::from_be_bytes(head[at..at + 4].try_into().unwrap());
+                let (width, height) = (int(16), int(20));
+                if !square {
+                    return;
+                }
+                if width != height {
+                    Diagnostic::error(field, format!("the icon is not square ({width} × {height})"))
+                } else if width < 256 {
+                    Diagnostic::warning(field, format!("the icon is only {width} × {height} pixels"))
+                        .help("use at least 256 × 256, better 1024 × 1024, so that it stays sharp")
+                } else {
+                    return;
+                }
+            }
+        };
+        self.messages.push(d);
+    }
+
+    fn design(&mut self, m: &mut Manifest) {
+        let project = &self.loaded.project;
+        let design = &project.design;
+        m.design.theme = design.theme;
+        m.design.style = design.style;
+        if let Some(accent) = &design.accent {
+            if accent.len() == 7
+                && accent.starts_with('#')
+                && accent[1..].chars().all(|c| c.is_ascii_hexdigit())
+            {
+                m.design.accent = accent.to_lowercase();
+            } else {
+                self.messages.push(
+                    Diagnostic::error("design.accent", format!("\"{accent}\" is not a colour"))
+                        .help("write it like \"#2f6fed\": two digits each for red, green and blue"),
+                );
+            }
+        }
+        if let Some(banner) = &design.banner {
+            self.png(banner, "design.banner", false);
+        }
+        m.languages = if design.languages.is_empty() {
+            lang::LANGUAGES.iter().map(|(c, _)| (*c).to_owned()).collect()
+        } else {
+            design.languages.clone()
+        };
+        let known = || lang::LANGUAGES.iter().map(|(c, _)| *c);
+        for (i, code) in design.languages.iter().enumerate() {
+            if !lang::is_known(code) {
+                self.messages.push(
+                    Diagnostic::error(
+                        format!("design.languages[{i}]"),
+                        format!("the language \"{code}\" is not available"),
+                    )
+                    .help(format!("available: {}", known().collect::<Vec<_>>().join(", "))),
+                );
+            }
+        }
+        let keys = || Msg::ALL.iter().map(|m| m.key());
+        for (code, texts) in &project.texts {
+            if !lang::is_known(code) {
+                let d = Diagnostic::error(
+                    format!("texts.{code}"),
+                    format!("the language \"{code}\" is not available"),
+                );
+                self.messages.push(d.help(format!("available: {}", known().collect::<Vec<_>>().join(", "))));
+            }
+            for key in texts.keys().filter(|k| !keys().any(|known| known == k.as_str())) {
+                let d = Diagnostic::error(
+                    format!("texts.{code}.{key}"),
+                    format!("there is no text called \"{key}\""),
+                );
+                self.messages.push(match similar(key, keys()) {
+                    Some(best) => d.help(format!("did you mean \"{best}\"?")),
+                    None => d.help("\"installwerk texts\" lists all of them"),
+                });
+            }
+        }
+        m.texts = project.texts.clone();
+    }
+
+    /// Components and options.
+    fn parts(&mut self, m: &mut Manifest) {
+        let project = &self.loaded.project;
+        let ids = project.components.iter().enumerate().map(|(i, c)| (format!("components[{i}].id"), &c.id));
+        let ids =
+            ids.chain(project.options.iter().enumerate().map(|(i, o)| (format!("options[{i}].id"), &o.id)));
+        let mut seen = BTreeSet::new();
+        for (field, id) in ids {
+            if id.is_empty() || !id.chars().all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_') {
+                self.messages.push(
+                    Diagnostic::error(field, format!("\"{id}\" cannot be used as short name"))
+                        .help("use letters, digits and hyphens, for example \"docs\""),
+                );
+            } else if !seen.insert(id.as_str()) {
+                self.messages.push(Diagnostic::error(field, format!("\"{id}\" is used twice")));
+            }
+        }
+        m.components = project
+            .components
+            .iter()
+            .map(|c| manifest::Component {
+                id: c.id.clone(),
+                name: c.name.clone(),
+                description: c.description.clone().unwrap_or_default(),
+                required: c.required,
+                selected: c.selected || c.required,
+            })
+            .collect();
+        m.options = project
+            .options
+            .iter()
+            .map(|o| manifest::Choice { id: o.id.clone(), label: o.label.clone(), selected: o.selected })
+            .collect();
+    }
+
+    /// Checks the names used in conditions.
+    fn condition(&mut self, when: &When, field: &str) {
+        let project = &self.loaded.project;
+        let components: Vec<&str> = project.components.iter().map(|c| c.id.as_str()).collect();
+        let options: Vec<&str> = project.options.iter().map(|o| o.id.as_str()).collect();
+        for (kind, name, known) in
+            [("component", &when.component, components), ("option", &when.option, options)]
+        {
+            let Some(name) = name else { continue };
+            if known.contains(&name.as_str()) {
+                continue;
+            }
+            let d =
+                Diagnostic::error(format!("{field}.{kind}"), format!("there is no {kind} called \"{name}\""));
+            self.messages.push(match similar(name, known.iter().copied()) {
+                Some(best) => d
+                    .help(format!("did you mean \"{best}\"?"))
+                    .fix(format!("Use \"{best}\""), format!("{best:?}")),
+                None => d.help(format!("add a section [[{kind}s]] with id = \"{name}\"")),
+            });
+        }
+    }
+
+    fn files(&mut self, m: &mut Manifest) -> Vec<Vec<(usize, Source)>> {
+        let project = &self.loaded.project;
+        if project.files.is_empty() {
+            self.messages.push(
+                Diagnostic::error("app", "the project does not contain any files")
+                    .help("add a section [[files]] with a line such as from = \"dist\""),
+            );
+        }
+        // A later section wins over an earlier one, so a single file can get special treatment.
+        let mut found: BTreeMap<String, (Entry, Option<Source>)> = BTreeMap::new();
+        for (i, section) in project.files.iter().enumerate() {
+            let field = format!("files[{i}]");
+            let when = project::when(&section.only, &section.component, &section.option);
+            self.condition(&when, &field);
+            if !when.only.is_empty() && !when.only.iter().any(|p| p.applies_to(self.target)) {
+                continue;
+            }
+            let section =
+                project::Files { to: self.path(&section.to, &format!("{field}.to")), ..section.clone() };
+            match files::collect(&self.loaded.folder, &section, &field, self.target, &self.version) {
+                Err(d) => self.messages.push(d),
+                Ok(list) => {
+                    for item in list {
+                        let mut entry = Entry {
+                            path: item.path.clone(),
+                            keep: section.keep,
+                            when: self.narrow(&when),
+                            ..Default::default()
+                        };
+                        let source = match item.kind {
+                            Kind::File { source, executable } => {
+                                entry.executable = executable;
+                                Some(Source { name: item.path.clone(), content: Content::File(source) })
+                            }
+                            Kind::Link { target } => {
+                                entry.link = Some(target);
+                                None
+                            }
+                            Kind::Folder => None,
+                        };
+                        self.valid_name(&item.path, &field);
+                        found.insert(self.compare_key(&item.path), (entry, source));
+                    }
+                }
+            }
+        }
+
+        let mut groups: BTreeMap<When, Vec<(usize, Source)>> = BTreeMap::new();
+        for (entry, source) in found.into_values() {
+            if let Some(source) = source {
+                groups.entry(entry.when.clone()).or_default().push((m.entries.len(), source));
+            }
+            m.entries.push(entry);
+        }
+        groups.into_values().collect()
+    }
+
+    /// Drops the system from a condition when the target already answers it.
+    fn narrow(&self, when: &When) -> When {
+        let decided = self.target.arch.is_some() || when.only.iter().any(|p| p.arch.is_none());
+        When { only: if decided { Vec::new() } else { when.only.clone() }, ..when.clone() }
+    }
+
+    /// Windows and macOS do not distinguish upper and lower case in file names.
+    fn compare_key(&self, path: &str) -> String {
+        if self.target.os == Os::Linux { path.to_owned() } else { path.to_lowercase() }
+    }
+
+    fn valid_name(&mut self, path: &str, field: &str) {
+        if self.target.os != Os::Windows {
+            return;
+        }
+        const RESERVED: [&str; 6] = ["con", "prn", "aux", "nul", "com1", "lpt1"];
+        for part in path.split('/').skip(1) {
+            let stem = part.split('.').next().unwrap_or_default().to_lowercase();
+            if part.contains(['<', '>', ':', '"', '|', '?', '*', '\\'])
+                || part.ends_with(['.', ' '])
+                || RESERVED.contains(&stem.as_str())
+            {
+                self.messages.push(
+                    Diagnostic::error(
+                        format!("{field}.from"),
+                        format!("Windows does not allow the name \"{part}\""),
+                    )
+                    .help("rename the file or leave it out with \"exclude\""),
+                );
+            }
+        }
+    }
+
+    /// Fills in what is known while building and makes sure that a path starts in a known folder.
+    fn path(&mut self, path: &str, field: &str) -> String {
+        let folder = |name: &str| placeholder::FOLDERS.iter().any(|(n, _)| *n == name);
+        let clean = path.trim().replace('\\', "/");
+        let clean = clean.trim_end_matches('/');
+        let filled = placeholder::expand(clean, |name| match name {
+            "name" => Some(folder_name(&self.loaded.project.app.name)),
+            "id" => Some(self.id.clone()),
+            "publisher" => Some(folder_name(&self.loaded.project.app.publisher)),
+            n if folder(n) => Some(format!("{{{n}}}")),
+            n => files::build_value(n, self.target, &self.version),
+        });
+        let filled = match filled {
+            Ok(filled) => filled,
+            Err(e) => {
+                let names = || placeholder::FOLDERS.iter().map(|(n, _)| *n);
+                let wrong = placeholder::names(clean).unwrap_or_default();
+                let best = wrong.iter().filter(|w| !folder(w)).find_map(|w| similar(w, names()));
+                let d = Diagnostic::error(field, e.to_string());
+                self.messages.push(match best {
+                    Some(best) => d.help(format!("did you mean {{{best}}}?")),
+                    None => d.help(format!(
+                        "possible folders: {}",
+                        names().map(|n| format!("{{{n}}}")).collect::<Vec<_>>().join(", ")
+                    )),
+                });
+                return "{app}".into();
+            }
+        };
+        let absolute = filled.starts_with('{') || (self.target.os != Os::Windows && filled.starts_with('/'));
+        let drive = self.target.os == Os::Windows && filled.get(1..3) == Some(":/");
+        if !absolute && !drive {
+            let better = format!("{{app}}/{}", filled.trim_start_matches("./"));
+            self.messages.push(
+                Diagnostic::error(field, format!("\"{path}\" does not say where the folder is"))
+                    .help(format!("for a folder inside the installation folder write \"{better}\""))
+                    .fix("Place it inside the installation folder", format!("{better:?}")),
+            );
+        }
+        if filled.split('/').any(|p| p == ".." || p == ".") {
+            self.messages.push(Diagnostic::error(field, "a path must not contain \"..\" or \".\""));
+        }
+        filled
+    }
+
+    /// Finds the file that a name such as `notes` refers to.
+    fn program(&mut self, m: &Manifest, name: &PerSystem, field: &str) -> Option<String> {
+        let os = self.target.os;
+        let wanted = name.get(os)?;
+        let clean = wanted.replace('\\', "/");
+        let clean = clean.trim_start_matches("{app}/").trim_start_matches("./").trim_end_matches('/');
+        let endings: &[&str] = match os {
+            Os::Windows => &["", ".exe", ".bat", ".cmd"],
+            Os::Macos => &["", ".app"],
+            Os::Linux => &[""],
+        };
+        let exists = |path: &str| {
+            let (path, inside) = (self.compare_key(path), self.compare_key(&format!("{path}/")));
+            m.entries.iter().any(|e| {
+                let e = self.compare_key(&e.path);
+                e == path || e.starts_with(&inside)
+            })
+        };
+        if let Some(path) = endings.iter().map(|e| format!("{{app}}/{clean}{e}")).find(|p| exists(p)) {
+            return Some(path);
+        }
+        if m.entries.is_empty() {
+            return None; // There is already a message about the missing files.
+        }
+        let mut programs: Vec<String> = m
+            .entries
+            .iter()
+            .filter_map(|e| {
+                let path = e.path.strip_prefix("{app}/")?;
+                match os {
+                    Os::Windows => path.to_lowercase().ends_with(".exe").then(|| path.to_owned()),
+                    Os::Macos if path.contains(".app/") => {
+                        path.split_once(".app/").map(|(bundle, _)| format!("{bundle}.app"))
+                    }
+                    _ => e.executable.then(|| path.to_owned()),
+                }
+            })
+            .collect();
+        programs.dedup();
+        let d = Diagnostic::error(field, format!("\"{wanted}\" is not among the files for {}", os.label()));
+        let stem = |p: &str| p.trim_end_matches(".exe").trim_end_matches(".app").replace([' ', '_'], "-");
+        let stems: Vec<String> = programs.iter().map(|p| stem(p)).collect();
+        let best = similar(&stem(clean), stems.iter().map(String::as_str))
+            .and_then(|best| programs.iter().zip(&stems).find(|(_, s)| *s == best))
+            .map(|(program, _)| program.clone());
+        self.messages.push(match best {
+            Some(best) if matches!(name, PerSystem::Same(_)) && targets(self.loaded).len() == 1 => d
+                .help(format!("did you mean \"{best}\"?"))
+                .fix(format!("Use \"{best}\""), format!("{best:?}")),
+            Some(best) => d.help(format!(
+                "did you mean \"{best}\"? Each system can have its own name: {{ {} = \"{best}\" }}",
+                os.key()
+            )),
+            None if programs.is_empty() => {
+                d.help("none of the files is a program; check the [[files]] sections")
+            }
+            None => {
+                programs.truncate(6);
+                d.help(format!(
+                    "programs found: {}. Each system can have its own name: {{ {} = \"{}\" }}",
+                    programs.join(", "),
+                    os.key(),
+                    programs[0]
+                ))
+            }
+        });
+        None
+    }
+
+    fn install(&mut self, m: &mut Manifest) {
+        let install = &self.loaded.project.install;
+        m.install.scopes = match install.scope {
+            project::Scope::User => vec![Scope::User],
+            project::Scope::Machine => vec![Scope::Machine],
+            project::Scope::Ask => vec![Scope::User, Scope::Machine],
+        };
+        m.install.ask_folder = install.ask_folder;
+        m.install.allow_downgrade = install.allow_downgrade;
+        let folder = match install.folder.as_ref().and_then(|f| f.get(self.target.os)) {
+            Some(folder) => self.path(folder, "install.folder"),
+            None => {
+                let name = &self.loaded.project.app.name;
+                match self.target.os {
+                    // Application bundles sit directly next to each other.
+                    Os::Macos if m.app.main.as_ref().is_some_and(|p| p.ends_with(".app")) => {
+                        "{programs}".into()
+                    }
+                    Os::Linux => format!("{{programs}}/{}", some(slug(name), "app")),
+                    _ => format!("{{programs}}/{}", placeholder::escape(&some(folder_name(name), "App"))),
+                }
+            }
+        };
+        if folder.contains("{app}") {
+            self.messages.push(
+                Diagnostic::error("install.folder", "the installation folder cannot be inside itself")
+                    .help("start with {programs}, for example \"{programs}/My program\""),
+            );
+        }
+        m.install.user_folder = folder.clone();
+        m.install.machine_folder = folder;
+    }
+
+    fn shortcuts(&mut self, m: &mut Manifest) {
+        let project = &self.loaded.project;
+        let main = &project.shortcuts;
+        if let Some(target) = m.app.main.clone() {
+            let name = Text::from(m.app.name.as_str());
+            for (place, offer) in
+                [(Place::Menu, main.menu), (Place::Desktop, main.desktop), (Place::Autostart, main.autostart)]
+            {
+                self.shortcut(m, place, offer, name.clone(), &target, &[], &When::default());
+            }
+        } else if project.app.main.is_none() && *main != project::Shortcuts::default() {
+            self.messages.push(
+                Diagnostic::warning("shortcuts", "shortcuts need a program to open")
+                    .help("add main = \"…\" to [app]"),
+            );
+        }
+        for (i, s) in main.extra.iter().enumerate() {
+            let field = format!("shortcuts.extra[{i}]");
+            let when = project::when(&s.only, &s.component, &s.option);
+            self.condition(&when, &field);
+            if !when.only.is_empty() && !when.only.iter().any(|p| p.applies_to(self.target)) {
+                continue;
+            }
+            let Some(target) = self.program(m, &s.target, &format!("{field}.target")) else { continue };
+            for (place, offer) in
+                [(Place::Menu, s.menu), (Place::Desktop, s.desktop), (Place::Autostart, s.autostart)]
+            {
+                self.shortcut(m, place, offer, s.name.clone(), &target, &s.args, &self.narrow(&when));
+            }
+        }
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn shortcut(
+        &mut self,
+        m: &mut Manifest,
+        place: Place,
+        offer: Offer,
+        name: Text,
+        target: &str,
+        args: &[String],
+        when: &When,
+    ) {
+        // macOS lists everything in the applications folder by itself.
+        if offer == Offer::Fixed(false) || (self.target.os == Os::Macos && place == Place::Menu) {
+            return;
+        }
+        let mut when = when.clone();
+        if let Offer::Asked(asked) = offer {
+            let (id, label) = match place {
+                Place::Menu => ("shortcut-menu", Msg::OptionMenu),
+                Place::Desktop => ("shortcut-desktop", Msg::OptionDesktop),
+                Place::Autostart => ("shortcut-autostart", Msg::OptionAutostart),
+            };
+            if when.option.is_none() {
+                when.option = Some(id.into());
+                let selected = asked == Asked::Suggested;
+                match m.options.iter_mut().find(|o| o.id == id) {
+                    Some(option) => option.selected |= selected,
+                    None => m.options.push(manifest::Choice {
+                        id: id.into(),
+                        label: lang::everywhere(label, &m.languages),
+                        selected,
+                    }),
+                }
+            }
+        }
+        m.shortcuts.push(Shortcut { place, name, target: target.into(), args: args.to_vec(), when });
+    }
+
+    /// Components without any files for this system would only confuse people.
+    fn unused_parts(&mut self, m: &mut Manifest) {
+        let whens = || m.entries.iter().map(|e| &e.when).chain(m.shortcuts.iter().map(|s| &s.when));
+        let components: BTreeSet<String> = whens().filter_map(|w| w.component.clone()).collect();
+        let options: BTreeSet<String> = whens().filter_map(|w| w.option.clone()).collect();
+        for (i, c) in self.loaded.project.components.iter().enumerate() {
+            let used = self.loaded.project.files.iter().any(|f| f.component.as_ref() == Some(&c.id));
+            if !used && !c.id.is_empty() {
+                self.messages.push(
+                    Diagnostic::warning(
+                        format!("components[{i}]"),
+                        format!("the component \"{}\" has no files", c.id),
+                    )
+                    .help(format!("add component = \"{}\" to a [[files]] section", c.id)),
+                );
+            }
+        }
+        m.components.retain(|c| components.contains(&c.id));
+        m.options.retain(|o| options.contains(&o.id));
+    }
+}
+
+fn some(text: String, otherwise: &str) -> String {
+    if text.is_empty() { otherwise.into() } else { text }
+}
+
+/// Lower-case letters, digits and hyphens: `Ä & B Notes` becomes `ae-b-notes`.
+pub fn slug(text: &str) -> String {
+    let mut out = String::new();
+    for c in text.to_lowercase().chars() {
+        match c {
+            'a'..='z' | '0'..='9' => out.push(c),
+            'ä' => out.push_str("ae"),
+            'ö' => out.push_str("oe"),
+            'ü' => out.push_str("ue"),
+            'ß' => out.push_str("ss"),
+            'à' | 'á' | 'â' | 'ã' | 'å' => out.push('a'),
+            'è' | 'é' | 'ê' | 'ë' => out.push('e'),
+            'ì' | 'í' | 'î' | 'ï' => out.push('i'),
+            'ò' | 'ó' | 'ô' | 'õ' | 'ø' => out.push('o'),
+            'ù' | 'ú' | 'û' => out.push('u'),
+            'ñ' => out.push('n'),
+            'ç' => out.push('c'),
+            _ if !out.is_empty() && !out.ends_with('-') => out.push('-'),
+            _ => {}
+        }
+    }
+    out.trim_end_matches('-').to_owned()
+}
+
+/// A name that is allowed as folder on every system.
+fn folder_name(name: &str) -> String {
+    let clean: String = name.chars().filter(|c| !c.is_control() && !"<>:\"/\\|?*".contains(*c)).collect();
+    clean.trim().trim_end_matches('.').to_owned()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::fs;
+
+    /// Creates files and a project in a temporary folder and checks it.
+    fn run(files: &[&str], toml: &str, target: &str) -> (Option<Compiled>, Vec<Diagnostic>) {
+        let dir = tempfile::tempdir().unwrap();
+        for f in files {
+            let path = dir.path().join(f);
+            fs::create_dir_all(path.parent().unwrap()).unwrap();
+            fs::write(path, format!("#!{f}")).unwrap();
+        }
+        let loaded = Loaded::from_text(&dir.path().join("installwerk.toml"), toml.into())
+            .unwrap_or_else(|p| panic!("{}", p.diagnostic));
+        compile(&loaded, target.parse().unwrap())
+    }
+
+    const APP: &str =
+        "[app]\nid = \"acme.notes\"\nname = \"Acme Notes\"\nversion = \"1.0\"\npublisher = \"Acme\"\n";
+
+    fn errors(files: &[&str], toml: &str, target: &str) -> String {
+        let (compiled, messages) = run(files, toml, target);
+        assert!(compiled.is_none(), "should have failed");
+        messages
+            .iter()
+            .filter(|d| d.severity == Severity::Error)
+            .map(|d| format!("{}: {} | {}\n", d.field, d.message, d.help.as_deref().unwrap_or("")))
+            .collect()
+    }
+
+    #[test]
+    fn a_short_project_becomes_a_complete_installer() {
+        let toml = format!("{APP}main = \"notes\"\n[[files]]\nfrom = \"dist\"\n");
+        let (compiled, messages) = run(&["dist/notes", "dist/lib/a.so"], &toml, "linux-x64");
+        assert_eq!(messages, []);
+        let m = compiled.unwrap().manifest;
+        assert_eq!(m.app.main.as_deref(), Some("{app}/notes"));
+        assert_eq!(m.install.user_folder, "{programs}/acme-notes");
+        assert_eq!(m.entries.len(), 2);
+        let places: Vec<_> = m.shortcuts.iter().map(|s| (s.place, s.when.option.as_deref())).collect();
+        assert_eq!(places, [(Place::Menu, None), (Place::Desktop, Some("shortcut-desktop"))]);
+        assert_eq!(m.options.len(), 1);
+        assert_eq!(m.options[0].label.get("de"), "Symbol auf dem Desktop anlegen");
+    }
+
+    #[test]
+    fn programs_are_found_by_their_short_name() {
+        let toml = format!("{APP}main = \"notes\"\n[[files]]\nfrom = \"dist/{{os}}\"\n");
+        let files =
+            ["dist/windows/Notes.exe", "dist/macos/Notes.app/Contents/MacOS/Notes", "dist/linux/notes"];
+        for (target, main, folder) in [
+            ("windows-x64", "{app}/notes.exe", "{programs}/Acme Notes"),
+            ("macos", "{app}/notes.app", "{programs}"),
+            ("linux-arm64", "{app}/notes", "{programs}/acme-notes"),
+        ] {
+            let (compiled, messages) = run(&files, &toml, target);
+            let m = compiled.unwrap_or_else(|| panic!("{target}: {messages:?}")).manifest;
+            assert_eq!(m.app.main.as_deref(), Some(main));
+            assert_eq!(m.install.user_folder, folder);
+        }
+    }
+
+    #[test]
+    fn a_later_section_overrides_an_earlier_one() {
+        let toml =
+            format!("{APP}[[files]]\nfrom = \"dist\"\n[[files]]\nfrom = \"dist/app.ini\"\nkeep = true\n");
+        let m = run(&["dist/app.ini", "dist/x"], &toml, "linux").0.unwrap().manifest;
+        let keep: Vec<_> = m.entries.iter().map(|e| (e.path.as_str(), e.keep)).collect();
+        assert_eq!(keep, [("{app}/app.ini", true), ("{app}/x", false)]);
+    }
+
+    #[test]
+    fn components_without_files_for_a_system_disappear() {
+        let toml = format!(
+            "{APP}[[files]]\nfrom = \"dist/x\"\n[[files]]\nfrom = \"dist/driver\"\nonly = \"windows\"\ncomponent = \"driver\"\n\
+             [[components]]\nid = \"driver\"\nname = \"Driver\"\n"
+        );
+        let files = ["dist/x", "dist/driver"];
+        let get = |target| run(&files, &toml, target).0.unwrap();
+        assert_eq!(get("windows").manifest.components.len(), 1);
+        assert_eq!(get("windows").groups.len(), 2);
+        assert_eq!(get("linux").manifest.components.len(), 0);
+        assert_eq!(get("linux").groups.len(), 1);
+    }
+
+    #[test]
+    fn mistakes_name_the_remedy() {
+        let files = ["dist/acme-notes", "dist/b.txt"];
+        for (toml, expected) in [
+            (
+                format!("{APP}main = \"acme-note\"\n[[files]]\nfrom = \"dist\"\n"),
+                "did you mean \"acme-notes\"?",
+            ),
+            (format!("{APP}main = \"editor\"\n[[files]]\nfrom = \"dist\"\n"), "programs found: acme-notes"),
+            (APP.to_string(), "add a section [[files]]"),
+            (format!("{APP}[[files]]\nfrom = \"dist\"\nto = \"bin\"\n"), "write \"{app}/bin\""),
+            (format!("{APP}[[files]]\nfrom = \"dist\"\nto = \"{{ap}}/bin\"\n"), "did you mean {app}?"),
+            (format!("{APP}[[files]]\nfrom = \"dist\"\nto = \"{{app}}/../x\"\n"), "must not contain \"..\""),
+            (format!("{APP}[[files]]\nfrom = \"dist\"\ncomponent = \"docs\"\n"), "id = \"docs\""),
+            (format!("{APP}icon = \"dist/b.txt\"\n[[files]]\nfrom = \"dist\"\n"), "not a PNG image"),
+            (
+                format!("{APP}website = \"acme.example\"\n[[files]]\nfrom = \"dist\"\n"),
+                "starts with https://",
+            ),
+            (format!("{APP}[[files]]\nfrom = \"dist\"\n[design]\naccent = \"blue\"\n"), "#2f6fed"),
+            (format!("{APP}[[files]]\nfrom = \"dist\"\n[design]\nlanguages = [\"xx\"]\n"), "available: en"),
+            (
+                format!("{APP}[[files]]\nfrom = \"dist\"\n[texts.en]\nnxt = \"Go\"\n"),
+                "did you mean \"next\"?",
+            ),
+            (
+                format!("{APP}[[files]]\nfrom = \"dist\"\n[install]\nfolder = \"{{app}}/x\"\n"),
+                "start with {programs}",
+            ),
+        ] {
+            let found = errors(&files, &toml, "linux");
+            assert!(found.contains(expected), "expected {expected:?} in {found}");
+        }
+        let names = errors(&["dist/a:b.txt"], &format!("{APP}[[files]]\nfrom = \"dist\"\n"), "windows");
+        assert!(names.contains("Windows does not allow"), "{names}");
+    }
+
+    #[test]
+    fn the_id_is_suggested_once_and_can_be_fixed() {
+        let toml = "[app]\nname = \"Notizen für Ärzte\"\nversion = \"1\"\npublisher = \"Acme GmbH\"\n[[files]]\nfrom = \"dist\"\n";
+        let (compiled, messages) = run(&["dist/a"], toml, "linux");
+        assert_eq!(compiled.unwrap().manifest.app.id, "acme-gmbh.notizen-fuer-aerzte");
+        assert_eq!(messages[0].fix.as_ref().unwrap().value, "\"acme-gmbh.notizen-fuer-aerzte\"");
+    }
+
+    #[test]
+    fn check_reports_each_problem_once_with_its_line() {
+        let dir = tempfile::tempdir().unwrap();
+        fs::create_dir(dir.path().join("dist")).unwrap();
+        for (from, count) in [("dst", 1), ("dist/{os}", 3)] {
+            let text = format!(
+                "{APP}[build]\ntargets = [\"linux\", \"windows\", \"macos\"]\n[[files]]\nfrom = \"{from}\"\n"
+            );
+            let loaded = Loaded::from_text(&dir.path().join("installwerk.toml"), text).unwrap();
+            let messages = check(&loaded);
+            assert_eq!(messages.len(), count, "{messages:?}");
+            assert!(messages.iter().all(|d| d.place.unwrap().line == 9));
+        }
+    }
+}

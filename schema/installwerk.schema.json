@@ -1,0 +1,625 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Installwerk project",
+  "description": "Describes how to build installers for a program.",
+  "type": "object",
+  "properties": {
+    "app": {
+      "description": "Your program.",
+      "$ref": "#/$defs/App"
+    },
+    "install": {
+      "description": "How and where the program gets installed.",
+      "$ref": "#/$defs/Install",
+      "default": {
+        "scope": "user",
+        "folder": null,
+        "ask_folder": true,
+        "allow_downgrade": false
+      }
+    },
+    "files": {
+      "description": "The files to install.",
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/Files"
+      },
+      "default": []
+    },
+    "components": {
+      "description": "Parts of the program that people can leave out.",
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/Component"
+      },
+      "default": []
+    },
+    "options": {
+      "description": "Additional yes/no questions.",
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/Choice"
+      },
+      "default": []
+    },
+    "shortcuts": {
+      "description": "Where the main program can be started from.",
+      "$ref": "#/$defs/Shortcuts",
+      "default": {
+        "menu": true,
+        "desktop": "optional",
+        "autostart": false
+      }
+    },
+    "design": {
+      "description": "Look and languages of the installer.",
+      "$ref": "#/$defs/Design",
+      "default": {
+        "theme": "auto",
+        "style": "guided",
+        "accent": null,
+        "banner": null,
+        "languages": []
+      }
+    },
+    "build": {
+      "description": "What to build.",
+      "$ref": "#/$defs/Build",
+      "default": {
+        "output": "out",
+        "name": "{name}-{version}-{target}",
+        "targets": [],
+        "compression": "small"
+      }
+    },
+    "texts": {
+      "description": "Replaces texts of the wizard, per language: `[texts.en]`.",
+      "type": "object",
+      "additionalProperties": {
+        "type": "object",
+        "additionalProperties": {
+          "type": "string"
+        }
+      },
+      "default": {}
+    }
+  },
+  "additionalProperties": false,
+  "required": [
+    "app"
+  ],
+  "$defs": {
+    "App": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "description": "Permanent ID such as `com.example.notes`. It connects new versions with installed ones, so never\nchange it after the first release.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "name": {
+          "description": "Name of the program as people see it.",
+          "type": "string"
+        },
+        "version": {
+          "description": "Version number, for example `1.4.0`. Use `{env:NAME}` to take it from an environment variable.",
+          "type": "string"
+        },
+        "publisher": {
+          "description": "Person or company that publishes the program.",
+          "type": "string",
+          "default": ""
+        },
+        "description": {
+          "description": "One sentence that says what the program does.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/TextSchema"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "website": {
+          "description": "Address of the website.",
+          "type": "string",
+          "default": ""
+        },
+        "support": {
+          "description": "Address where people get help.",
+          "type": "string",
+          "default": ""
+        },
+        "copyright": {
+          "description": "Copyright notice, for example `© 2026 Example Ltd`.",
+          "type": "string",
+          "default": ""
+        },
+        "main": {
+          "description": "The program that is started from the menu, relative to the installation folder. Endings such as\n`.exe` or `.app` are found automatically.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/PerSystem"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "icon": {
+          "description": "Icon as PNG file, square, ideally 1024 × 1024 pixels.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "license": {
+          "description": "Text file with licence terms that have to be accepted. One file or one per language.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/TextSchema"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "name",
+        "version"
+      ]
+    },
+    "TextSchema": {
+      "description": "One text for everybody or one per language: `{ en = \"Notes\", de = \"Notizen\" }`.",
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "object",
+          "additionalProperties": {
+            "type": "string"
+          }
+        }
+      ]
+    },
+    "PerSystem": {
+      "description": "One value for all systems or a separate one for each: `{ windows = \"Notes.exe\", linux = \"notes\" }`.",
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "$ref": "#/$defs/EachSystem"
+        }
+      ]
+    },
+    "EachSystem": {
+      "type": "object",
+      "properties": {
+        "windows": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "macos": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "linux": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "additionalProperties": false
+    },
+    "Install": {
+      "type": "object",
+      "properties": {
+        "scope": {
+          "description": "Who gets the program.",
+          "$ref": "#/$defs/Scope",
+          "default": "user"
+        },
+        "folder": {
+          "description": "Installation folder. The default fits the conventions of each system.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/PerSystem"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "ask_folder": {
+          "description": "Let people choose another folder.",
+          "type": "boolean",
+          "default": true
+        },
+        "allow_downgrade": {
+          "description": "Allow replacing a newer version with an older one.",
+          "type": "boolean",
+          "default": false
+        }
+      },
+      "additionalProperties": false
+    },
+    "Scope": {
+      "oneOf": [
+        {
+          "description": "Only for the current user. Needs no administrator rights.",
+          "type": "string",
+          "const": "user"
+        },
+        {
+          "description": "For everybody who uses the computer. Needs administrator rights.",
+          "type": "string",
+          "const": "machine"
+        },
+        {
+          "description": "Let people decide.",
+          "type": "string",
+          "const": "ask"
+        }
+      ]
+    },
+    "Files": {
+      "type": "object",
+      "properties": {
+        "from": {
+          "description": "A folder (its contents are installed), a single file, or a pattern such as `docs/**/*.pdf`.\n`{os}`, `{arch}` and `{target}` stand for the system being built for.",
+          "type": "string"
+        },
+        "to": {
+          "description": "Folder on the target computer.",
+          "type": "string",
+          "default": "{app}"
+        },
+        "exclude": {
+          "description": "Files to leave out, for example `[\"*.pdb\", \"logs/**\"]`.",
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "rename": {
+          "description": "New name; possible only when `from` is a single file.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "keep": {
+          "description": "Settings that belong to the user: installed once, never overwritten or removed silently.",
+          "type": "boolean",
+          "default": false
+        },
+        "executable": {
+          "description": "Mark as program on macOS and Linux. Usually detected automatically.",
+          "type": [
+            "boolean",
+            "null"
+          ]
+        },
+        "only": {
+          "description": "Only on these systems, for example `\"windows\"` or `[\"macos\", \"linux-x64\"]`.",
+          "$ref": "#/$defs/Systems"
+        },
+        "component": {
+          "description": "Only if this component is selected.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "option": {
+          "description": "Only if this option is ticked.",
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "from"
+      ]
+    },
+    "Systems": {
+      "description": "One system or a list of them.",
+      "anyOf": [
+        {
+          "$ref": "#/$defs/PlatformSchema"
+        },
+        {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/PlatformSchema"
+          }
+        }
+      ]
+    },
+    "PlatformSchema": {
+      "type": "string",
+      "enum": [
+        "windows",
+        "windows-x64",
+        "windows-arm64",
+        "macos",
+        "macos-x64",
+        "macos-arm64",
+        "linux",
+        "linux-x64",
+        "linux-arm64"
+      ]
+    },
+    "Component": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "description": "Short name used elsewhere in this file, for example `docs`.",
+          "type": "string"
+        },
+        "name": {
+          "description": "Name shown in the installer.",
+          "$ref": "#/$defs/TextSchema"
+        },
+        "description": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/TextSchema"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "required": {
+          "description": "Always installed; people see it but cannot remove it.",
+          "type": "boolean",
+          "default": false
+        },
+        "selected": {
+          "description": "Whether it is ticked at the beginning.",
+          "type": "boolean",
+          "default": true
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "name"
+      ]
+    },
+    "Choice": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "description": "Short name used elsewhere in this file, for example `examples`.",
+          "type": "string"
+        },
+        "label": {
+          "description": "The text next to the checkbox.",
+          "$ref": "#/$defs/TextSchema"
+        },
+        "selected": {
+          "description": "Whether it is ticked at the beginning.",
+          "type": "boolean",
+          "default": false
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "label"
+      ]
+    },
+    "Shortcuts": {
+      "type": "object",
+      "properties": {
+        "menu": {
+          "description": "Entry in the start menu or application list.",
+          "$ref": "#/$defs/Offer",
+          "default": true
+        },
+        "desktop": {
+          "description": "Icon on the desktop.",
+          "$ref": "#/$defs/Offer",
+          "default": "optional"
+        },
+        "autostart": {
+          "description": "Start together with the computer.",
+          "$ref": "#/$defs/Offer",
+          "default": false
+        },
+        "extra": {
+          "description": "Further shortcuts, for example to a manual or a second program.",
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Shortcut"
+          }
+        }
+      },
+      "additionalProperties": false
+    },
+    "Offer": {
+      "description": "`true`, `false`, `\"optional\"` (people can tick it) or `\"suggested\"` (ticked, people can remove it).",
+      "anyOf": [
+        {
+          "type": "boolean"
+        },
+        {
+          "$ref": "#/$defs/Asked"
+        }
+      ]
+    },
+    "Asked": {
+      "type": "string",
+      "enum": [
+        "optional",
+        "suggested"
+      ]
+    },
+    "Shortcut": {
+      "type": "object",
+      "properties": {
+        "name": {
+          "description": "The text under the icon.",
+          "$ref": "#/$defs/TextSchema"
+        },
+        "target": {
+          "description": "The file to open, relative to the installation folder.",
+          "$ref": "#/$defs/PerSystem"
+        },
+        "args": {
+          "description": "Arguments passed to the program.",
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "menu": {
+          "description": "Entry in the start menu or application list.",
+          "$ref": "#/$defs/Offer",
+          "default": true
+        },
+        "desktop": {
+          "description": "Icon on the desktop.",
+          "$ref": "#/$defs/Offer",
+          "default": false
+        },
+        "autostart": {
+          "description": "Start together with the computer.",
+          "$ref": "#/$defs/Offer",
+          "default": false
+        },
+        "only": {
+          "description": "Only on these systems, for example `\"windows\"` or `[\"macos\", \"linux-x64\"]`.",
+          "$ref": "#/$defs/Systems"
+        },
+        "component": {
+          "description": "Only if this component is selected.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "option": {
+          "description": "Only if this option is ticked.",
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "name",
+        "target"
+      ]
+    },
+    "Design": {
+      "type": "object",
+      "properties": {
+        "theme": {
+          "description": "Light or dark; `auto` follows the setting of the computer.",
+          "$ref": "#/$defs/ThemeSchema",
+          "default": "auto"
+        },
+        "style": {
+          "description": "`guided` leads through several pages, `express` needs a single click.",
+          "$ref": "#/$defs/StyleSchema",
+          "default": "guided"
+        },
+        "accent": {
+          "description": "Colour of buttons and highlights, for example `#2f6fed`.",
+          "type": [
+            "string",
+            "null"
+          ],
+          "default": null
+        },
+        "banner": {
+          "description": "PNG image shown at the side of the first page.",
+          "type": [
+            "string",
+            "null"
+          ],
+          "default": null
+        },
+        "languages": {
+          "description": "Languages offered, for example `[\"en\", \"de\"]`. Default: all that Installwerk knows.",
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "default": []
+        }
+      },
+      "additionalProperties": false
+    },
+    "ThemeSchema": {
+      "type": "string",
+      "enum": [
+        "auto",
+        "light",
+        "dark"
+      ]
+    },
+    "StyleSchema": {
+      "type": "string",
+      "enum": [
+        "guided",
+        "express"
+      ]
+    },
+    "Build": {
+      "type": "object",
+      "properties": {
+        "output": {
+          "description": "Folder for the finished installers.",
+          "type": "string",
+          "default": "out"
+        },
+        "name": {
+          "description": "File name without ending.",
+          "type": "string",
+          "default": "{name}-{version}-{target}"
+        },
+        "targets": {
+          "description": "Systems to build for, for example `[\"windows-x64\", \"macos\", \"linux-x64\"]`. Default: the system you\nare using.",
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/PlatformSchema"
+          },
+          "default": []
+        },
+        "compression": {
+          "description": "`small` for publishing, `fast` for trying things out.",
+          "$ref": "#/$defs/Compression",
+          "default": "small"
+        }
+      },
+      "additionalProperties": false
+    },
+    "Compression": {
+      "type": "string",
+      "enum": [
+        "small",
+        "fast"
+      ]
+    }
+  }
+}

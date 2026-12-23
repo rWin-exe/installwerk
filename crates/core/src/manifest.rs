@@ -19,6 +19,7 @@ pub struct Manifest {
     pub options: Vec<Choice>,
     pub entries: Vec<Entry>,
     pub groups: Vec<Group>,
+    pub shortcuts: Vec<Shortcut>,
     /// Languages offered in the wizard, the first one is used when nothing matches.
     pub languages: Vec<String>,
     /// Texts of the wizard that the project replaces: language, then key.
@@ -181,6 +182,28 @@ pub struct Entry {
 
 fn is_false(b: &bool) -> bool {
     !b
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Place {
+    /// Start menu or list of applications.
+    Menu,
+    Desktop,
+    /// Started together with the computer.
+    Autostart,
+}
+
+/// A shortcut in exactly one place.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Shortcut {
+    pub place: Place,
+    pub name: Text,
+    pub target: String,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub args: Vec<String>,
+    #[serde(default, skip_serializing_if = "When::is_always")]
+    pub when: When,
 }
 
 /// Where the contents of a file are found inside the package.

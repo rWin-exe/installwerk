@@ -1,0 +1,335 @@
+//! Finding the files that a `[[files]]` section means.
+
+use crate::{
+    diagnostic::{Diagnostic, similar},
+    project::Files,
+};
+use globset::{GlobBuilder, GlobSet, GlobSetBuilder};
+use installwerk_core::{Os, Platform, placeholder};
+use std::{
+    fs,
+    io::Read,
+    path::{Path, PathBuf},
+};
+use walkdir::WalkDir;
+
+/// Left behind by file managers; nobody wants them in an installer.
+const JUNK: [&str; 3] = [".DS_Store", "Thumbs.db", "desktop.ini"];
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct Found {
+    pub kind: Kind,
+    /// Path on the target computer with `/` and placeholders.
+    pub path: String,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub enum Kind {
+    File { source: PathBuf, executable: bool },
+    Link { target: String },
+    Folder,
+}
+
+/// The value of placeholders that describe the build itself.
+pub fn build_value(name: &str, target: Platform, version: &str) -> Option<String> {
+    match name {
+        "os" => Some(target.os.key().into()),
+        "arch" => Some(target.arch.map_or("universal", |a| a.key()).into()),
+        "target" => Some(target.to_string()),
+        "version" => Some(version.into()),
+        _ => std::env::var(name.strip_prefix("env:")?).ok(),
+    }
+}
+
+/// Lists everything that belongs to one section. `field` is its name for messages.
+pub fn collect(
+    folder: &Path,
+    section: &Files,
+    field: &str,
+    target: Platform,
+    version: &str,
+) -> Result<Vec<Found>, Diagnostic> {
+    let from_field = format!("{field}.from");
+    let from = placeholder::expand(&section.from, |name| build_value(name, target, version))
+        .map_err(|e| {
+            Diagnostic::error(&from_field, e.to_string())
+                .help("known are {os}, {arch}, {target}, {version} and {env:NAME}")
+        })?
+        .replace('\\', "/");
+    let from = from.trim_end_matches('/');
+    if from.is_empty() {
+        return Err(Diagnostic::error(from_field, "this must name a folder, a file or a pattern"));
+    }
+    let to = section.to.replace('\\', "/");
+    let to = to.trim_end_matches('/');
+    let exclude = patterns(&section.exclude).map_err(|e| Diagnostic::error(format!("{field}.exclude"), e))?;
+
+    let mut found = Vec::new();
+    if from.contains(['*', '?', '[']) {
+        let fixed: Vec<&str> = from.split('/').take_while(|p| !p.contains(['*', '?', '['])).collect();
+        let base = folder.join(fixed.join("/"));
+        let pattern = from.split('/').skip(fixed.len()).collect::<Vec<_>>().join("/");
+        let include = patterns_exact(&pattern).map_err(|e| Diagnostic::error(&from_field, e))?;
+        if !base.is_dir() {
+            return Err(missing(folder, &section.from, &fixed.join("/"), &from_field, target));
+        }
+        walk(&base, target, &mut |relative, kind| {
+            if include.is_match(relative) && !exclude.is_match(relative) && kind != Kind::Folder {
+                found.push(Found { kind, path: join(to, relative) });
+            }
+        })
+        .map_err(|e| Diagnostic::error(&from_field, e))?;
+    } else {
+        let source = folder.join(from);
+        let name = from.rsplit('/').next().unwrap_or(from);
+        if source.is_dir() {
+            // An application bundle is one thing; its folder has to stay around the contents.
+            let to = if name.ends_with(".app") { join(to, name) } else { to.to_owned() };
+            walk(&source, target, &mut |relative, kind| {
+                if !exclude.is_match(relative) {
+                    found.push(Found { kind, path: join(&to, relative) });
+                }
+            })
+            .map_err(|e| Diagnostic::error(&from_field, e))?;
+        } else if source.is_file() {
+            let name = section.rename.as_deref().unwrap_or(name);
+            let kind = file(&source).map_err(|e| Diagnostic::error(&from_field, e))?;
+            found.push(Found { kind, path: join(to, name) });
+        } else {
+            return Err(missing(folder, &section.from, from, &from_field, target));
+        }
+    }
+    if section.rename.is_some() && (found.len() != 1 || !folder.join(from).is_file()) {
+        return Err(Diagnostic::error(format!("{field}.rename"), "only a single file can be renamed")
+            .help("name exactly one file in \"from\""));
+    }
+    drop_empty_folders(&mut found);
+    if found.is_empty() {
+        return Err(Diagnostic::error(from_field, format!("\"{from}\" contains no files"))
+            .help("build your program first, or check the pattern and \"exclude\""));
+    }
+    if let Some(value) = section.executable {
+        for f in &mut found {
+            if let Kind::File { executable, .. } = &mut f.kind {
+                *executable = value;
+            }
+        }
+    }
+    found.sort_by(|a, b| a.path.cmp(&b.path));
+    Ok(found)
+}
+
+fn join(folder: &str, name: &str) -> String {
+    if folder.is_empty() { name.to_owned() } else { format!("{folder}/{name}") }
+}
+
+/// Folders are created together with their files; only those without any contents need an entry.
+fn drop_empty_folders(found: &mut Vec<Found>) {
+    let parents: std::collections::HashSet<String> = found
+        .iter()
+        .flat_map(|f| f.path.match_indices('/').map(|(i, _)| f.path[..i].to_owned()).collect::<Vec<_>>())
+        .collect();
+    found.retain(|f| f.kind != Kind::Folder || !parents.contains(&f.path));
+}
+
+fn walk(base: &Path, target: Platform, add: &mut dyn FnMut(&str, Kind)) -> Result<(), String> {
+    let walker = WalkDir::new(base).min_depth(1).sort_by_file_name().follow_links(target.os == Os::Windows);
+    for item in walker {
+        let item = item.map_err(|e| e.to_string())?;
+        if item.file_name().to_str().is_some_and(|n| JUNK.contains(&n)) {
+            continue;
+        }
+        let relative = item.path().strip_prefix(base).expect("inside the base folder");
+        let Some(relative) = relative.to_str() else {
+            return Err(format!("the file name {} contains invalid characters", relative.display()));
+        };
+        let relative = relative.replace('\\', "/");
+        if item.file_type().is_dir() {
+            add(&relative, Kind::Folder);
+        } else if item.path_is_symlink() && target.os != Os::Windows {
+            let link = fs::read_link(item.path()).map_err(|e| e.to_string())?;
+            let inside = link.is_relative()
+                && item
+                    .path()
+                    .parent()
+                    .and_then(|p| p.join(&link).canonicalize().ok())
+                    .is_some_and(|real| base.canonicalize().is_ok_and(|b| real.starts_with(b)));
+            if inside {
+                add(&relative, Kind::Link { target: link.to_string_lossy().replace('\\', "/") });
+            } else if item.path().is_file() {
+                add(&relative, file(item.path())?);
+            } else {
+                return Err(format!("the link {} points outside of the folder", item.path().display()));
+            }
+        } else {
+            add(&relative, file(item.path())?);
+        }
+    }
+    Ok(())
+}
+
+fn file(path: &Path) -> Result<Kind, String> {
+    let mut head = [0; 4];
+    let read = fs::File::open(path)
+        .and_then(|f| f.take(4).read(&mut head))
+        .map_err(|e| format!("cannot read {}: {e}", path.display()))?;
+    let head = &head[..read];
+    let program = head.starts_with(b"#!")
+        || head == b"\x7fELF"
+        || matches!(head, [0xcf | 0xce, 0xfa, 0xed, 0xfe] | [0xca, 0xfe, 0xba, 0xbe | 0xbf]);
+    Ok(Kind::File { source: path.to_owned(), executable: program || marked_executable(path) })
+}
+
+#[cfg(unix)]
+fn marked_executable(path: &Path) -> bool {
+    use std::os::unix::fs::PermissionsExt;
+    path.metadata().is_ok_and(|m| m.permissions().mode() & 0o111 != 0)
+}
+
+#[cfg(not(unix))]
+fn marked_executable(_: &Path) -> bool {
+    false
+}
+
+/// `*.pdb` means every such file, `logs` the whole folder, `docs/*.txt` exactly that.
+fn patterns(list: &[String]) -> Result<GlobSet, String> {
+    let mut set = GlobSetBuilder::new();
+    for pattern in list {
+        let pattern = pattern.replace('\\', "/");
+        let pattern = pattern.trim_matches('/');
+        let anywhere = if pattern.contains('/') { pattern.to_owned() } else { format!("**/{pattern}") };
+        for glob in [format!("{anywhere}/**"), anywhere] {
+            set.add(glob_of(&glob)?);
+        }
+    }
+    set.build().map_err(|e| e.to_string())
+}
+
+fn patterns_exact(pattern: &str) -> Result<GlobSet, String> {
+    GlobSetBuilder::new().add(glob_of(pattern)?).build().map_err(|e| e.to_string())
+}
+
+fn glob_of(pattern: &str) -> Result<globset::Glob, String> {
+    GlobBuilder::new(pattern)
+        .literal_separator(true)
+        .build()
+        .map_err(|e| format!("the pattern \"{pattern}\" is not valid: {}", e.kind()))
+}
+
+/// Says which part of a path does not exist and what is there instead. `raw` is the path as the author
+/// wrote it, with placeholders.
+fn missing(folder: &Path, raw: &str, path: &str, field: &str, target: Platform) -> Diagnostic {
+    let raw = raw.replace('\\', "/");
+    let raw_parts: Vec<&str> = raw.trim_end_matches('/').split('/').collect();
+    let mut parent = String::new();
+    for (i, part) in path.split('/').enumerate() {
+        let here = folder.join(&parent);
+        let current = join(&parent, part);
+        if here.join(part).exists() {
+            parent = current;
+            continue;
+        }
+        let depends_on_system = raw_parts.iter().take(i + 1).any(|p| p.contains('{'));
+        let needed = if depends_on_system { format!(" (needed for {target})") } else { String::new() };
+        let place = if parent.is_empty() { "the project folder".into() } else { format!("\"{parent}\"") };
+        let mut names: Vec<String> = fs::read_dir(&here)
+            .into_iter()
+            .flatten()
+            .flatten()
+            .map(|e| e.file_name().to_string_lossy().into_owned())
+            .filter(|n| !n.starts_with('.') && n != crate::load::FILE_NAME)
+            .collect();
+        names.sort();
+        let d = Diagnostic::error(field, format!("\"{current}\" does not exist{needed}"));
+        return if let Some(best) = similar(part, names.iter().map(String::as_str)) {
+            let mut fixed = raw_parts.clone();
+            if i < fixed.len() {
+                fixed[i] = best;
+            }
+            let fixed = fixed.join("/");
+            d.help(format!("{place} contains \"{best}\"; did you mean \"{fixed}\"?"))
+                .fix(format!("Use \"{fixed}\""), format!("{fixed:?}"))
+        } else if names.is_empty() {
+            d.help(format!("{place} is empty; build your program first"))
+        } else {
+            names.truncate(8);
+            d.help(format!("{place} contains: {}", names.join(", ")))
+        };
+    }
+    Diagnostic::error(field, format!("\"{path}\" cannot be read"))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn tree(files: &[&str]) -> tempfile::TempDir {
+        let dir = tempfile::tempdir().unwrap();
+        for f in files {
+            let path = dir.path().join(f);
+            fs::create_dir_all(path.parent().unwrap()).unwrap();
+            fs::write(path, f).unwrap();
+        }
+        dir
+    }
+
+    fn paths(dir: &tempfile::TempDir, toml: &str, target: &str) -> Result<Vec<String>, Diagnostic> {
+        let section: Files = toml::from_str(toml).unwrap();
+        collect(dir.path(), &section, "files[0]", target.parse().unwrap(), "1.0")
+            .map(|v| v.into_iter().map(|f| f.path).collect())
+    }
+
+    #[test]
+    fn folders_files_and_patterns() {
+        let dir = tree(&[
+            "dist/linux/notes",
+            "dist/linux/lib/a.so",
+            "dist/linux/notes.pdb",
+            "dist/linux/logs/x.log",
+            "docs/de/a.md",
+            "docs/b.md",
+            "docs/c.txt",
+            "dist/macos/Notes.app/Contents/Info.plist",
+            "dist/macos/.DS_Store",
+        ]);
+        let p = |toml: &str, target: &str| paths(&dir, toml, target).unwrap();
+        assert_eq!(
+            p("from = \"dist/{os}\"\nexclude = [\"*.pdb\", \"logs\"]", "linux-x64"),
+            ["{app}/lib/a.so", "{app}/notes"]
+        );
+        assert_eq!(
+            p("from = \"docs/**/*.md\"\nto = \"{app}/manual\"", "windows"),
+            ["{app}/manual/b.md", "{app}/manual/de/a.md"]
+        );
+        assert_eq!(p("from = \"docs/c.txt\"\nrename = \"README.txt\"", "windows"), ["{app}/README.txt"]);
+        assert_eq!(p("from = \"dist/{os}\"", "macos"), ["{app}/Notes.app/Contents/Info.plist"]);
+        assert_eq!(p("from = \"dist/macos/Notes.app\"", "macos"), ["{app}/Notes.app/Contents/Info.plist"]);
+    }
+
+    #[test]
+    fn missing_folders_come_with_a_suggestion() {
+        let dir = tree(&["dist/windows/notes.exe", "dist/linux/notes"]);
+        let help = |toml: &str, target: &str| paths(&dir, toml, target).unwrap_err().help.unwrap();
+        assert!(help("from = \"dist/window\"", "windows").contains("did you mean \"dist/windows\"?"));
+        assert!(help("from = \"dits/{os}\"", "linux").contains("did you mean \"dist/{os}\"?"));
+        assert!(help("from = \"dist/{os}\"", "macos").contains("contains: linux, windows"));
+        assert!(help("from = \"dist/{system}\"", "macos").contains("{os}"));
+        assert!(paths(&dir, "from = \"dist\"\nrename = \"x\"", "linux").is_err());
+        assert!(paths(&dir, "from = \"dist\"\nexclude = [\"*\"]", "linux").is_err());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn links_stay_links_where_the_system_knows_them() {
+        let dir = tree(&["dist/lib.so.1", "outside.txt"]);
+        std::os::unix::fs::symlink("lib.so.1", dir.path().join("dist/lib.so")).unwrap();
+        std::os::unix::fs::symlink("../outside.txt", dir.path().join("dist/copy.txt")).unwrap();
+        let section: Files = toml::from_str("from = \"dist\"").unwrap();
+        let get =
+            |target: &str| collect(dir.path(), &section, "files[0]", target.parse().unwrap(), "1").unwrap();
+        let linux = get("linux");
+        assert_eq!(linux[1].kind, Kind::Link { target: "lib.so.1".into() });
+        assert!(matches!(&linux[0].kind, Kind::File { .. }), "a link that leaves the folder is copied");
+        assert!(get("windows").iter().all(|f| matches!(f.kind, Kind::File { .. })));
+    }
+}

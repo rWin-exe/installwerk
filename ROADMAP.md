@@ -9,9 +9,9 @@ finished only when everything under "Done when" has been checked on real systems
 
 | # | Milestone | State |
 |---|-----------|-------|
-| 0 | Foundation | in progress |
-| 1 | Project file | open |
-| 2 | Package and engine | open |
+| 0 | Foundation | done |
+| 1 | Project file | done |
+| 2 | Package and engine | in progress |
 | 3 | Setup wizard | open |
 | 4 | Build anywhere | open |
 | 5 | System integration | open |
@@ -78,26 +78,26 @@ The reasons behind the larger choices are recorded in [docs/decisions.md](docs/d
 
 - [x] Repository, licence, contribution and security notes
 - [x] Workspace, formatting and lint rules
-- [ ] Continuous integration on Windows, macOS and Linux
+- [x] Continuous integration on Windows, macOS and Linux
 
 **Done when** an empty workspace builds and tests on all three systems.
 
 ### 1 · Project file
 
-- [ ] `installwerk.toml`: app, files, components, options, shortcuts, design, build
-- [ ] File patterns with excludes, resolved again on every build
-- [ ] Placeholders that mean the right thing on every system (`{app}`, `{desktop}`, `{data}` …)
-- [ ] Error messages with line, reason and a suggested fix
-- [ ] JSON Schema for completion and help in editors
-- [ ] `installwerk new` – inspects a folder and asks four questions
-- [ ] `installwerk check` – human-readable and as JSON lines
+- [x] `installwerk.toml`: app, files, components, options, shortcuts, design, build
+- [x] File patterns with excludes, resolved again on every build
+- [x] Placeholders that mean the right thing on every system (`{app}`, `{desktop}`, `{data}` …)
+- [x] Error messages with line, reason and a suggested fix
+- [x] JSON Schema for completion and help in editors
+- [x] `installwerk new` – inspects a folder and asks four questions
+- [x] `installwerk check` – human-readable and as JSON lines
 
 **Done when** a ten-line project passes, and every wrong project in the test collection produces a
 message that names the line and the remedy.
 
 ### 2 · Package and engine
 
-- [ ] Package container: LZMA2 in parallel blocks, duplicate files stored once, checksums throughout
+- [x] Package container: LZMA2 in parallel blocks, duplicate files stored once, checksums throughout
 - [ ] Plan first, then act: folders, files, links and rights as undoable steps
 - [ ] Journal written ahead of every step; rollback on error, cancel or power loss
 - [ ] Upgrade in place, removal of files the new version no longer ships, downgrade protection

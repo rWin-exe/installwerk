@@ -45,6 +45,7 @@ und ein Textmodus für Server.
 ## Dokumente
 
 - [Umsetzungsplan](ROADMAP.de.md) – Ziele, Aufbau und Meilensteine
+- [Referenz der Projektdatei](docs/reference.md) (englisch) – jede Einstellung
 - [Entwurfsentscheidungen](docs/decisions.md) (englisch) – warum die Dinge so sind, wie sie sind
 - [Mitmachen](CONTRIBUTING.md) · [Sicherheit](SECURITY.md) · [Änderungen](CHANGELOG.md) (englisch)
 

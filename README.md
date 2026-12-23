@@ -43,6 +43,7 @@ uninstaller, upgrades in place, a silent mode for automation, and a text mode fo
 ## Documents
 
 - [Roadmap](ROADMAP.md) – goals, architecture and milestones
+- [Project file reference](docs/reference.md) – every setting
 - [Design decisions](docs/decisions.md) – why things are the way they are
 - [Contributing](CONTRIBUTING.md) · [Security](SECURITY.md) · [Changelog](CHANGELOG.md)
 
