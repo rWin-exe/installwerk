@@ -56,3 +56,20 @@ pub fn pick_folder(start: PathBuf, answer: impl FnOnce(PathBuf) + Send + 'static
         answer(folder);
     }
 }
+
+/// The architecture of the computer, even if this program runs in the translation for Intel programs.
+pub fn native_arch() -> installwerk_core::Arch {
+    use installwerk_core::Arch;
+    let (mut translated, mut size) = (0i32, size_of::<i32>());
+    // SAFETY: the name ends with zero and the result has the announced size.
+    let ok = unsafe {
+        libc::sysctlbyname(
+            c"sysctl.proc_translated".as_ptr(),
+            (&raw mut translated).cast(),
+            &mut size,
+            std::ptr::null_mut(),
+            0,
+        )
+    };
+    if ok == 0 && translated == 1 { Arch::Arm64 } else { Arch::compiled() }
+}

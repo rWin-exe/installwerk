@@ -15,6 +15,7 @@ concurrency:
 env:
   CARGO_TERM_COLOR: always
   CARGO_INCREMENTAL: 0
+  MACOSX_DEPLOYMENT_TARGET: "11.0"
 
 jobs:
   lint:
@@ -51,3 +52,68 @@ jobs:
           key: test-${{ matrix.os }}-${{ hashFiles('Cargo.lock') }}
           restore-keys: test-${{ matrix.os }}-
       - run: cargo test --workspace --all-features
+
+  # The programs that every installer starts with, exactly as they are published.
+  runtimes:
+    uses: ./.github/workflows/runtimes.yml
+
+  # Each system builds installers for all systems and tries out its own.
+  build:
+    needs: runtimes
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    env:
+      INSTALLWERK_RUNTIMES: ${{ github.workspace }}/runtimes
+    steps:
+      - uses: actions/checkout@v7
+      - run: rustup toolchain install stable --profile minimal && rustup default stable
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: runtime-*
+          path: runtimes
+          merge-multiple: true
+      - run: cargo test -p installwerk --test end_to_end
+      - run: >
+          cargo run -q -p installwerk -- build examples/notes
+          --target windows-x64 --target windows-arm64 --target macos --target linux-x64 --target linux-arm64
+      - uses: actions/upload-artifact@v7
+        with:
+          name: installers-${{ matrix.os }}
+          path: examples/notes/out/*
+          retention-days: 3
+
+  # Every system installs what the others have built.
+  exchange:
+    needs: build
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, ubuntu-24.04-arm, windows-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    env:
+      INSTALLWERK_FOREIGN: ${{ github.workspace }}/installers
+    steps:
+      - uses: actions/checkout@v7
+      - run: rustup toolchain install stable --profile minimal && rustup default stable
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: installers-*
+          path: installers
+      - run: cargo test -p installwerk --test end_to_end installers_from_other_systems_work -- --nocapture
+
+  # The same project has to give the same installer, no matter where it was built.
+  reproducible:
+    needs: build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: installers-*
+          path: installers
+      - run: |
+          cd installers
+          sha256sum */* | sort -k2 -t/
+          test "$(sha256sum */* | cut -d' ' -f1 | sort -u | wc -l)" -eq "$(ls */* | xargs -n1 basename | sort -u | wc -l)"

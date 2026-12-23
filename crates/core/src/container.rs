@@ -83,6 +83,11 @@ impl Package {
         }))
     }
 
+    /// The file that contains the package.
+    pub fn path(&self) -> &Path {
+        &self.path
+    }
+
     /// Number of bytes in front of the package, that is the size of the bare runtime.
     pub fn runtime_len(&self) -> u64 {
         self.start

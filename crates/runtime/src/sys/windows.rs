@@ -282,3 +282,15 @@ pub fn pick_folder(start: PathBuf, answer: impl FnOnce(PathBuf) + Send + 'static
         answer(folder);
     }
 }
+
+/// The architecture of the computer, even if this program runs in the emulation for x64 programs.
+pub fn native_arch() -> installwerk_core::Arch {
+    use installwerk_core::Arch;
+    use windows_sys::Win32::System::{
+        SystemInformation::IMAGE_FILE_MACHINE_ARM64, Threading::IsWow64Process2,
+    };
+    let (mut process, mut native) = (0, 0);
+    // SAFETY: both results have the right type.
+    let ok = unsafe { IsWow64Process2(GetCurrentProcess(), &mut process, &mut native) };
+    if ok != 0 && native == IMAGE_FILE_MACHINE_ARM64 { Arch::Arm64 } else { Arch::compiled() }
+}

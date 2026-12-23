@@ -5,9 +5,11 @@ pub mod compile;
 pub mod diagnostic;
 pub mod files;
 pub mod load;
+pub mod macos;
 pub mod project;
 pub mod scaffold;
 pub mod windows;
+pub mod zip;
 
 pub use diagnostic::{Diagnostic, Severity};
 pub use load::Loaded;

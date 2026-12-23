@@ -91,9 +91,21 @@ impl Test {
         fs::write(&project, text.replace(line, &format!("version = \"{version}\""))).unwrap();
         self.installwerk(&["build", "--fast"]);
         let mut built = fs::read_dir(self.path("out")).unwrap().map(|e| e.unwrap().path());
-        built
-            .find(|p| p.to_string_lossy().contains(&format!("-{version}-")))
-            .expect("the installer was built")
+        let built = built.find(|p| p.to_string_lossy().contains(&format!("-{version}-")));
+        self.unpack(&built.expect("the installer was built"))
+    }
+
+    /// The program to start. On macOS it is inside of an application bundle in an archive.
+    fn unpack(&self, installer: &Path) -> PathBuf {
+        if installer.extension().is_none_or(|e| e != "zip") {
+            return installer.to_owned();
+        }
+        let folder = self.path("unpacked").join(installer.file_stem().unwrap());
+        let status = Command::new("unzip").arg("-q").arg(installer).arg("-d").arg(&folder).status().unwrap();
+        assert!(status.success());
+        let bundle = fs::read_dir(&folder).unwrap().next().unwrap().unwrap().path();
+        assert!(bundle.to_string_lossy().ends_with(".app"));
+        bundle.join("Contents/MacOS/installer")
     }
 
     fn run(&self, program: &Path, args: &[&str]) -> i32 {
@@ -188,7 +200,49 @@ fn a_shortened_download_is_recognised() {
         &format!("[app]\nid = \"{}\"\nname = \"X\"\nversion = \"1.0\"\n[[files]]\nfrom = \"dist\"\n", t.id),
     );
     let setup = t.build("1.0");
-    let bytes = fs::read(&setup).unwrap();
-    fs::write(&setup, &bytes[..bytes.len() - 100]).unwrap();
+    let package = setup.parent().unwrap().join("../Resources/installer.pack");
+    let package = if package.exists() { package } else { setup.clone() };
+    let bytes = fs::read(&package).unwrap();
+    fs::write(&package, &bytes[..bytes.len() - 100]).unwrap();
     assert_eq!(t.run(&setup, &["--silent"]), 6);
+}
+
+/// Installers for this system that were built on other systems, collected in the folder
+/// `INSTALLWERK_FOREIGN`. They are made from `examples/notes`.
+#[test]
+fn installers_from_other_systems_work() {
+    let Some(folder) = env::var_os("INSTALLWERK_FOREIGN") else { return };
+    let arch = if cfg!(target_arch = "aarch64") { "arm64" } else { "x64" };
+    let wanted =
+        if cfg!(target_os = "macos") { "-macos.".into() } else { format!("-{}-{arch}.", env::consts::OS) };
+    let mut count = 0;
+    for origin in fs::read_dir(folder).unwrap().map(|e| e.unwrap().path()) {
+        for file in fs::read_dir(&origin).unwrap().map(|e| e.unwrap().path()) {
+            if !file.to_string_lossy().contains(&wanted) {
+                continue;
+            }
+            println!("{}", file.display());
+            count += 1;
+            let t = Test { dir: tempfile::tempdir().unwrap(), id: "example.acme-notes".into() };
+            fs::create_dir(t.path("home")).unwrap();
+            #[cfg(unix)]
+            {
+                // Archives of the continuous integration do not keep rights.
+                use std::os::unix::fs::PermissionsExt;
+                fs::set_permissions(&file, PermissionsExt::from_mode(0o755)).unwrap();
+            }
+            let setup = t.unpack(&file);
+            let app = t.path("place/Acme Notes");
+            assert_eq!(t.run(&setup, &["--verify"]), 0);
+            assert_eq!(t.run(&setup, &["--silent", "--folder", app.to_str().unwrap()]), 0);
+            let program = app.join(if cfg!(windows) { "notes.cmd" } else { "notes" });
+            let out = t.command(&program, &[]);
+            assert!(String::from_utf8_lossy(&out.stdout).contains("Acme Notes 1.4.0"), "{out:?}");
+            assert!(app.join("templates/diary.md").exists() && app.join("settings.ini").exists());
+            let uninstaller = t.state().join(format!("uninstall{EXE}"));
+            assert_eq!(t.run(&uninstaller, &["--silent", "--delete-settings"]), 0);
+            assert!(!app.exists() && wait_until_gone(&t.state()));
+        }
+    }
+    assert!(count > 0, "no installer for this system was found");
 }

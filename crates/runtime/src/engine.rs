@@ -67,6 +67,8 @@ pub struct Installer<'a> {
 
 /// Name of the uninstaller in the state folder.
 pub const UNINSTALLER: &str = if cfg!(windows) { "uninstall.exe" } else { "uninstall" };
+/// Its package, where that cannot be attached to the program.
+pub const UNINSTALLER_LOOKS: &str = "uninstall.pack";
 
 /// The record of an installed program, looked up in all scopes the installer can use.
 pub fn installed(manifest: &Manifest) -> Result<Option<Record>> {
@@ -242,14 +244,23 @@ impl Installer<'_> {
             // Folders above the record come first, so that uninstalling deletes them last.
             items: journal.new_folders.iter().cloned().map(Item::Folder).chain(plan.items.clone()).collect(),
         };
+        // Inside of application bundles the package is a separate file; then the whole program is the runtime.
+        let separate = self.package.path() != self.runtime;
+        let len = if separate { u64::MAX } else { self.package.runtime_len() };
         let mut runtime = Vec::new();
         File::open(self.runtime)
-            .and_then(|f| f.take(self.package.runtime_len()).read_to_end(&mut runtime))
+            .and_then(|f| f.take(len).read_to_end(&mut runtime))
             .context("cannot read the installer")?;
-        if let Some(package) = &manifest.uninstaller {
-            runtime.extend(self.package.read(package)?);
+        let mut looks = manifest.uninstaller.as_ref().map(|p| self.package.read(p)).transpose()?;
+        if !separate {
+            runtime.extend(looks.take().unwrap_or_default());
         }
-        for (name, bytes) in [(UNINSTALLER, runtime), (RECORD_FILE, record.to_bytes())] {
+        let files = [
+            Some((UNINSTALLER, runtime)),
+            looks.map(|l| (UNINSTALLER_LOOKS, l)),
+            Some((RECORD_FILE, record.to_bytes())),
+        ];
+        for (name, bytes) in files.into_iter().flatten() {
             let path = state.join(name);
             replace(journal, &path, &bytes)?;
             crate::sys::set_executable(&path, name == UNINSTALLER)
@@ -323,6 +334,7 @@ pub fn uninstall(
     if let Err(e) = remove_file(&uninstaller).or_else(|_| crate::sys::discard_program(&uninstaller)) {
         log.write(format!("cannot delete {}: {e}", uninstaller.display()));
     }
+    let _ = remove_file(&state.join(UNINSTALLER_LOOKS));
     remove_file(&state.join(RECORD_FILE)).map_err(|e| explain(e, "delete", state))?;
     journal.remove()?;
     // Some folders could not be empty as long as the record was in them.

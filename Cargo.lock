@@ -1351,9 +1351,11 @@ name = "installwerk-builder"
 version = "0.1.0"
 dependencies = [
  "anyhow",
+ "crc32fast",
  "globset",
  "image",
  "installwerk-core",
+ "miniz_oxide 0.8.9",
  "schemars",
  "serde",
  "serde_json",

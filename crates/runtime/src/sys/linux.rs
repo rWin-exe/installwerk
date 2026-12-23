@@ -103,3 +103,8 @@ pub fn pick_folder(start: PathBuf, answer: impl FnOnce(PathBuf) + Send + 'static
         }
     });
 }
+
+/// The architecture of the computer.
+pub fn native_arch() -> installwerk_core::Arch {
+    installwerk_core::Arch::compiled()
+}

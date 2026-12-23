@@ -110,14 +110,16 @@ fn run(args: &Args) -> Result<u8> {
     Ok(code::OK)
 }
 
-/// The package is attached to the program or, inside of application bundles, a separate file.
+/// The package is attached to the program or a separate file: inside of application bundles in the folder for
+/// resources, for their uninstallers next to the program.
 fn find_package(exe: &Path) -> Result<Option<Package>> {
     if let Some(package) = Package::open(exe)? {
         return Ok(Some(package));
     }
-    let beside = exe.parent().and_then(Path::parent).map(|p| p.join("Resources/installer.pack"));
-    match beside.filter(|p| p.is_file()) {
-        Some(path) => Package::open(&path),
+    let folder = exe.parent().context("cannot find the program folder")?;
+    let places = [folder.join(engine::UNINSTALLER_LOOKS), folder.join("../Resources/installer.pack")];
+    match places.iter().find(|p| p.is_file()) {
+        Some(path) => Package::open(path),
         None => Ok(None),
     }
 }

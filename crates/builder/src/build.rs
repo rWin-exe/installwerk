@@ -4,6 +4,7 @@ use crate::{
     compile::{self, Compiled},
     files,
     load::Loaded,
+    macos,
     project::Compression,
     windows,
 };
@@ -100,7 +101,11 @@ pub fn build(
     fs::create_dir_all(folder).with_context(|| format!("cannot create {}", folder.display()))?;
     // An unfinished file must never look like a finished installer.
     let unfinished = path.with_extension("unfinished");
-    let result = write(&unfinished, &runtime, compiled, level, progress);
+    let result = if target.os == Os::Macos {
+        write_bundle(&unfinished, &runtime, compiled, level, progress)
+    } else {
+        write_program(&unfinished, &runtime, compiled, level, progress)
+    };
     let unpacked = match result {
         Ok(unpacked) => unpacked,
         Err(e) => {
@@ -112,16 +117,57 @@ pub fn build(
     Ok(Built { target, size: path.metadata()?.len(), path, unpacked })
 }
 
-fn write(
+/// Windows and Linux: one file that consists of runtime and package.
+fn write_program(
     path: &Path,
     runtime: &[u8],
     compiled: Compiled,
     level: Level,
     progress: &mut dyn FnMut(u64, u64),
 ) -> Result<u64> {
-    let file = File::create(path).with_context(|| format!("cannot write {}", path.display()))?;
-    let mut out = BufWriter::new(file);
+    let mut out = create(path)?;
     out.write_all(runtime)?;
+    let (out, total) = write_package(out, compiled, level, progress)?;
+    finish(out)?;
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        fs::set_permissions(path, PermissionsExt::from_mode(0o755))?;
+    }
+    Ok(total)
+}
+
+/// macOS: an application bundle inside of an archive.
+fn write_bundle(
+    path: &Path,
+    runtime: &[u8],
+    compiled: Compiled,
+    level: Level,
+    progress: &mut dyn FnMut(u64, u64),
+) -> Result<u64> {
+    let (app, icon) = (compiled.manifest.app.clone(), compiled.icon.clone());
+    let (package, total) = write_package(Vec::new(), compiled, level, progress)?;
+    finish(macos::bundle(create(path)?, runtime, &package, &app, icon.as_ref())?)?;
+    Ok(total)
+}
+
+fn create(path: &Path) -> Result<BufWriter<File>> {
+    let file = File::create(path).with_context(|| format!("cannot write {}", path.display()))?;
+    Ok(BufWriter::new(file))
+}
+
+fn finish(out: BufWriter<File>) -> Result<()> {
+    let file = out.into_inner().map_err(|e| anyhow!("cannot write the installer: {e}"))?;
+    file.sync_all().context("cannot write the installer")
+}
+
+/// Compresses all files. Returns the number of bytes before compression as well.
+fn write_package<W: Write>(
+    out: W,
+    compiled: Compiled,
+    level: Level,
+    progress: &mut dyn FnMut(u64, u64),
+) -> Result<(W, u64)> {
     let Compiled { mut manifest, icon, banner, groups } = compiled;
     let size = |s: &Source| match &s.content {
         Content::File(p) => p.metadata().map_or(0, |m| m.len()),
@@ -160,15 +206,7 @@ fn write(
         }
     }
     progress(total, total);
-    let out =
-        writer.finish(manifest)?.into_inner().map_err(|e| anyhow!("cannot write the installer: {e}"))?;
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt;
-        out.set_permissions(PermissionsExt::from_mode(0o755))?;
-    }
-    out.sync_all()?;
-    Ok(total)
+    Ok((writer.finish(manifest)?, total))
 }
 
 /// What the uninstaller needs to show itself in the look and the languages of the installer.
@@ -206,7 +244,8 @@ fn output_path(loaded: &Loaded, target: Platform, compiled: &Compiled) -> Result
     ensure!(!name.trim_matches(['-', '.']).is_empty(), "build.name results in an empty file name");
     let ending = match target.os {
         Os::Windows => "exe",
-        Os::Macos | Os::Linux => "run",
+        Os::Macos => "zip",
+        Os::Linux => "run",
     };
     Ok(loaded.folder.join(&build.output).join(format!("{name}.{ending}")))
 }

@@ -9,9 +9,11 @@ repository.workspace = true
 
 [dependencies]
 anyhow.workspace = true
+crc32fast = "1"
 globset = "0.4"
 image.workspace = true
 installwerk-core = { workspace = true, features = ["write"] }
+miniz_oxide = "0.8"
 schemars = "1"
 serde.workspace = true
 serde_json.workspace = true

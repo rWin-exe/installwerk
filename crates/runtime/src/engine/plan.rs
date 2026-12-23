@@ -7,7 +7,7 @@ use super::{
 use crate::{folders::Folders, sys};
 use anyhow::{Result, ensure};
 use installwerk_core::{
-    Manifest, Platform,
+    Manifest, Os, Platform,
     container::file_hash,
     manifest::Data,
     record::{Choices, Item, Record},
@@ -64,12 +64,13 @@ enum Present {
 impl Plan {
     pub fn new(manifest: &Manifest, choices: &Choices, previous: Option<&Record>) -> Result<Plan> {
         let folders = Folders::new(choices.scope, choices.folder.clone());
+        let platform = Platform::new(Os::current(), Some(sys::native_arch()));
         let mut plan = Plan::default();
         let mut needed = BTreeSet::new();
         let mut wanted: BTreeMap<PathBuf, Item> = BTreeMap::new();
 
         for entry in &manifest.entries {
-            if !entry.when.allows(Platform::current(), &choices.components, &choices.options) {
+            if !entry.when.allows(platform, &choices.components, &choices.options) {
                 continue;
             }
             let path = folders.resolve(&entry.path)?;
