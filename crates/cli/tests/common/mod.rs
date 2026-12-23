@@ -63,7 +63,16 @@ impl Test {
         }
         // Keys for updates are stored here.
         command.env("APPDATA", self.path("home"));
-        command.output().unwrap_or_else(|e| panic!("cannot start {}: {e}", program.as_ref().display()))
+        loop {
+            match command.output() {
+                Ok(output) => return output,
+                // While another test starts a program, Linux takes a new file for one that is still in use.
+                Err(e) if e.kind() == std::io::ErrorKind::ExecutableFileBusy => {
+                    std::thread::sleep(std::time::Duration::from_millis(20));
+                }
+                Err(e) => panic!("cannot start {}: {e}", program.as_ref().display()),
+            }
+        }
     }
 
     pub fn installwerk(&self, args: &[&str]) -> String {

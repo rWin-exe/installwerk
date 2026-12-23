@@ -233,7 +233,16 @@ fn launch(path: &std::path::Path) {
     } else {
         Command::new(path)
     };
-    let _ = command.stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null()).spawn();
+    command.stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null());
+    // While another program is just being started, Linux takes a new file for one that is still in use.
+    for _ in 0..50 {
+        match command.spawn() {
+            Err(e) if e.kind() == std::io::ErrorKind::ExecutableFileBusy => {
+                thread::sleep(std::time::Duration::from_millis(20));
+            }
+            _ => break,
+        }
+    }
 }
 
 /// Shows a folder in the file manager.

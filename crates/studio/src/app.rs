@@ -249,12 +249,11 @@ impl Studio {
 
     fn unsaved_question(&mut self, ctx: &Context) {
         let Some(after) = self.question.clone() else { return };
-        let p = palette(ctx);
         let name = self.editor.as_ref().map(|e| e.name()).unwrap_or_default();
         let (save, discard, cancel) = widgets::modal(ctx, "unsaved", |ui| {
             ui.spacing_mut().item_spacing.y = 10.0;
             let title = fill(t("Save the changes to {0}?"), &[&name]);
-            ui.add(Label::new(rich(&title, bold(18.0), p.text)).wrap());
+            widgets::title(ui, &title, 18.0);
             widgets::paragraph(ui, t("Otherwise they are lost."));
             ui.add_space(6.0);
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
@@ -282,7 +281,6 @@ impl Studio {
     /// Without dialogs of the system, paths are typed.
     fn typing(&mut self, ctx: &Context) {
         let Some((wish, mut text)) = self.picker.typing() else { return };
-        let p = palette(ctx);
         let title = match wish {
             Wish::New => t("Folder with your finished program"),
             Wish::Open => t("Project file"),
@@ -293,7 +291,7 @@ impl Studio {
         let exists = Path::new(text.trim()).exists();
         let (ok, cancel) = widgets::modal(ctx, "typing", |ui| {
             ui.spacing_mut().item_spacing.y = 10.0;
-            ui.add(Label::new(rich(title, bold(18.0), p.text)).wrap());
+            widgets::title(ui, title, 18.0);
             let field = Field { label: title, width: 380.0, wrong: !exists, ..Default::default() };
             widgets::text_field(ui, &mut text, field).request_focus();
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
@@ -324,7 +322,7 @@ impl Studio {
         let before = self.preferences.clone();
         let close = widgets::modal(ctx, "preferences", |ui| {
             ui.spacing_mut().item_spacing.y = 8.0;
-            ui.add(Label::new(rich(t("Preferences"), bold(18.0), p.text)));
+            widgets::title(ui, t("Preferences"), 18.0);
             ui.add_space(4.0);
             ui.add(Label::new(rich(t("Language"), bold(14.0), p.text)));
             if let Some(code) = crate::controls::segmented(ui, &LANGUAGES, lang::code()) {

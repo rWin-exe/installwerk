@@ -330,11 +330,11 @@ fn everything_that_can_be_operated_has_a_name() {
     for area in Area::ALL {
         desk.person.view.editor().unwrap().show_area(area);
         desk.think();
-        desk.person.assert_everything_has_a_name();
+        desk.person.assert_is_accessible_page();
     }
     desk.click("Text");
     desk.click("1 error, 2 warnings");
-    desk.person.assert_everything_has_a_name();
+    desk.person.assert_is_accessible();
 }
 
 #[test]

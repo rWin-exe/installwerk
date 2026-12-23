@@ -82,7 +82,7 @@ fn every_state() {
     ] {
         let mut person = person(theme, language, state);
         person.look();
-        person.assert_everything_has_a_name();
+        person.assert_is_accessible_page();
         let file = Path::new(env!("CARGO_MANIFEST_DIR")).join(format!("tests/images/{name}.png"));
         compare(&person.screen, &file);
     }

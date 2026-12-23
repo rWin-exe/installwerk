@@ -595,7 +595,7 @@ impl<H: Host> Wizard<H> {
         let (close, retry, cancel) = widgets::modal(ctx, "running", |ui| {
             ui.spacing_mut().item_spacing.y = 10.0;
             let title = self.fill(Msg::RunningTitle);
-            ui.add(egui::Label::new(widgets::rich(&title, bold(18.0), p.text)).wrap());
+            widgets::title(ui, &title, 18.0);
             widgets::paragraph(ui, self.text(Msg::RunningText));
             widgets::small(ui, &self.open_programs.join(", "), p.muted);
             ui.add_space(6.0);

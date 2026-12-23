@@ -401,7 +401,6 @@ impl Editor {
     }
 
     fn form(&mut self, ui: &mut Ui, picker: &Picker) {
-        let p = palette(ui.ctx());
         let mut build = false;
         let mut scroll = ScrollArea::vertical().id_salt(self.area).auto_shrink(false);
         if std::mem::take(&mut self.to_the_top) {
@@ -419,8 +418,7 @@ impl Editor {
                     if let Some(broken) = self.document.broken.clone() {
                         self.broken(ui, &broken);
                     }
-                    let title = ui.add(Label::new(rich(self.area.name(), bold(23.0), p.text)));
-                    title.widget_info(|| WidgetInfo::labeled(egui::Role::Heading, true, self.area.name()));
+                    widgets::title(ui, self.area.name(), 23.0);
                     controls::explanation(ui, self.area.explanation());
                     ui.add_space(18.0);
                     if self.document.broken.is_some() {

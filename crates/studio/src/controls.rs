@@ -266,9 +266,7 @@ pub fn explanation(ui: &mut Ui, text: &str) -> Response {
 
 /// Heading above a group of settings.
 pub fn title(ui: &mut Ui, text: &str, explanation_text: &str) {
-    let p = palette(ui.ctx());
-    let label = ui.add(Label::new(installwerk_ui::widgets::rich(text, bold(16.0), p.text)).wrap());
-    label.widget_info(|| WidgetInfo::labeled(Role::Heading, true, text));
+    installwerk_ui::widgets::title(ui, text, 16.0);
     if !explanation_text.is_empty() {
         ui.add_space(-2.0);
         explanation(ui, explanation_text);

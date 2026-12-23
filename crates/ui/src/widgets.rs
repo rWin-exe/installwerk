@@ -8,7 +8,7 @@ use crate::{
 use egui::{
     Align, Align2, Color32, Context, CornerRadius, CursorIcon, FontId, Id, Label, Layout, Margin, Rect,
     Response, RichText, Role, Sense, Stroke, StrokeKind, TextEdit, TextWrapMode, Ui, UiBuilder, Vec2,
-    WidgetInfo, WidgetText, pos2, vec2,
+    WidgetInfo, WidgetText, accesskit::AriaCurrent, pos2, vec2,
 };
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -116,6 +116,12 @@ pub fn link(ui: &mut Ui, text: &str) -> Response {
     }
     focus_frame(ui, &response, rect, 2);
     response.on_hover_cursor(CursorIcon::PointingHand)
+}
+
+/// A title that screen readers recognise as one.
+pub fn title(ui: &mut Ui, text: &str, size: f32) {
+    let label = ui.add(Label::new(rich(text, bold(size), palette(ui.ctx()).text)).wrap());
+    label.widget_info(|| WidgetInfo::labeled(Role::Heading, true, text));
 }
 
 /// Heading of a page with an explanation below.
@@ -382,7 +388,10 @@ pub fn step(ui: &mut Ui, text: &str, state: StepState, last: bool) {
     let p = palette(ui.ctx());
     let (rect, response) = ui.allocate_exact_size(vec2(ui.available_width(), HEIGHT), Sense::hover());
     let current = state == StepState::Current;
-    response.widget_info(|| WidgetInfo::selected(Role::Label, true, current, text));
+    response.widget_info(|| WidgetInfo::labeled(Role::Label, true, text));
+    if current {
+        ui.ctx().accesskit_node_builder(response.id, |node| node.set_aria_current(AriaCurrent::Step));
+    }
     let painter = ui.painter();
     let center = pos2(rect.left() + 9.0, rect.top() + 11.0);
     if !last {

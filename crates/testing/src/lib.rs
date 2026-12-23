@@ -131,10 +131,22 @@ impl<V: View> Person<V> {
     }
 
     /// Everything that can be operated needs a name, or people with a screen reader are lost.
-    pub fn assert_everything_has_a_name(&self) {
-        for node in self.nodes.iter().filter(|n| is_operable(n)) {
-            assert!(node.label().is_some_and(|l| !l.is_empty()), "no name: {node:?}");
+    /// What people need who hear the window instead of seeing it.
+    pub fn assert_is_accessible(&self) {
+        for node in &self.nodes {
+            if is_operable(node) {
+                assert!(node.label().is_some_and(|l| !l.is_empty()), "no name: {node:?}");
+            } else if node.role() == Role::Label {
+                assert!(node.toggled().is_none(), "macOS reads this state instead of the text: {node:?}");
+            }
         }
+    }
+
+    /// Like [`assert_is_accessible`](Self::assert_is_accessible), for a page that also says what it is about.
+    pub fn assert_is_accessible_page(&self) {
+        self.assert_is_accessible();
+        let is_title = |n: &Node| n.role() == Role::Heading && n.label().is_some_and(|l| !l.is_empty());
+        assert!(self.nodes.iter().any(is_title), "nothing tells what this is about: {:?}", self.names());
     }
 }
 

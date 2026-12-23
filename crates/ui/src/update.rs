@@ -1,7 +1,7 @@
 //! The window that offers a new version of an installed program.
 
 use crate::{
-    fonts::{self, SystemFonts, bold, regular},
+    fonts::{self, SystemFonts, regular},
     picture::Picture,
     shell::View,
     theme::{self, palette},
@@ -124,7 +124,7 @@ impl<H: Host> Updater<H> {
             State::Loading(_) | State::Started => (self.fill(Msg::NewsTitle), self.fill(Msg::NewsLoad)),
             State::Failed(message) => (self.fill(Msg::NewsFailed), message.clone()),
         };
-        ui.add(Label::new(widgets::rich(&title, bold(20.0), p.text)).wrap());
+        widgets::title(ui, &title, 20.0);
         ui.add(Label::new(widgets::rich(&text, regular(14.0), p.muted)).wrap());
         ui.add_space(12.0);
         match state {

@@ -339,11 +339,29 @@ fn a_newer_version_is_not_replaced() {
 }
 
 #[test]
-fn everything_that_can_be_operated_has_a_name() {
+fn every_page_can_be_heard() {
     for page in [Page::Welcome, Page::License, Page::Folder, Page::Components, Page::Options] {
         let mut p = person(manifest(), Purpose::Install(None));
         p.view.show(page);
         p.look();
-        p.assert_everything_has_a_name();
+        p.assert_is_accessible_page();
+    }
+    for version in ["1.0", "2.0", "3.0"] {
+        let installed = Installed { version: version.into(), choices: Choices::default() };
+        person(manifest(), Purpose::Install(Some(installed))).assert_is_accessible_page();
+    }
+    let mut p = person(manifest(), Purpose::Remove);
+    p.assert_is_accessible_page();
+    p.click("Remove");
+    p.assert_is_accessible_page();
+    let failed = Outcome::Failed { message: "The disk is full.".into(), undone: true };
+    for outcome in
+        [Outcome::Done { restart: true }, Outcome::Left(vec!["/x".into()]), Outcome::Cancelled, failed]
+    {
+        let mut p = person(manifest(), Purpose::Remove);
+        p.click("Remove");
+        p.view.host.work.result = Some(outcome);
+        p.look();
+        p.assert_is_accessible_page();
     }
 }

@@ -45,8 +45,7 @@ pub fn show(ui: &mut Ui, preferences: &Preferences, logo: Option<&Picture>) -> O
         ui.vertical(|ui| {
             ui.spacing_mut().item_spacing.y = 4.0;
             ui.add_space(8.0);
-            let title = ui.add(Label::new(rich("Installwerk Studio", bold(27.0), p.text)));
-            title.widget_info(|| WidgetInfo::labeled(egui::Role::Heading, true, "Installwerk Studio"));
+            widgets::title(ui, "Installwerk Studio", 27.0);
             let text = t("Installers for Windows, macOS and Linux, made in minutes.");
             ui.add(Label::new(rich(text, regular(14.5), p.muted)));
         });

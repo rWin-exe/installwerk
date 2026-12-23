@@ -531,8 +531,7 @@ impl<H: Host> Wizard<H> {
         icons::paint_badge(ui.painter(), icon, rect.center(), 34.0 * grown, color, on_badge);
         ui.add_space(16.0);
         ui.spacing_mut().item_spacing.y = 8.0;
-        let title = widgets::rich(&title, bold(24.0), p.text);
-        ui.add(Label::new(title).wrap());
+        widgets::title(ui, &title, 24.0);
         ui.scope(|ui| {
             ui.set_max_width(420.0);
             widgets::paragraph(ui, &text);
@@ -596,7 +595,7 @@ impl<H: Host> Wizard<H> {
                 (app.name.clone(), if short { line } else { format!("{line}\n{about}") })
             }
         };
-        ui.add(Label::new(widgets::rich(&title, bold(24.0), p.text)).wrap());
+        widgets::title(ui, &title, 24.0);
         ui.scope(|ui| {
             ui.set_max_width(400.0);
             if !text.is_empty() {
@@ -710,8 +709,7 @@ impl<H: Host> Wizard<H> {
         let close = widgets::modal(ctx, "license", |ui| {
             ui.set_width(460.0);
             ui.spacing_mut().item_spacing.y = 14.0;
-            let p = palette(ctx);
-            ui.add(Label::new(widgets::rich(self.text(Msg::LicenseTitle), bold(18.0), p.text)));
+            widgets::title(ui, self.text(Msg::LicenseTitle), 18.0);
             ScrollArea::vertical().max_height(280.0).show(ui, |ui| {
                 let text = self.manifest.license.as_ref().map_or("", |l| l.get(&self.language.code));
                 widgets::paragraph(ui, text);
