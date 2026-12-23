@@ -229,8 +229,11 @@ fn a_failing_command_undoes_everything() {
     assert!(!app.exists());
 }
 
-#[cfg(all(unix, not(target_os = "macos")))]
-fn system_state() {}
+/// On these systems everything is in the personal folder.
+#[cfg(unix)]
+fn system_state() -> Vec<String> {
+    Vec::new()
+}
 
 #[cfg(all(unix, not(target_os = "macos")))]
 fn check_present(c: &Computer, app: &Path) {
@@ -276,9 +279,6 @@ fn check_absent(c: &Computer) {
         assert!(home.join(gone).symlink_metadata().is_err(), "{gone} is still there");
     }
 }
-
-#[cfg(target_os = "macos")]
-fn system_state() {}
 
 #[cfg(target_os = "macos")]
 fn check_present(c: &Computer, app: &Path) {
