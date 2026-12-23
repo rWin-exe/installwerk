@@ -11,6 +11,7 @@ setup --silent --folder "/opt/notes" --components "+docs,-examples"
 |---|---|
 | `--silent` | Install without window and without questions. `/S` means the same. |
 | `--text` | Ask in the terminal instead of opening a window |
+| `--yes` | With `--text`: take all suggestions |
 | `--scope user\|machine` | Install just for the current user or for everyone |
 | `--folder PATH` | Installation folder |
 | `--components LIST` | `a,b` selects exactly these components, `+a,-b` changes the suggestion |
@@ -36,7 +37,14 @@ setup --silent --folder "/opt/notes" --components "+docs,-examples"
 | 4 | Administrator rights are needed |
 | 5 | Not possible on this computer: newer version installed or not enough space |
 | 6 | The file is damaged or incomplete |
+| 7 | The program is still open and did not close when asked to |
 | 10 | Success, but the computer has to be restarted |
+
+## Administrator rights
+
+Installing for everyone needs administrator rights. The window and the text mode ask for them when they are
+needed. With `--silent` nobody can be asked, so start the installer with these rights in the first place,
+for example with `sudo`.
 
 ## Log
 

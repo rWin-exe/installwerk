@@ -35,6 +35,8 @@ pub struct Args {
     pub language: Option<String>,
     pub log: Option<PathBuf>,
     pub delete_settings: bool,
+    /// Take the suggested answer to every question.
+    pub yes: bool,
 }
 
 impl Default for Args {
@@ -49,6 +51,7 @@ impl Default for Args {
             language: None,
             log: None,
             delete_settings: false,
+            yes: false,
         }
     }
 }
@@ -87,6 +90,7 @@ pub const HELP: &str = "\
 Options:
   --silent               Install without window and without questions
   --text                 Ask in the terminal instead of opening a window
+  --yes                  With --text: take all suggestions
   --scope user|machine   Install just for me or for everyone
   --folder PATH          Installation folder
   --components LIST      Components: \"a,b\" exactly these, \"+a,-b\" changes the suggestion
@@ -107,7 +111,7 @@ Options:
 
 Exit codes: 0 success, 1 failed and undone, 2 wrong command line, 3 cancelled,
 4 administrator rights needed, 5 not possible on this computer, 6 file damaged,
-10 success, but the computer has to be restarted
+7 the program is still open, 10 success, but the computer has to be restarted
 ";
 
 impl Args {
@@ -135,6 +139,12 @@ impl Args {
             match name.as_str() {
                 "--silent" | "/S" => out.mode = Mode::Silent,
                 "--text" => out.mode = Mode::Text,
+                "--yes" => {
+                    out.yes = true;
+                    if out.mode == Mode::Auto {
+                        out.mode = Mode::Text;
+                    }
+                }
                 "--scope" => {
                     out.scope = Some(match text_value(value()?)?.as_str() {
                         "user" => Scope::User,

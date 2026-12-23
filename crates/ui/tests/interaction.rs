@@ -26,6 +26,8 @@ struct Fake {
     jobs: Vec<Job>,
     work: Work,
     launched: bool,
+    open: Vec<String>,
+    closed: bool,
     cancelled: bool,
 }
 
@@ -54,6 +56,15 @@ impl Host for Fake {
     }
     fn work(&self) -> Work {
         self.work.clone()
+    }
+    fn open_programs(&mut self) -> Vec<String> {
+        std::mem::take(&mut self.open)
+    }
+    fn close_programs(&mut self, _: &Context) {
+        self.closed = true;
+    }
+    fn is_closing(&self) -> bool {
+        false
     }
     fn launch(&mut self) {
         self.launched = true;
@@ -264,6 +275,26 @@ fn stopping_needs_a_confirmation() {
     p.click("Cancel");
     p.click("Yes");
     assert!(p.wizard.host.cancelled);
+}
+
+#[test]
+fn open_programs_are_closed_only_after_asking() {
+    let installed =
+        || Purpose::Install(Some(Installed { version: "1.0".into(), choices: Choices::default() }));
+    let mut p = Person::new(manifest(), installed());
+    p.wizard.host.open = vec!["notes".into()];
+    p.click("Update");
+    assert!(p.sees("Notes is still open"));
+    assert!(p.wizard.host.jobs.is_empty() && !p.wizard.host.closed);
+    p.click("Close it for me");
+    assert!(p.wizard.host.closed);
+    assert_eq!(p.wizard.host.jobs.len(), 1, "continues by itself afterwards");
+
+    let mut p = Person::new(manifest(), installed());
+    p.wizard.host.open = vec!["notes".into()];
+    p.click("Update");
+    p.click("Cancel");
+    assert!(p.sees("Update Notes") && p.wizard.host.jobs.is_empty());
 }
 
 #[test]

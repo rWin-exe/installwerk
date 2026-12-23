@@ -196,32 +196,55 @@ pub fn has_search_path(folder: &Path, everyone: bool) -> bool {
 }
 
 pub fn add_search_path(folder: &Path, everyone: bool) -> Result<()> {
-    change_search_path(everyone, |parts| {
-        if !parts.iter().any(|p| same_folder(p, folder)) {
-            parts.push(folder.to_string_lossy().into_owned());
-        }
-    })
+    if has_search_path(folder, everyone) {
+        return Ok(());
+    }
+    change_search_path(everyone, |path| with_folder(path, &folder.to_string_lossy()))
 }
 
 pub fn remove_search_path(folder: &Path, everyone: bool) -> Result<()> {
-    change_search_path(everyone, |parts| parts.retain(|p| !same_folder(p, folder)))
+    change_search_path(everyone, |path| {
+        path.split(';').filter(|p| !same_folder(p, folder)).collect::<Vec<_>>().join(";")
+    })
+}
+
+/// Appends a folder in such a way that removing it restores exactly the old text.
+fn with_folder(path: &str, folder: &str) -> String {
+    match path {
+        "" => folder.to_owned(),
+        _ if path.ends_with(';') => format!("{path}{folder};"),
+        _ => format!("{path};{folder}"),
+    }
 }
 
 /// Keeps the type of the value, because entries such as `%SystemRoot%` only work with the right one.
-fn change_search_path(everyone: bool, change: impl FnOnce(&mut Vec<String>)) -> Result<()> {
+fn change_search_path(everyone: bool, change: impl FnOnce(&str) -> String) -> Result<()> {
     let key = environment_key(everyone);
     let old = read_value(key, "Path");
-    let text = old.as_ref().map(RawValue::text).unwrap_or_default();
-    let mut parts: Vec<String> =
-        text.split(';').filter(|p| !p.trim().is_empty()).map(str::to_owned).collect();
-    let before = parts.clone();
-    change(&mut parts);
-    if parts == before {
+    let before = old.as_ref().map(RawValue::text).unwrap_or_default();
+    let after = change(&before);
+    if after == before {
         return Ok(());
     }
-    if parts.is_empty() {
+    if after.is_empty() {
         return delete_value(key, "Path");
     }
-    let data = Value::Text(parts.join(";")).raw().data;
+    let data = Value::Text(after).raw().data;
     write_raw_value(key, "Path", &RawValue { kind: old.map_or(REG_EXPAND_SZ, |o| o.kind), data })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_search_path_is_restored_exactly() {
+        for old in ["", "C:\\a", "C:\\a;C:\\b", "C:\\a;C:\\b;", "C:\\a;;%X%"] {
+            let new = with_folder(old, "C:\\new one");
+            assert!(new.split(';').any(|p| same_folder(p, Path::new("c:\\NEW one\\"))), "{new}");
+            let folder = Path::new("C:\\new one");
+            let back: Vec<&str> = new.split(';').filter(|p| !same_folder(p, folder)).collect();
+            assert_eq!(back.join(";"), old);
+        }
+    }
 }

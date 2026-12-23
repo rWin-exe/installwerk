@@ -98,6 +98,7 @@
   "error_in_use": "{path} is being used by another program. Close it and try again.",
   "error_occupied": "{path} already exists and does not belong to this program.",
   "error_admin": "Administrator rights are needed for this.",
+  "admin_prompt": "{name} Setup needs administrator rights to install the program for everyone.",
   "error_system": "This program needs {needed}, but this computer runs {found}.",
   "running_title": "{name} is still open",
   "running_text": "Please save your work and close the program before you continue.",

@@ -455,7 +455,7 @@ pub fn refresh(items: &[Item]) {
                 folder(2).map(|f| ("update-mime-database", vec![], f))
             }
             Some("png") if path.components().any(|c| c.as_os_str() == "hicolor") => {
-                folder(4).map(|f| ("gtk-update-icon-cache", vec!["-q".into(), "-t".to_owned()], f))
+                folder(3).map(|f| ("gtk-update-icon-cache", vec!["-q".into(), "-t".to_owned()], f))
             }
             // Some desktops start icons only after they have been marked as trusted.
             Some("desktop") if path.is_file() && !path.starts_with("/etc") => {
@@ -473,20 +473,29 @@ pub fn refresh(items: &[Item]) {
         }
         done.push(task);
     }
-    // These programs leave their results in our folders, which would then stay forever.
-    for folder in items.iter().rev().filter_map(|i| if let Item::Folder(p) = i { Some(p) } else { None }) {
-        if folder.ends_with("mime") {
-            // One folder for each kind of file; only those without contents can be deleted.
-            for kind in ["application", "audio", "font", "image", "message", "model", "text", "video"] {
-                let _ = std::fs::remove_dir(folder.join(kind));
-            }
+}
+
+/// The programs above leave their results in our folders, which would then stay forever.
+pub fn remove_caches(items: &[Item]) {
+    for folder in items.iter().filter_map(|i| if let Item::Folder(p) = i { Some(p) } else { None }) {
+        if !["applications", "mime", "hicolor"].iter().any(|name| folder.ends_with(name)) {
+            continue;
+        }
+        // One folder for each kind of file; only those without contents can be deleted.
+        for kind in ["application", "audio", "font", "image", "message", "model", "text", "video"] {
+            let _ = std::fs::remove_dir(folder.join(kind));
         }
         let entries: Vec<_> = std::fs::read_dir(folder).into_iter().flatten().flatten().collect();
-        if entries.iter().all(|e| CACHES.contains(&e.file_name().to_string_lossy().as_ref())) {
-            for entry in entries {
+        // As long as there is anything else, the results are still needed.
+        let others = entries.iter().any(|e| {
+            let name = e.file_name();
+            name != "packages" && !CACHES.contains(&name.to_string_lossy().as_ref())
+        });
+        let packages = std::fs::read_dir(folder.join("packages")).is_ok_and(|mut d| d.next().is_some());
+        if !others && !packages {
+            for entry in entries.iter().filter(|e| e.path().is_file()) {
                 let _ = std::fs::remove_file(entry.path());
             }
-            let _ = std::fs::remove_dir(folder);
         }
     }
 }
@@ -527,6 +536,20 @@ pub fn processes() -> Vec<(u32, PathBuf)> {
             Some((id, text.strip_suffix(" (deleted)").map_or(path.clone(), PathBuf::from)))
         })
         .collect()
+}
+
+/// Starts the engine with administrator rights. The desktop asks for the password.
+pub fn run_as_admin(exe: &Path, address: &str, _: &str) -> Result<Elevated> {
+    use std::process::{Command, Stdio};
+    let mut command = Command::new("pkexec");
+    command
+        .arg(exe)
+        .args(["--engine", address])
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null());
+    let child = command.spawn().map_err(|_| crate::engine::reason::Reason::NeedsAdmin)?;
+    Ok(Elevated(child))
 }
 
 #[cfg(test)]

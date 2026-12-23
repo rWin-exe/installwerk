@@ -28,6 +28,8 @@ struct Fake {
     work: Work,
     jobs: Vec<Job>,
     launched: bool,
+    open: Vec<String>,
+    closed: bool,
 }
 
 impl Host for Fake {
@@ -58,6 +60,15 @@ impl Host for Fake {
     }
     fn work(&self) -> Work {
         self.work.clone()
+    }
+    fn open_programs(&mut self) -> Vec<String> {
+        std::mem::take(&mut self.open)
+    }
+    fn close_programs(&mut self, _: &Context) {
+        self.closed = true;
+    }
+    fn is_closing(&self) -> bool {
+        false
     }
     fn launch(&mut self) {
         self.launched = true;
@@ -241,6 +252,19 @@ fn updating_and_maintaining() {
     Scene::new(manifest(), installed("1.4.0"), Theme::Light, 1.0, "en").compare("installed-light-en");
     Scene::new(manifest(), installed("2.0"), Theme::Dark, 1.0, "en").compare("newer-dark-en");
     Scene::new(manifest(), Purpose::Remove, Theme::Light, 1.0, "de").compare("remove-light-de");
+}
+
+#[test]
+fn questions_in_between() {
+    let mut scene = Scene::new(manifest(), installed("1.3.2"), Theme::Light, 1.0, "en");
+    scene.wizard.ask_about(vec!["notes".into()]);
+    scene.compare("running-light-en");
+    let mut scene = Scene::new(manifest(), fresh(), Theme::Dark, 1.0, "de");
+    scene.wizard.host.work = Work { stage: Stage::Files, fraction: 0.3, result: None };
+    scene.wizard.show(Page::Progress);
+    scene.settle();
+    assert!(!scene.wizard.close_requested());
+    scene.compare("cancel-dark-de");
 }
 
 #[test]

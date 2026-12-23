@@ -22,10 +22,11 @@ use plan::{Plan, PlannedFile};
 use reason::{Reason, explain};
 use std::{
     cmp::Ordering,
+    collections::BTreeSet,
     fs::{self, File},
     io::{Read, Write},
     path::{Path, PathBuf},
-    time::SystemTime,
+    time::{Duration, Instant, SystemTime},
 };
 
 /// The connection to the user interface.
@@ -140,10 +141,11 @@ impl Installer<'_> {
                 let left = journal.finish(self.log)?;
                 self.remove_old_items(&plan, &old, &choices.folder);
                 // The system updates its lists only as long as the folders exist.
-                crate::sys::refresh(&[old, plan.items].concat());
-                for folder in &plan.old_folders {
-                    let _ = fs::remove_dir(folder);
-                }
+                let touched = [old, plan.items].concat();
+                crate::sys::refresh(&touched);
+                remove_folders(plan.old_folders.iter());
+                crate::sys::remove_caches(&touched);
+                remove_folders(plan.old_folders.iter());
                 self.log.write("finished");
                 Ok(Done { restart: !left.is_empty() })
             }
@@ -209,15 +211,12 @@ impl Installer<'_> {
         }
 
         self.observer.stage(Stage::System);
+        // Keys that an earlier version created are still ours. They come before the values, so that
+        // uninstalling deletes them after the values.
+        plan.items.extend(owned.iter().filter(|i| matches!(i, Item::RegistryKey(_))).cloned());
         for action in &actions {
             action.apply(journal, &mut plan.items, owned, self.log)?;
             self.checkpoint()?;
-        }
-        // Keys that an earlier version created are still ours.
-        for item in previous.iter().flat_map(|r| &r.items) {
-            if matches!(item, Item::RegistryKey(_)) && !plan.items.contains(item) {
-                plan.items.push(item.clone());
-            }
         }
         for change in &changes {
             if let journal::Change::Aside { path, backup } = change
@@ -246,6 +245,10 @@ impl Installer<'_> {
             if let Err(e) = action::remove(item, folder, self.log) {
                 self.log.write(format!("not removed: {e:#}"));
             }
+        }
+        // Keys that are empty now; all others stay as they are.
+        for item in old.iter().rev().filter(|i| matches!(i, Item::RegistryKey(_))) {
+            let _ = action::remove(item, folder, self.log);
         }
     }
 
@@ -353,6 +356,13 @@ fn commands(setting: &Setting, before: bool) -> Result<Vec<Action>> {
     .collect()
 }
 
+/// Deletes folders that are empty. Those with files of the user stay.
+fn remove_folders<'a>(folders: impl Iterator<Item = &'a PathBuf>) {
+    for folder in folders {
+        let _ = fs::remove_dir(folder);
+    }
+}
+
 /// Moves an existing file out of the way.
 fn put_aside(path: &Path, backup: Option<&Path>) -> Result<()> {
     match backup {
@@ -372,6 +382,42 @@ fn replace(journal: &mut Journal, path: &Path, bytes: &[u8]) -> Result<()> {
         journal.announce([journal::Change::NewFile(path.to_owned())])?;
     }
     retry(|| fs::write(path, bytes)).map_err(|e| explain(e, "write", path))
+}
+
+/// Programs of an installed version that are still open. Only the exact file counts, never a similar name.
+pub fn open_programs(record: &Record) -> Vec<(u32, PathBuf)> {
+    let key = |p: &Path| {
+        let text = p.to_string_lossy().into_owned();
+        if cfg!(windows) { text.to_lowercase() } else { text }
+    };
+    let files: BTreeSet<String> =
+        record.items.iter().filter_map(|i| if let Item::File(p) = i { Some(key(p)) } else { None }).collect();
+    let own = std::process::id();
+    crate::sys::processes()
+        .into_iter()
+        .filter(|(id, path)| *id != own && files.contains(&key(path)))
+        .collect()
+}
+
+/// Asks open programs to close and waits. With `force` they are ended if they do not react.
+pub fn close_programs(record: &Record, force: bool, log: &Log) -> bool {
+    for by_force in [false, true] {
+        for (id, path) in open_programs(record) {
+            log.write(format!("closing {} ({id}), by force: {by_force}", path.display()));
+            crate::sys::end_process(id, by_force);
+        }
+        let start = Instant::now();
+        while start.elapsed() < Duration::from_secs(if by_force { 5 } else { 10 }) {
+            if open_programs(record).is_empty() {
+                return true;
+            }
+            std::thread::sleep(Duration::from_millis(100));
+        }
+        if !force {
+            break;
+        }
+    }
+    false
 }
 
 /// Removes an installed program. Nothing stops this halfway: whatever cannot be deleted is returned.
@@ -416,12 +462,11 @@ pub fn uninstall(
     remove_file(&state.join(RECORD_FILE)).map_err(|e| explain(e, "delete", state))?;
     journal.remove()?;
     crate::sys::refresh(&record.items);
-    // Folders with files of the user are not empty and stay.
-    for item in record.items.iter().rev() {
-        if let Item::Folder(path) = item {
-            let _ = fs::remove_dir(path);
-        }
-    }
+    let folders =
+        || record.items.iter().rev().filter_map(|i| if let Item::Folder(p) = i { Some(p) } else { None });
+    remove_folders(folders());
+    crate::sys::remove_caches(&record.items);
+    remove_folders(folders());
     observer.progress(total, total);
     log.write("finished");
     Ok(left)

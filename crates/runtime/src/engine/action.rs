@@ -194,8 +194,12 @@ impl Action {
                 }
             }
         }
+        let item = self.item();
+        if let Some(path) = item.as_ref().and_then(Item::path) {
+            sys::give_to_user(path);
+        }
         // Commands come first when uninstalling, because they need the files.
-        items.extend(self.item());
+        items.extend(item);
         Ok(())
     }
 }

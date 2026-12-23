@@ -3,7 +3,7 @@
 use std::{
     ffi::OsString,
     os::windows::{ffi::OsStringExt, process::CommandExt},
-    path::{Path, PathBuf},
+    path::PathBuf,
 };
 use windows_sys::{
     Win32::{
@@ -25,8 +25,8 @@ pub fn hide_window(command: &mut std::process::Command) {
     command.creation_flags(CREATE_NO_WINDOW);
 }
 
-/// Programs that are running and whose file is inside of a folder.
-pub fn running_in(folder: &Path) -> Vec<(u32, PathBuf)> {
+/// All running programs whose file can be seen.
+pub fn processes() -> Vec<(u32, PathBuf)> {
     let mut ids = vec![0u32; 4096];
     let mut size = 0;
     // SAFETY: the buffer has the announced size.
@@ -34,12 +34,7 @@ pub fn running_in(folder: &Path) -> Vec<(u32, PathBuf)> {
         return Vec::new();
     }
     ids.truncate(size as usize / size_of::<u32>());
-    let folder = folder.to_string_lossy().to_lowercase() + "\\";
-    ids.into_iter()
-        .filter(|id| *id != 0 && *id != std::process::id())
-        .filter_map(|id| Some((id, file_of(id)?)))
-        .filter(|(_, path)| path.to_string_lossy().to_lowercase().starts_with(&folder))
-        .collect()
+    ids.into_iter().filter(|id| *id != 0).filter_map(|id| Some((id, file_of(id)?))).collect()
 }
 
 fn file_of(id: u32) -> Option<PathBuf> {

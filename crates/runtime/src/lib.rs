@@ -2,6 +2,7 @@
 
 pub mod app;
 pub mod args;
+pub mod elevate;
 pub mod engine;
 pub mod folders;
 pub mod gui;

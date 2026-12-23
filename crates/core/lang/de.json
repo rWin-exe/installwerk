@@ -98,6 +98,7 @@
   "error_in_use": "{path} wird gerade von einem anderen Programm benutzt. Schließe es und versuche es erneut.",
   "error_occupied": "{path} existiert bereits und gehört nicht zu diesem Programm.",
   "error_admin": "Dafür sind Administratorrechte nötig.",
+  "admin_prompt": "Das Setup von {name} benötigt Administratorrechte, um das Programm für alle zu installieren.",
   "error_system": "Dieses Programm benötigt {needed}, auf diesem Computer läuft {found}.",
   "running_title": "{name} ist noch geöffnet",
   "running_text": "Bitte speichere deine Arbeit und schließe das Programm, bevor du fortfährst.",

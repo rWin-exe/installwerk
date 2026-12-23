@@ -6,6 +6,7 @@ use std::{
     env, fs,
     path::{Path, PathBuf},
     process::Command,
+    sync::Mutex,
 };
 use tempfile::TempDir;
 
@@ -150,6 +151,9 @@ args = ["{app}/ran.txt"]
 undo = { run = "notes", args = ["{app}/ran.txt", "delete"] }
 "#;
 
+/// The tests look at the whole system, so only one of them may change it at a time.
+static ALONE: Mutex<()> = Mutex::new(());
+
 fn computer(name: &str, scope: &'static str) -> Computer {
     let id = format!("installwerk-test-{name}-{}", std::process::id());
     let c = Computer { dir: tempfile::tempdir().unwrap(), id, scope };
@@ -173,6 +177,7 @@ fn computer(name: &str, scope: &'static str) -> Computer {
 
 #[test]
 fn everything_appears_and_disappears() {
+    let _alone = ALONE.lock().unwrap_or_else(|e| e.into_inner());
     let c = computer("system", "user");
     let home = c.path("home");
     let before = (snapshot(&home), system_state());
@@ -210,6 +215,7 @@ fn everything_appears_and_disappears() {
 /// If a command fails, nothing of all this remains.
 #[test]
 fn a_failing_command_undoes_everything() {
+    let _alone = ALONE.lock().unwrap_or_else(|e| e.into_inner());
     let c = computer("failing", "user");
     let home = c.path("home");
     let before = (snapshot(&home), system_state());
@@ -313,7 +319,9 @@ fn system_state() -> Vec<String> {
     vec![
         query(&["HKCU\\Environment"]),
         query(&["HKCU\\Software\\Acme", "/s"]),
-        query(&["HKCU\\Software\\Classes", "/s", "/f", "acme"]),
+        ["acme-notes-test", ".acmenote"]
+            .map(|k| query(&[&format!("HKCU\\Software\\Classes\\{k}"), "/s"]))
+            .concat(),
         programs.lines().filter(|l| !l.contains("InstallDate")).collect::<Vec<_>>().join("\n"),
     ]
 }

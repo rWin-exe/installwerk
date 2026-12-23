@@ -150,6 +150,7 @@ messages! {
     ErrorInUse "error_in_use"
     ErrorOccupied "error_occupied"
     ErrorAdmin "error_admin"
+    AdminPrompt "admin_prompt"
     ErrorSystem "error_system"
     RunningTitle "running_title"
     RunningText "running_text"

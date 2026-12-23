@@ -280,6 +280,9 @@ pub fn refresh(items: &[Item]) {
     }
 }
 
+/// Only needed on Linux.
+pub fn remove_caches(_: &[Item]) {}
+
 #[cfg(test)]
 mod tests {
     use super::*;

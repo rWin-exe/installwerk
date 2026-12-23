@@ -10,20 +10,39 @@ use std::{
 
 pub struct Log {
     path: PathBuf,
-    file: Mutex<Option<File>>,
+    target: Mutex<Target>,
+}
+
+enum Target {
+    File(File),
+    /// Another process writes the file.
+    Remote(Box<dyn Fn(&str) + Send>),
+    Nowhere,
 }
 
 impl Log {
     /// Starts a new log. A file that cannot be created is no reason to stop.
     pub fn create(path: PathBuf) -> Log {
-        let file =
-            path.parent().map(std::fs::create_dir_all).transpose().and_then(|_| File::create(&path)).ok();
-        Log { path, file: Mutex::new(file) }
+        let file = path.parent().map(std::fs::create_dir_all).transpose().and_then(|_| File::create(&path));
+        let target = Mutex::new(file.map_or(Target::Nowhere, Target::File));
+        Log { path, target }
     }
 
-    /// The usual place: one log per program in the folder for temporary files.
+    /// A log that another process writes.
+    pub fn remote(send: impl Fn(&str) + Send + 'static) -> Log {
+        Log { path: PathBuf::new(), target: Mutex::new(Target::Remote(Box::new(send))) }
+    }
+
+    /// The usual place: one log per program in the folder for temporary files. Administrators use a folder
+    /// where nobody else can prepare anything.
     pub fn default_path(id: &str) -> PathBuf {
-        std::env::temp_dir().join(format!("{id}-setup.log"))
+        let shared = if cfg!(target_os = "macos") { "/Library/Logs" } else { "/var/log" };
+        let folder = if cfg!(unix) && crate::sys::is_admin() && Path::new(shared).is_dir() {
+            PathBuf::from(shared)
+        } else {
+            std::env::temp_dir()
+        };
+        folder.join(format!("{id}-setup.log"))
     }
 
     pub fn path(&self) -> &Path {
@@ -31,8 +50,12 @@ impl Log {
     }
 
     pub fn write(&self, text: impl AsRef<str>) {
-        if let Some(file) = self.file.lock().unwrap_or_else(|e| e.into_inner()).as_mut() {
-            let _ = writeln!(file, "{} {}", timestamp(SystemTime::now()), text.as_ref());
+        match &mut *self.target.lock().unwrap_or_else(|e| e.into_inner()) {
+            Target::File(file) => {
+                let _ = writeln!(file, "{} {}", timestamp(SystemTime::now()), text.as_ref());
+            }
+            Target::Remote(send) => send(text.as_ref()),
+            Target::Nowhere => {}
         }
     }
 }

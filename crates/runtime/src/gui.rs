@@ -2,6 +2,7 @@
 
 use crate::{
     app::default_folder,
+    elevate::{self, Answer, Order},
     engine::{self, Failed, Installer, Observer, reason::Reason, reason::size},
     folders::Folders,
     log::Log,
@@ -127,6 +128,7 @@ struct Real {
     problems: RefCell<BTreeMap<(PathBuf, bool), Option<Reason>>>,
     space: RefCell<BTreeMap<PathBuf, Option<u64>>>,
     picked: Arc<Mutex<Option<PathBuf>>>,
+    closing: Arc<AtomicBool>,
 }
 
 /// Progress and result of the thread that does the work.
@@ -178,6 +180,7 @@ impl Real {
             problems: RefCell::default(),
             space: RefCell::default(),
             picked: Arc::default(),
+            closing: Arc::default(),
         }
     }
 }
@@ -244,6 +247,33 @@ impl Host for Real {
         self.shared.work.lock().unwrap_or_else(|e| e.into_inner()).clone()
     }
 
+    fn open_programs(&mut self) -> Vec<String> {
+        let Some(record) = &self.session.previous else { return Vec::new() };
+        let mut names: Vec<String> = engine::open_programs(record)
+            .iter()
+            .filter_map(|(_, path)| Some(path.file_stem()?.to_string_lossy().into_owned()))
+            .collect();
+        names.sort();
+        names.dedup();
+        names
+    }
+
+    fn close_programs(&mut self, ctx: &Context) {
+        let (session, closing, ctx) = (Arc::clone(&self.session), Arc::clone(&self.closing), ctx.clone());
+        closing.store(true, Ordering::Relaxed);
+        thread::spawn(move || {
+            if let Some(record) = &session.previous {
+                engine::close_programs(record, true, &session.log);
+            }
+            closing.store(false, Ordering::Relaxed);
+            ctx.request_repaint();
+        });
+    }
+
+    fn is_closing(&self) -> bool {
+        self.closing.load(Ordering::Relaxed)
+    }
+
     fn launch(&mut self) {
         let folders = Folders::new(self.choices.scope, self.choices.folder.clone());
         let main = self.session.package.manifest.app.main.as_deref();
@@ -272,6 +302,22 @@ fn work(session: &Session, shared: &Shared, job: Job, language: &Language) -> Ou
         session.log.write(format!("failed: {error:#}"));
         Outcome::Failed { message: describe(error, manifest, language), undone }
     };
+    let machine = |scope| scope == Scope::Machine && !sys::is_admin();
+    let order = match &job {
+        Job::Install(choices) if machine(choices.scope) => Some(Order::Install(choices.clone())),
+        Job::Remove { delete_settings }
+            if session.previous.as_ref().is_some_and(|r| machine(r.choices.scope)) =>
+        {
+            Some(Order::Remove { delete_settings: *delete_settings, language: language.code.clone() })
+        }
+        _ => None,
+    };
+    if let Some(order) = order {
+        return match as_admin(session, shared, &order, language) {
+            Ok(outcome) => outcome,
+            Err(e) => failed(&e, true),
+        };
+    }
     match job {
         Job::Install(choices) => {
             let installer = Installer {
@@ -298,6 +344,28 @@ fn work(session: &Session, shared: &Shared, job: Job, language: &Language) -> Ou
             }
         }
     }
+}
+
+/// Lets the engine work in a process with administrator rights.
+fn as_admin(
+    session: &Session,
+    shared: &Shared,
+    order: &Order,
+    language: &Language,
+) -> anyhow::Result<Outcome> {
+    let prompt = language.fill(Msg::AdminPrompt, &[("name", &session.package.manifest.app.name)]);
+    let mut observe = |answer| match answer {
+        Answer::Stage(stage) => shared.stage(stage),
+        Answer::Progress { done, total } => shared.progress(done, total),
+        Answer::Log(line) => session.log.write(line),
+        _ => {}
+    };
+    Ok(match elevate::run(&session.exe, order, &prompt, &|| shared.cancelled(), &mut observe)? {
+        Answer::Done { restart } => Outcome::Done { restart },
+        Answer::Left(paths) => Outcome::Left(paths.iter().map(|p| p.display().to_string()).collect()),
+        Answer::Failed { message, undone } => Outcome::Failed { message, undone },
+        _ => Outcome::Cancelled,
+    })
 }
 
 /// Looks for reasons why a folder cannot be used, before anything is started.
@@ -338,5 +406,6 @@ fn message(reason: &Reason, manifest: &Manifest, language: &Language) -> String 
         Reason::Occupied(p) => language.fill(Msg::ErrorOccupied, &[("path", &path(p))]),
         Reason::Folder(_) => language.get(Msg::ErrorFolder).to_owned(),
         Reason::NeedsAdmin => language.get(Msg::ErrorAdmin).to_owned(),
+        Reason::Running(_) => language.fill(Msg::RunningTitle, &[("name", &manifest.app.name)]),
     }
 }

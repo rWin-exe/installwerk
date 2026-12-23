@@ -41,6 +41,12 @@ pub trait Host {
     fn start(&mut self, job: Job, ctx: &Context);
     fn cancel(&mut self);
     fn work(&self) -> Work;
+    /// Names of programs that have to be closed before anything can be changed.
+    fn open_programs(&mut self) -> Vec<String>;
+    /// Closes them in the background, if necessary by force.
+    fn close_programs(&mut self, ctx: &Context);
+    /// Whether that is still going on.
+    fn is_closing(&self) -> bool;
     /// Opens the installed program.
     fn launch(&mut self);
     fn show_log(&mut self);
@@ -121,6 +127,9 @@ pub struct Wizard<H> {
     start_now: bool,
     delete_settings: bool,
     asking: bool,
+    /// Programs that are in the way, while asking what to do about them.
+    open_programs: Vec<String>,
+    closing: bool,
     reading: bool,
     finished: bool,
     outcome: Option<Outcome>,
@@ -196,6 +205,8 @@ impl<H: Host> Wizard<H> {
             start_now: true,
             delete_settings: false,
             asking: false,
+            open_programs: Vec::new(),
+            closing: false,
             reading: false,
             finished: false,
             outcome: None,
@@ -223,6 +234,11 @@ impl<H: Host> Wizard<H> {
     pub fn show(&mut self, page: Page) {
         self.page = page;
         self.customize = matches!(page, Page::Folder | Page::Components | Page::Options);
+    }
+
+    /// Shows the question about open programs; for the preview and for tests.
+    pub fn ask_about(&mut self, programs: Vec<String>) {
+        self.open_programs = programs;
     }
 
     pub fn page(&self) -> Page {
@@ -322,6 +338,10 @@ impl<H: Host> Wizard<H> {
     fn go_on(&mut self, ctx: &Context) {
         let next = self.pages().get(self.position() + 1).copied().unwrap_or(Page::Result);
         if next == Page::Progress {
+            self.open_programs = self.host.open_programs();
+            if !self.open_programs.is_empty() {
+                return;
+            }
             self.start(ctx);
         }
         self.page = next;
@@ -471,6 +491,48 @@ impl<H: Host> Wizard<H> {
         }
     }
 
+    /// Asks to close programs that are in the way.
+    fn running_question(&mut self, ctx: &Context) {
+        if self.open_programs.is_empty() {
+            return;
+        }
+        let p = palette(ctx);
+        let closing = self.host.is_closing();
+        let (close, retry, cancel) = widgets::modal(ctx, "running", |ui| {
+            ui.spacing_mut().item_spacing.y = 10.0;
+            let title = self.fill(Msg::RunningTitle);
+            ui.add(egui::Label::new(widgets::rich(&title, bold(18.0), p.text)).wrap());
+            widgets::paragraph(ui, self.text(Msg::RunningText));
+            widgets::small(ui, &self.open_programs.join(", "), p.muted);
+            ui.add_space(6.0);
+            if closing {
+                widgets::progress(ui, None, self.text(Msg::RunningClose));
+                return (false, false, false);
+            }
+            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                let retry = widgets::button(ui, Kind::Primary, self.text(Msg::Retry)).clicked();
+                let close = widgets::button(ui, Kind::Secondary, self.text(Msg::RunningClose)).clicked();
+                let cancel = ui
+                    .with_layout(Layout::left_to_right(Align::Center), |ui| {
+                        widgets::link(ui, self.text(Msg::Cancel)).clicked()
+                    })
+                    .inner;
+                (close, retry, cancel)
+            })
+            .inner
+        });
+        if close {
+            self.host.close_programs(ctx);
+            self.closing = true;
+        } else if cancel || (!closing && ctx.input(|i| i.key_pressed(Key::Escape))) {
+            self.open_programs.clear();
+        } else if retry || (self.closing && !self.host.is_closing()) {
+            self.closing = false;
+            self.open_programs.clear();
+            self.go_on(ctx);
+        }
+    }
+
     /// Ends the wizard and does what was asked for on the last page.
     fn finish(&mut self) {
         if matches!(self.outcome, Some(Outcome::Done { restart: false }))
@@ -500,6 +562,7 @@ impl<H: Host> View for Wizard<H> {
         }
         self.contents(ui);
         self.cancel_question(&ui.ctx().clone());
+        self.running_question(&ui.ctx().clone());
     }
 
     fn close_requested(&mut self) -> bool {

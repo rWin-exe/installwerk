@@ -247,6 +247,9 @@ pub fn refresh(items: &[Item]) {
     }
 }
 
+/// Only needed on Linux.
+pub fn remove_caches(_: &[Item]) {}
+
 /// The person in front of the screen.
 pub fn console_user() -> Option<u32> {
     use std::os::unix::fs::MetadataExt;
@@ -269,4 +272,19 @@ pub fn processes() -> Vec<(u32, PathBuf)> {
             (len > 0).then(|| (id as u32, PathBuf::from(OsStr::from_bytes(&buffer[..len as usize]))))
         })
         .collect()
+}
+
+/// Starts the engine with administrator rights. The system asks for the password.
+pub fn run_as_admin(exe: &Path, address: &str, prompt: &str) -> Result<Elevated> {
+    use std::process::{Command, Stdio};
+    let quoted = |s: &str| format!("\"{}\"", s.replace('\\', "\\\\").replace('"', "\\\""));
+    let script = format!(
+        "do shell script (quoted form of {}) & \" --engine \" & (quoted form of {}) with prompt {} with administrator privileges",
+        quoted(&exe.to_string_lossy()),
+        quoted(address),
+        quoted(prompt)
+    );
+    let mut command = Command::new("/usr/bin/osascript");
+    command.args(["-e", &script]).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null());
+    Ok(Elevated(command.spawn().context("cannot ask for administrator rights")?))
 }

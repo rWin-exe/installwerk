@@ -2,6 +2,7 @@
 
 use crate::{
     args::{Action, Args, HELP, Mode},
+    elevate,
     engine::{self, Failed, Installer, Observer, reason::Reason, reason::size},
     folders::Folders,
     gui::{self, NoWindow, Session},
@@ -32,11 +33,18 @@ pub mod code {
     pub const NEEDS_ADMIN: u8 = 4;
     pub const IMPOSSIBLE: u8 = 5;
     pub const DAMAGED: u8 = 6;
+    pub const RUNNING: u8 = 7;
     pub const RESTART: u8 = 10;
 }
 
 pub fn main() -> u8 {
     sys::prepare_process();
+    // Internal, see `elevate`.
+    let mut raw = std::env::args().skip(1);
+    if raw.next().as_deref() == Some("--engine") {
+        let exe = std::env::current_exe().unwrap_or_default();
+        return elevate::serve(&raw.next().unwrap_or_default(), find_package(&exe).ok().flatten(), &exe);
+    }
     let args = match Args::parse(std::env::args_os().skip(1)) {
         Ok(args) => args,
         Err(message) => {
@@ -61,6 +69,7 @@ fn exit_code(error: &Error) -> u8 {
     match error.downcast_ref() {
         Some(Reason::Cancelled) => code::CANCELLED,
         Some(Reason::NeedsAdmin) => code::NEEDS_ADMIN,
+        Some(Reason::Running(_)) => code::RUNNING,
         Some(Reason::Newer(_) | Reason::Space { .. }) => code::IMPOSSIBLE,
         _ => code::FAILED,
     }
@@ -244,15 +253,19 @@ fn install(args: &Args, package: Package, exe: PathBuf) -> Result<u8> {
     }
     let line = Line::new();
     let quiet = args.mode == Mode::Silent;
-    if !quiet {
+    if !quiet && !args.yes {
         match text::ask(&session)? {
             Some(choices) => session.choices = choices,
             None => return Ok(code::CANCELLED),
         }
     }
     if session.choices.scope == Scope::Machine && !sys::is_admin() {
-        return Err(Reason::NeedsAdmin.into());
+        if quiet {
+            return Err(Reason::NeedsAdmin.into());
+        }
+        return again_as_admin(&session.exe, &install_args(&session.choices));
     }
+    close_programs(&session)?;
     let observer: &dyn Observer = if quiet { &Quiet } else { &line };
     let installer =
         Installer { package: &session.package, runtime: &session.exe, observer, log: &session.log };
@@ -323,7 +336,7 @@ fn uninstall(args: &Args, package: Package, exe: PathBuf, state: &Path) -> Resul
     }
     let quiet = args.mode == Mode::Silent;
     let mut delete_settings = args.delete_settings;
-    if !quiet {
+    if !quiet && !args.yes {
         match text::ask_to_remove(&session)? {
             Some(answer) => delete_settings |= answer,
             None => return Ok(code::CANCELLED),
@@ -331,8 +344,14 @@ fn uninstall(args: &Args, package: Package, exe: PathBuf, state: &Path) -> Resul
     }
     let record = session.previous.as_ref().expect("set above");
     if record.choices.scope == Scope::Machine && !sys::is_admin() {
-        return Err(Reason::NeedsAdmin.into());
+        if quiet {
+            return Err(Reason::NeedsAdmin.into());
+        }
+        let mut again = vec!["--uninstall".to_owned(), "--yes".into()];
+        again.extend(delete_settings.then(|| "--delete-settings".into()));
+        return again_as_admin(&session.exe, &again);
     }
+    close_programs(&session)?;
     let left = engine::uninstall(record, state, delete_settings, &Quiet, &session.log)?;
     for path in &left {
         eprintln!("not deleted: {}", path.display());
@@ -342,6 +361,44 @@ fn uninstall(args: &Args, package: Package, exe: PathBuf, state: &Path) -> Resul
         println!("{}", language.fill(Msg::UninstallDone, &[("name", &record.app.name)]));
     }
     Ok(if left.is_empty() { code::OK } else { code::FAILED })
+}
+
+/// Without a window, open programs are only asked to close. Whoever has unsaved work keeps it.
+fn close_programs(session: &Session) -> Result<()> {
+    let Some(record) = &session.previous else { return Ok(()) };
+    if !engine::open_programs(record).is_empty() && !engine::close_programs(record, false, &session.log) {
+        let paths = engine::open_programs(record).into_iter().map(|(_, path)| path).collect();
+        return Err(Reason::Running(paths).into());
+    }
+    Ok(())
+}
+
+/// The answers of the user as command line.
+fn install_args(choices: &Choices) -> Vec<String> {
+    let list = |set: &std::collections::BTreeSet<String>| set.iter().cloned().collect::<Vec<_>>().join(",");
+    let scope = if choices.scope == Scope::Machine { "machine" } else { "user" };
+    let folder = choices.folder.to_string_lossy().into_owned();
+    let mut args = vec!["--yes".to_owned()];
+    for (name, value) in [
+        ("--scope", scope.to_owned()),
+        ("--folder", folder),
+        ("--components", list(&choices.components)),
+        ("--options", list(&choices.options)),
+        ("--language", choices.language.clone()),
+    ] {
+        args.push(format!("{name}={value}"));
+    }
+    args
+}
+
+/// In the terminal, `sudo` asks for the password.
+fn again_as_admin(exe: &Path, args: &[String]) -> Result<u8> {
+    if cfg!(windows) {
+        return Err(Reason::NeedsAdmin.into());
+    }
+    let status = std::process::Command::new("sudo").arg(exe).args(args).status();
+    let status = status.map_err(|_| Reason::NeedsAdmin)?;
+    Ok(status.code().and_then(|c| u8::try_from(c).ok()).unwrap_or(code::FAILED))
 }
 
 /// On Linux it is known beforehand; the other systems always have a screen or say so when opening the window.

@@ -1,11 +1,16 @@
 //! What macOS and Linux have in common.
 
+use crate::elevate::{Reader, Writer};
 use anyhow::{Context, Result};
 use installwerk_core::record::Item;
 use std::{
     ffi::{CStr, CString, OsStr},
     io,
-    os::unix::{ffi::OsStrExt, fs::PermissionsExt},
+    os::unix::{
+        ffi::OsStrExt,
+        fs::{DirBuilderExt, PermissionsExt},
+        net::{UnixListener, UnixStream},
+    },
     path::{Path, PathBuf},
 };
 
@@ -173,14 +178,67 @@ pub fn invoking_user() -> Option<(u32, u32, PathBuf)> {
     }
 }
 
-/// Programs that are running and whose file is inside of a folder.
-pub fn running_in(folder: &Path) -> Vec<(u32, PathBuf)> {
-    let own = std::process::id();
-    super::processes().into_iter().filter(|(id, path)| *id != own && path.starts_with(folder)).collect()
-}
-
 /// Asks a program to end and ends it after a while if it does not react.
 pub fn end_process(id: u32, force: bool) {
     // SAFETY: has no preconditions; a wrong number only leads to an error.
     unsafe { libc::kill(id as i32, if force { libc::SIGKILL } else { libc::SIGTERM }) };
+}
+
+/// Waits for the engine that was started with administrator rights.
+pub struct Listener {
+    socket: UnixListener,
+    folder: PathBuf,
+}
+
+impl Listener {
+    pub fn new() -> io::Result<Self> {
+        // Only this user may enter the folder, so nobody else can connect.
+        let folder = (0..100)
+            .map(|i| std::env::temp_dir().join(format!("installwerk-{}-{i}", std::process::id())))
+            .find(|f| std::fs::DirBuilder::new().mode(0o700).create(f).is_ok())
+            .ok_or(io::ErrorKind::AlreadyExists)?;
+        let socket = UnixListener::bind(folder.join("engine"))?;
+        Ok(Listener { socket, folder })
+    }
+
+    pub fn address(&self) -> String {
+        self.folder.join("engine").to_string_lossy().into_owned()
+    }
+
+    pub fn accept(self) -> io::Result<(Reader, Writer)> {
+        let stream = self.socket.accept()?.0;
+        Ok((Box::new(stream.try_clone()?), Box::new(stream)))
+    }
+}
+
+impl Drop for Listener {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.folder);
+    }
+}
+
+pub fn connect(address: &str) -> io::Result<(Reader, Writer)> {
+    let stream = UnixStream::connect(address)?;
+    Ok((Box::new(stream.try_clone()?), Box::new(stream)))
+}
+
+/// The program that asks for the password; it ends when the engine ends.
+pub struct Elevated(pub(super) std::process::Child);
+
+impl Elevated {
+    pub fn has_ended(&mut self) -> bool {
+        !matches!(self.0.try_wait(), Ok(None))
+    }
+}
+
+/// Files that an installation with administrator rights leaves in the folder of a person belong to them.
+pub fn give_to_user(path: &Path) {
+    if !is_admin() {
+        return;
+    }
+    if let Some((user, group, home)) = invoking_user()
+        && path.starts_with(&home)
+    {
+        let _ = std::os::unix::fs::lchown(path, Some(user), Some(group));
+    }
 }

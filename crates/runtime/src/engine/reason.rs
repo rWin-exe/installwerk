@@ -22,6 +22,8 @@ pub enum Reason {
     /// Not a path where a folder can be.
     Folder(PathBuf),
     NeedsAdmin,
+    /// These programs have to be closed first.
+    Running(Vec<PathBuf>),
 }
 
 impl fmt::Display for Reason {
@@ -37,6 +39,10 @@ impl fmt::Display for Reason {
             Reason::Occupied(path) => write!(f, "{} exists and is not part of the program", path.display()),
             Reason::Folder(path) => write!(f, "{} cannot be used as folder", path.display()),
             Reason::NeedsAdmin => f.write_str("administrator rights are needed"),
+            Reason::Running(paths) => {
+                let names: Vec<String> = paths.iter().map(|p| p.display().to_string()).collect();
+                write!(f, "please close first: {}", names.join(", "))
+            }
         }
     }
 }
