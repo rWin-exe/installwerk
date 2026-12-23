@@ -54,7 +54,9 @@ pub struct Editor {
     text: TextView,
     preview: Preview,
     show_problems: bool,
-    build: Build,
+    pub build: Build,
+    /// Something new has appeared above everything else in this area.
+    to_the_top: bool,
     search: Option<Search>,
     followed: u64,
 }
@@ -73,6 +75,7 @@ impl Editor {
             preview: Preview::new(ctx.theme() == egui::Theme::Dark),
             show_problems: false,
             build: Build::default(),
+            to_the_top: false,
             search: None,
             followed: document.revision,
             document,
@@ -198,6 +201,7 @@ impl Editor {
                     loaded.project.build.output = folder.to_string_lossy().into_owned();
                 }
                 self.build.run(loaded, test, ctx);
+                self.to_the_top = true;
             }
             Err(_) => self.show_problems = true,
         }
@@ -379,7 +383,11 @@ impl Editor {
     fn form(&mut self, ui: &mut Ui, picker: &Picker) {
         let p = palette(ui.ctx());
         let mut build = false;
-        ScrollArea::vertical().id_salt(self.area).auto_shrink(false).show(ui, |ui| {
+        let mut scroll = ScrollArea::vertical().id_salt(self.area).auto_shrink(false);
+        if std::mem::take(&mut self.to_the_top) {
+            scroll = scroll.vertical_scroll_offset(0.0);
+        }
+        scroll.show(ui, |ui| {
             let width = (ui.available_width() - 56.0).min(760.0);
             ui.horizontal_top(|ui| {
                 ui.spacing_mut().item_spacing.x = 0.0;

@@ -36,6 +36,10 @@ pub fn system_name(target: Platform) -> String {
 /// Returns `true` if somebody wants to build.
 pub fn show(form: &mut Form, ui: &mut Ui, build: &Build) -> bool {
     let mut start = false;
+    let jobs = build.jobs();
+    if !jobs.is_empty() {
+        results(form, ui, build, &jobs);
+    }
     form.group(ui, t("What to build"), "", |form, ui| {
         targets(form, ui);
         let formats = Format::ALL.map(|f| (f.key(), format_name(f)));
@@ -74,47 +78,48 @@ pub fn show(form: &mut Form, ui: &mut Ui, build: &Build) -> bool {
             }
         }
     });
-    let jobs = build.jobs();
-    ui.horizontal(|ui| {
-        ui.add_enabled_ui(!build.is_running(), |ui| {
-            start = widgets::button(ui, Kind::Primary, t("Build the installers")).clicked();
-        });
-        let done: Vec<&Job> = jobs.iter().filter(|j| matches!(j.result, Some(Ok(_)))).collect();
-        if let Some(Ok(built)) = done.first().and_then(|j| j.result.as_ref())
-            && !build.is_running()
-        {
-            ui.add_space(6.0);
-            if widgets::button(ui, Kind::Secondary, t("Open the folder")).clicked()
-                && let Some(folder) = built.path.parent()
-            {
-                show_folder(folder);
+    ui.add_enabled_ui(!build.is_running(), |ui| {
+        start = widgets::button(ui, Kind::Primary, t("Build the installers")).clicked();
+    });
+    ui.add_space(16.0);
+    start
+}
+
+/// Progress and results of the last build. They come first, because whoever builds waits for them.
+fn results(form: &mut Form, ui: &mut Ui, build: &Build, jobs: &[Job]) {
+    let folder = jobs.iter().find_map(|j| Some(j.result.as_ref()?.as_ref().ok()?.path.parent()?.to_owned()));
+    let failed = jobs.iter().any(|j| matches!(j.result, Some(Err(_)))) || build.described().is_err();
+    let title = match () {
+        () if build.is_running() => t("Building…"),
+        () if failed => t("Not everything could be built"),
+        () => t("Finished"),
+    };
+    form.group(ui, title, "", |_, ui| {
+        for (i, job) in jobs.iter().enumerate() {
+            if i > 0 {
+                ui.add_space(8.0);
+            }
+            show_job(ui, job);
+        }
+        match build.described() {
+            Ok(managers) if managers.is_empty() => {}
+            Ok(managers) => {
+                ui.add_space(8.0);
+                let text = t("The descriptions for {} are in the same folder.");
+                widgets::small(ui, &fill(text, &[&managers.join(", ")]), palette(ui.ctx()).muted);
+            }
+            Err(e) => {
+                ui.add_space(8.0);
+                widgets::small(ui, &e, palette(ui.ctx()).danger);
+            }
+        }
+        if let Some(folder) = folder.filter(|_| !build.is_running()) {
+            ui.add_space(10.0);
+            if widgets::button(ui, Kind::Secondary, t("Open the folder")).clicked() {
+                show_folder(&folder);
             }
         }
     });
-    ui.add_space(16.0);
-    if !jobs.is_empty() {
-        form.frame(ui, |_, ui| {
-            for (i, job) in jobs.iter().enumerate() {
-                if i > 0 {
-                    ui.add_space(8.0);
-                }
-                show_job(ui, job);
-            }
-            match build.described() {
-                Ok(managers) if managers.is_empty() => {}
-                Ok(managers) => {
-                    ui.add_space(8.0);
-                    let text = t("The descriptions for {} are in the same folder.");
-                    widgets::small(ui, &fill(text, &[&managers.join(", ")]), palette(ui.ctx()).muted);
-                }
-                Err(e) => {
-                    ui.add_space(8.0);
-                    widgets::small(ui, &e, palette(ui.ctx()).danger);
-                }
-            }
-        });
-    }
-    start
 }
 
 fn parsed(target: &str) -> Option<Platform> {
@@ -244,8 +249,15 @@ fn show_job(ui: &mut Ui, job: &Job) {
         });
         match &job.result {
             None => {
-                ui.set_width(ui.available_width());
-                widgets::progress(ui, Some(job.fraction), &system_name(job.target));
+                let width = ui.available_width();
+                ui.allocate_ui_with_layout(vec2(width, 32.0), Layout::left_to_right(Align::Center), |ui| {
+                    ui.spacing_mut().item_spacing.x = 12.0;
+                    ui.scope(|ui| {
+                        ui.set_width(width - 56.0);
+                        widgets::progress(ui, Some(job.fraction), &system_name(job.target));
+                    });
+                    widgets::small(ui, &format!("{:.0} %", job.fraction * 100.0), p.muted);
+                });
             }
             Some(Ok(built)) => {
                 let name = built.path.file_name().unwrap_or_default().to_string_lossy().into_owned();

@@ -128,6 +128,29 @@ fn paths_can_be_typed() {
     assert!(desk.text().contains("from = \"dist\""));
 }
 
+/// Whoever clicks on "Build" in an ordinary window sees what comes of it, without scrolling.
+#[test]
+fn results_of_building_are_visible_at_once() {
+    let project = PROJECT.replace("[build]\n", "[build]\nformats = [\"portable\", \"deb\"]\n");
+    let mut desk = Desk::new(Some(&project));
+    desk.person.screen.resize(vec2(1320.0, 840.0), 1.0);
+    let ctx = desk.person.screen.ctx.clone();
+    desk.person.view.editor().unwrap().start_build(false, &ctx);
+    let start = std::time::Instant::now();
+    while !desk.person.sees("Finished") {
+        assert!(start.elapsed().as_secs() < 30, "still not finished: {:?}", desk.person.names());
+        std::thread::sleep(std::time::Duration::from_millis(20));
+        desk.think();
+    }
+    assert!(desk.folder().join("out/notes_1.0_amd64.deb").is_file());
+    for text in ["Finished", "notes_1.0_amd64.deb", "Notes-Portable-1.0-linux-x64.tar.gz", "Open the folder"]
+    {
+        let node = desk.person.find(text).unwrap_or_else(|| panic!("nobody can see {text:?}"));
+        let bounds = node.bounds().unwrap();
+        assert!(bounds.y0 > 60.0 && bounds.y1 < 800.0, "{text:?} is outside of the window: {bounds:?}");
+    }
+}
+
 #[test]
 fn problems_are_explained_and_fixed_with_one_click() {
     let mut desk =

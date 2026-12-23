@@ -162,6 +162,11 @@ impl Build {
         self.jobs.lock().unwrap_or_else(|e| e.into_inner()).clone()
     }
 
+    /// Shows jobs without doing them, for pictures.
+    pub fn pretend(&self, jobs: Vec<Job>) {
+        *self.jobs.lock().unwrap_or_else(|e| e.into_inner()) = jobs;
+    }
+
     pub fn described(&self) -> Result<Vec<&'static str>, String> {
         self.described.lock().unwrap_or_else(|e| e.into_inner()).clone()
     }

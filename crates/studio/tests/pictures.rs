@@ -3,8 +3,9 @@
 //! After an intended change, look at the pictures that `UPDATE_IMAGES=1 cargo test -p installwerk-studio
 //! --test pictures` creates.
 
+use installwerk_builder::{build::Built, project::Format};
 use installwerk_studio::{
-    Studio,
+    Job, Studio,
     catalog::Area,
     preferences::{Look, Preferences},
 };
@@ -150,6 +151,52 @@ fn forms_and_publishing() {
     // A click on "Bauen" could also mean the button that starts building.
     person.view.editor().unwrap().show_area(Area::Build);
     check(&mut person, "publish-light-de");
+}
+
+#[test]
+fn progress_and_results_of_building() {
+    let dir = tempfile::tempdir().unwrap();
+    let project = example(dir.path());
+    let job = |target: &str, format, fraction, result| Job {
+        target: target.parse().unwrap(),
+        format,
+        fraction,
+        result,
+    };
+    let built = |target: &str, format, name: &str, size| {
+        let path = Path::new("/home/anna/notes/out").join(name);
+        let target = target.parse().unwrap();
+        Some(Ok(Built { target, format, path, size, unpacked: 38_400_000 }))
+    };
+    let (setup, image) = (Format::Installer, Format::Dmg);
+    let windows = built("windows-x64", setup, "Acme-Notes-Setup-1.4.0-windows-x64.exe", 12_300_000);
+    let error =
+        "\"signtool\" could not sign Acme-Notes-Setup-1.4.0-windows-x64.exe:\nNo certificates were found.";
+    for (name, theme, jobs) in [
+        (
+            "build-running-light-en",
+            Theme::Light,
+            vec![
+                job("windows-x64", setup, 1.0, windows),
+                job("macos", image, 0.42, None),
+                job("linux-x64", setup, 0.0, None),
+            ],
+        ),
+        (
+            "build-failed-dark-en",
+            Theme::Dark,
+            vec![
+                job("windows-x64", setup, 1.0, Some(Err(error.into()))),
+                job("macos", image, 1.0, built("macos", image, "Acme-Notes-1.4.0-macos.dmg", 14_100_000)),
+            ],
+        ),
+    ] {
+        let mut person = studio(theme, "en", Some(&project));
+        let editor = person.view.editor().unwrap();
+        editor.show_area(Area::Build);
+        editor.build.pretend(jobs);
+        check(&mut person, name);
+    }
 }
 
 #[test]

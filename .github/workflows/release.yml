@@ -167,5 +167,8 @@ jobs:
         run: |
           (cd files && find . -maxdepth 1 -type f -exec sha256sum {} + | sort -k2 > checksums.txt)
           zip -qr descriptions.zip files/winget files/homebrew files/scoop
-          gh release create "$GITHUB_REF_NAME" --draft --title "Installwerk ${GITHUB_REF_NAME#v}" \
-            --notes-file CHANGELOG.md $(find files -maxdepth 1 -type f) descriptions.zip
+          # Whoever has created the release by hand gets the files added to it.
+          gh release view "$GITHUB_REF_NAME" > /dev/null 2>&1 ||
+            gh release create "$GITHUB_REF_NAME" --draft --title "Installwerk ${GITHUB_REF_NAME#v}" \
+              --notes-file CHANGELOG.md
+          gh release upload "$GITHUB_REF_NAME" --clobber $(find files -maxdepth 1 -type f) descriptions.zip

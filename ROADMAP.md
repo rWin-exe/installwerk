@@ -187,8 +187,9 @@ wizard can be completed without a mouse.
 - [x] Installwerk installs itself with Installwerk
 - [x] Documentation with guide, reference and recipes, in English and partly in German
 - [x] Ready-made action for continuous integration
-- [ ] Review of security, accessibility and translations
+- [x] Review of security, accessibility and translations
 - [x] Stable project file: projects written for 1.0 keep working
+- [ ] Publish the first release
 
 ## Risks and how they are handled
 

@@ -18,3 +18,4 @@ mod work;
 
 pub use app::Studio;
 pub use picker::Wish;
+pub use work::Job;
