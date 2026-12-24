@@ -1,6 +1,6 @@
 //! Background services.
 
-use super::wide;
+use super::{Running, wide};
 use anyhow::{Context, Result, ensure};
 use serde::{Deserialize, Serialize};
 use std::{
@@ -17,11 +17,12 @@ use windows_sys::Win32::{
     System::Services::{
         ChangeServiceConfig2W, ChangeServiceConfigW, CloseServiceHandle, ControlService, CreateServiceW,
         DeleteService, ENUM_SERVICE_STATUS_PROCESSW, EnumServicesStatusExW, OpenSCManagerW, OpenServiceW,
-        QUERY_SERVICE_CONFIGW, QueryServiceConfigW, QueryServiceStatus, SC_ENUM_PROCESS_INFO, SC_HANDLE,
-        SC_MANAGER_CONNECT, SC_MANAGER_CREATE_SERVICE, SC_MANAGER_ENUMERATE_SERVICE, SERVICE_ACTIVE,
-        SERVICE_ALL_ACCESS, SERVICE_AUTO_START, SERVICE_CONFIG_DESCRIPTION, SERVICE_CONTROL_STOP,
-        SERVICE_DEMAND_START, SERVICE_DESCRIPTIONW, SERVICE_ERROR_NORMAL, SERVICE_NO_CHANGE,
-        SERVICE_QUERY_CONFIG, SERVICE_QUERY_STATUS, SERVICE_RUNNING, SERVICE_STATUS, SERVICE_STOPPED,
+        QUERY_SERVICE_CONFIGW, QueryServiceConfigW, QueryServiceStatus, QueryServiceStatusEx,
+        SC_ENUM_PROCESS_INFO, SC_HANDLE, SC_MANAGER_CONNECT, SC_MANAGER_CREATE_SERVICE,
+        SC_MANAGER_ENUMERATE_SERVICE, SC_STATUS_PROCESS_INFO, SERVICE_ACTIVE, SERVICE_ALL_ACCESS,
+        SERVICE_AUTO_START, SERVICE_CONFIG_DESCRIPTION, SERVICE_CONTROL_STOP, SERVICE_DEMAND_START,
+        SERVICE_DESCRIPTIONW, SERVICE_ERROR_NORMAL, SERVICE_NO_CHANGE, SERVICE_QUERY_CONFIG,
+        SERVICE_QUERY_STATUS, SERVICE_RUNNING, SERVICE_STATUS, SERVICE_STATUS_PROCESS, SERVICE_STOPPED,
         SERVICE_WIN32, SERVICE_WIN32_OWN_PROCESS, StartServiceW,
     },
 };
@@ -228,8 +229,21 @@ pub fn start_service(name: &str, _: bool) -> Result<()> {
     wait_for(&service, SERVICE_RUNNING)
 }
 
+/// The program behind a running service.
+fn process(service: &Handle) -> Option<Running> {
+    // SAFETY: the structure belongs to this kind of information and has the announced size.
+    unsafe {
+        let mut status: SERVICE_STATUS_PROCESS = std::mem::zeroed();
+        let (size, mut needed) = (size_of_val(&status) as u32, 0);
+        let buffer = (&raw mut status).cast();
+        let ok = QueryServiceStatusEx(service.0, SC_STATUS_PROCESS_INFO, buffer, size, &mut needed) != 0;
+        (ok && status.dwProcessId != 0).then(|| Running::new(status.dwProcessId))?
+    }
+}
+
 pub fn stop_service(name: &str, _: bool) -> Result<()> {
     let Some(service) = open(name, SERVICE_ALL_ACCESS)? else { return Ok(()) };
+    let process = process(&service);
     // SAFETY: plain data that the call fills in.
     unsafe {
         let mut status: SERVICE_STATUS = std::mem::zeroed();
@@ -238,7 +252,12 @@ pub fn stop_service(name: &str, _: bool) -> Result<()> {
             ensure!(error.raw_os_error() == Some(ERROR_SERVICE_NOT_ACTIVE as i32), error);
         }
     }
-    wait_for(&service, SERVICE_STOPPED)
+    wait_for(&service, SERVICE_STOPPED)?;
+    // Services count as stopped while their programs are still ending. Until then, nobody can delete the files.
+    if let Some(process) = process {
+        process.wait(Duration::from_secs(10));
+    }
+    Ok(())
 }
 
 pub fn remove_service(name: &str, everyone: bool) -> Result<()> {

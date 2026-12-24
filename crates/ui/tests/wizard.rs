@@ -70,6 +70,9 @@ impl Host for Fake {
     fn work(&self) -> Work {
         self.work.clone()
     }
+    fn has_settings(&self) -> bool {
+        true
+    }
     fn open_programs(&mut self) -> Vec<String> {
         std::mem::take(&mut self.open)
     }

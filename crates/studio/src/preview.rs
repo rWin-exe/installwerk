@@ -10,7 +10,7 @@ use installwerk_builder::compile::complete;
 use installwerk_core::{
     Manifest, Os, Platform,
     lang::{LANGUAGES, Language},
-    manifest::{Scope, Style, Theme as Fixed},
+    manifest::{Run, Scope, Style, Theme as Fixed},
     placeholder,
     record::{Choices, Stage},
 };
@@ -39,6 +39,7 @@ struct Fake {
     machine_folder: PathBuf,
     /// Shown as if nothing of it was there yet.
     software: Vec<String>,
+    settings: bool,
     start: Option<Instant>,
     done: bool,
     cancelled: bool,
@@ -70,7 +71,9 @@ impl Fake {
             let path = path.unwrap_or_else(|_| programs.to_owned());
             PathBuf::from(if os == Os::Windows { path.replace('/', "\\") } else { path })
         };
+        let mut undone = manifest.commands.iter().filter_map(|c| c.undo.as_ref());
         Fake {
+            settings: manifest.entries.iter().any(|e| e.keep) || undone.any(Run::asks_about_settings),
             user_folder: folder(&manifest.install.user_folder, Scope::User),
             machine_folder: folder(&manifest.install.machine_folder, Scope::Machine),
             software: manifest.requirements.software.iter().map(|s| s.name.clone()).collect(),
@@ -120,6 +123,9 @@ impl Host for Fake {
         };
         let stage = if fraction < 0.9 { Stage::Files } else { Stage::System };
         Work { stage, fraction: fraction.min(1.0), result, ..Default::default() }
+    }
+    fn has_settings(&self) -> bool {
+        self.settings
     }
     fn open_programs(&mut self) -> Vec<String> {
         Vec::new()
@@ -288,6 +294,7 @@ impl Preview {
                 wizard.host.user_folder = host.user_folder;
                 wizard.host.machine_folder = host.machine_folder;
                 wizard.host.software = host.software;
+                wizard.host.settings = host.settings;
                 wizard.replace(&ctx, Arc::clone(&manifest), pictures, choices);
             }
             None => {

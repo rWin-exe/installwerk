@@ -10,7 +10,7 @@ use anyhow::{Result, bail};
 use installwerk_core::{
     lang::{self, Language, Msg},
     manifest::{Kind, Question, Scope},
-    record::{Choices, Stage},
+    record::{Choices, Record, Stage},
 };
 use std::{
     collections::BTreeSet,
@@ -165,7 +165,8 @@ pub fn ask_to_remove(session: &Session) -> Result<Option<bool>> {
     let language = Language::new(&session.choices.language, &manifest.texts);
     heading(&language.fill(Msg::UninstallQuestion, &[("name", &manifest.app.name)]));
     println!("{}", language.get(Msg::UninstallText));
-    let settings = yes_no(&language, language.get(Msg::UninstallData), false)?;
+    let has_settings = session.previous.as_ref().is_some_and(Record::has_settings);
+    let settings = has_settings && yes_no(&language, language.get(Msg::UninstallData), false)?;
     Ok(yes_no(&language, language.get(Msg::Remove), true)?.then_some(settings))
 }
 

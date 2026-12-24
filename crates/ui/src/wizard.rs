@@ -45,6 +45,8 @@ pub trait Host {
     fn start(&mut self, job: Job, ctx: &Context);
     fn cancel(&mut self);
     fn work(&self) -> Work;
+    /// Whether uninstalling leaves something behind that people may want to get rid of.
+    fn has_settings(&self) -> bool;
     /// Names of programs that have to be closed before anything can be changed.
     fn open_programs(&mut self) -> Vec<String>;
     /// Closes them in the background, if necessary by force.

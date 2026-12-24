@@ -30,6 +30,7 @@ struct Fake {
     open: Vec<String>,
     lacks: Vec<(String, bool)>,
     software: Vec<String>,
+    settings: bool,
     closed: bool,
     cancelled: bool,
 }
@@ -65,6 +66,9 @@ impl Host for Fake {
     }
     fn work(&self) -> Work {
         self.work.clone()
+    }
+    fn has_settings(&self) -> bool {
+        self.settings
     }
     fn open_programs(&mut self) -> Vec<String> {
         std::mem::take(&mut self.open)
@@ -324,6 +328,9 @@ fn an_installed_program_can_be_repaired_or_removed() {
 #[test]
 fn uninstalling_asks_about_settings() {
     let mut p = person(manifest(), Purpose::Remove);
+    assert!(!p.sees("Also delete my settings"), "this program has none");
+    p.view.host.settings = true;
+    p.look();
     p.click("Also delete my settings");
     p.click("Remove");
     assert_eq!(p.view.host.jobs, [Job::Remove { delete_settings: true }]);

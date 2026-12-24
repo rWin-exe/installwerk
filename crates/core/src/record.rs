@@ -157,6 +157,15 @@ impl Record {
     pub fn to_bytes(&self) -> Vec<u8> {
         serde_json::to_vec_pretty(self).expect("a record is plain data")
     }
+
+    /// Whether something stays on the computer unless people agree to delete it.
+    pub fn has_settings(&self) -> bool {
+        self.items.iter().any(|item| match item {
+            Item::Keep(_) => true,
+            Item::Undo(run) => run.asks_about_settings(),
+            _ => false,
+        })
+    }
 }
 
 #[cfg(test)]
@@ -196,6 +205,16 @@ mod tests {
         assert_eq!(again.components, set(&["core", "new"]));
         assert_eq!(again.options, set(&["desktop"]));
         assert_eq!(again.folder, PathBuf::from("/somewhere"));
+    }
+
+    #[test]
+    fn only_files_of_the_user_and_certain_commands_are_settings() {
+        let run = |arg: &str| Item::Undo(Run { program: "notes".into(), args: vec![arg.into()] });
+        let has_settings = |item: Item| Record { items: vec![item], ..Default::default() }.has_settings();
+        assert!(has_settings(Item::Keep("notes.ini".into())));
+        assert!(has_settings(run("--delete-data={delete_settings}")));
+        assert!(!has_settings(run("--clean-up")));
+        assert!(!has_settings(Item::File("notes".into())));
     }
 
     #[test]

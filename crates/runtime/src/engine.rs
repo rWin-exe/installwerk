@@ -195,6 +195,7 @@ impl Installer<'_> {
     }
 
     fn run(&self, choices: &Choices, state: &Path, journal: &mut Journal) -> Result<Finished> {
+        let start = SystemTime::now();
         requirements::ensure_system(&self.manifest().requirements)?;
         let previous = Record::load(state)?;
         if let Some(record) = &previous {
@@ -211,7 +212,7 @@ impl Installer<'_> {
             plan.obsolete.len()
         ));
 
-        let restart =
+        let mut restart =
             requirements::provide(&self.setting(choices, state), self.package, self.observer, self.log)?;
         self.checkpoint()?;
         self.observer.stage(Stage::Prepare);
@@ -233,7 +234,7 @@ impl Installer<'_> {
             }
         }
         for action in self.first_actions(choices, state)? {
-            action.apply(journal, &mut plan.items, owned, self.log)?;
+            restart |= action.apply(journal, &mut plan.items, owned, self.log)?;
             self.checkpoint()?;
         }
 
@@ -256,9 +257,10 @@ impl Installer<'_> {
         // uninstalling deletes them after the values.
         plan.items.extend(owned.iter().filter(|i| matches!(i, Item::RegistryKey(_))).cloned());
         for action in &actions {
-            action.apply(journal, &mut plan.items, owned, self.log)?;
+            restart |= action.apply(journal, &mut plan.items, owned, self.log)?;
             self.checkpoint()?;
         }
+        restart |= crate::sys::wants_restart(start);
         for change in &changes {
             if let journal::Change::Aside { path, backup } = change
                 && plan.obsolete.contains(path)
@@ -398,7 +400,7 @@ struct Finished {
     plan: Plan,
     /// What the old version had created.
     old: Vec<Item>,
-    /// Software of others wants the computer to be restarted.
+    /// Software of others or a command wants the computer to be restarted.
     restart: bool,
 }
 
@@ -533,7 +535,9 @@ pub fn uninstall(
     observer.stage(Stage::Cleanup);
     let uninstaller = state.join(UNINSTALLER);
     // Windows does not delete running programs, and the uninstaller usually is one.
-    if let Err(e) = remove_file(&uninstaller).or_else(|_| crate::sys::discard_program(&uninstaller)) {
+    if uninstaller.exists()
+        && let Err(e) = fs::remove_file(&uninstaller).or_else(|_| crate::sys::discard_program(&uninstaller))
+    {
         log.write(format!("cannot delete {}: {e}", uninstaller.display()));
     }
     let _ = remove_file(&state.join(UNINSTALLER_LOOKS));

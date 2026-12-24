@@ -101,6 +101,12 @@ args = ["--set-up"]
 undo = { run = "{app}/notes", args = ["--clean-up", "--delete-data={delete_settings}"] }
 ```
 
+**Sagen, warum ein Befehl fehlgeschlagen ist.** Der Installer zeigt an, was der Befehl als UTF-8 in seine
+Fehlerausgabe schreibt, und nimmt alles zurück.
+
+**Um einen Neustart des Computers bitten.** Unter Windows endet der Befehl mit dem Ergebnis 3010. Unter Debian,
+Ubuntu und ihren Verwandten legt er die Datei `/run/reboot-required` an.
+
 ## Voraussetzungen
 
 **.NET oder die Visual-C++-Laufzeit installieren, falls sie fehlt**

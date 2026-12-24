@@ -156,9 +156,20 @@ pub fn create_link(_: &str, _: &Path) -> io::Result<()> {
 
 pub fn flush() {}
 
+/// Commands say so with their result.
+pub fn wants_restart(_: std::time::SystemTime) -> bool {
+    false
+}
+
 pub fn is_in_use(error: &io::Error) -> bool {
     let code = error.raw_os_error().unwrap_or(0) as u32;
     code == ERROR_SHARING_VIOLATION || code == ERROR_LOCK_VIOLATION
+}
+
+/// Whether it is worth trying again in a moment. Programs that have just ended still protect their files, and
+/// Windows calls that a lack of rights.
+pub fn may_pass(error: &io::Error) -> bool {
+    is_in_use(error) || error.kind() == io::ErrorKind::PermissionDenied
 }
 
 /// Asks Windows to delete a file during the next start. Works only with administrator rights.

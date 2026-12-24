@@ -270,6 +270,21 @@ fn a_failed_upgrade_brings_back_the_old_version() {
     assert!(!app.exists());
 }
 
+/// Programs on Windows have always asked for a restart with this result.
+#[cfg(windows)]
+#[test]
+fn commands_can_ask_for_a_restart() {
+    let _alone = ALONE.lock().unwrap_or_else(|e| e.into_inner());
+    let c = computer("restart", "user");
+    let start = PROJECT.find("[shortcuts]").unwrap();
+    let command = "[[commands]]\nrun = \"cmd\"\nargs = [\"/c\", \"exit 3010\"]\n";
+    let project = format!("{}[shortcuts]\nmenu = false\ndesktop = false\n\n{command}", &PROJECT[..start]);
+    let app = c.path("Acme Notes");
+    assert_eq!(c.run(&c.build("1.0", &project), &["--silent", "--folder", app.to_str().unwrap()]).0, 10);
+    c.uninstall();
+    assert!(!app.exists());
+}
+
 /// If a command fails, nothing of all this remains.
 #[test]
 fn a_failing_command_undoes_everything() {

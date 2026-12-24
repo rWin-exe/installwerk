@@ -101,6 +101,12 @@ args = ["--set-up"]
 undo = { run = "{app}/notes", args = ["--clean-up", "--delete-data={delete_settings}"] }
 ```
 
+**Tell people why a command has failed.** The installer shows what the command writes to its error output, as
+UTF-8, and undoes everything.
+
+**Ask for a restart of the computer.** On Windows, the command ends with the result 3010. On Debian, Ubuntu and
+their relatives, it creates the file `/run/reboot-required`.
+
 ## Requirements
 
 **Install .NET or the Visual C++ runtime if it is missing**

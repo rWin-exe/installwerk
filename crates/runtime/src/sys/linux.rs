@@ -9,7 +9,10 @@ use installwerk_core::{
     record::Item,
     version,
 };
-use std::path::{Path, PathBuf};
+use std::{
+    path::{Path, PathBuf},
+    time::SystemTime,
+};
 
 fn xdg(variable: &str, default: &str) -> PathBuf {
     std::env::var_os(variable)
@@ -287,6 +290,15 @@ fn main_processes(everyone: bool, units: &str) -> Vec<u32> {
     ids.filter(|id| *id != 0).collect()
 }
 
+/// Debian, Ubuntu and their relatives have a file for programs that need a restart of the computer.
+pub fn wants_restart(since: SystemTime) -> bool {
+    is_newer(Path::new("/run/reboot-required"), since)
+}
+
+fn is_newer(file: &Path, than: SystemTime) -> bool {
+    std::fs::metadata(file).and_then(|m| m.modified()).is_ok_and(|time| time >= than)
+}
+
 /// Tells the desktop about new or removed entries. Without these programs it notices a little later.
 pub fn refresh(items: &[Item]) {
     let mut done = Vec::new();
@@ -401,4 +413,19 @@ pub fn run_as_admin(exe: &Path, address: &str, _: &str) -> Result<Elevated> {
         .stderr(Stdio::null());
     let child = command.spawn().map_err(|_| crate::engine::reason::Reason::NeedsAdmin)?;
     Ok(Elevated(child))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::time::Duration;
+
+    #[test]
+    fn only_a_new_request_for_a_restart_counts() {
+        let file = tempfile::NamedTempFile::new().unwrap();
+        let minute = Duration::from_secs(60);
+        assert!(is_newer(file.path(), SystemTime::now() - minute));
+        assert!(!is_newer(file.path(), SystemTime::now() + minute));
+        assert!(!is_newer(&file.path().join("missing"), SystemTime::UNIX_EPOCH));
+    }
 }

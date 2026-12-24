@@ -4,15 +4,17 @@ use std::{
     ffi::OsString,
     os::windows::{ffi::OsStringExt, process::CommandExt},
     path::PathBuf,
+    time::Duration,
 };
 use windows_sys::{
     Win32::{
-        Foundation::{CloseHandle, HWND, LPARAM},
+        Foundation::{CloseHandle, HANDLE, HWND, LPARAM},
         System::{
             ProcessStatus::EnumProcesses,
             Threading::{
                 CREATE_NO_WINDOW, OpenProcess, PROCESS_NAME_WIN32, PROCESS_QUERY_LIMITED_INFORMATION,
-                PROCESS_TERMINATE, QueryFullProcessImageNameW, TerminateProcess,
+                PROCESS_SYNCHRONIZE, PROCESS_TERMINATE, QueryFullProcessImageNameW, TerminateProcess,
+                WaitForSingleObject,
             },
         },
         UI::WindowsAndMessaging::{EnumWindows, GetWindowThreadProcessId, PostMessageW, WM_CLOSE},
@@ -49,6 +51,30 @@ fn file_of(id: u32) -> Option<PathBuf> {
         let ok = QueryFullProcessImageNameW(process, PROCESS_NAME_WIN32, buffer.as_mut_ptr(), &mut len);
         CloseHandle(process);
         (ok != 0).then(|| OsString::from_wide(&buffer[..len as usize]).into())
+    }
+}
+
+/// A running program. As long as this exists, no other one gets its number.
+pub struct Running(HANDLE);
+
+impl Running {
+    pub fn new(id: u32) -> Option<Self> {
+        // SAFETY: has no preconditions.
+        let process = unsafe { OpenProcess(PROCESS_SYNCHRONIZE, 0, id) };
+        (!process.is_null()).then_some(Running(process))
+    }
+
+    /// Returns as soon as the program has ended, or when the time is up.
+    pub fn wait(&self, patience: Duration) {
+        // SAFETY: the handle is valid.
+        unsafe { WaitForSingleObject(self.0, patience.as_millis() as u32) };
+    }
+}
+
+impl Drop for Running {
+    fn drop(&mut self) {
+        // SAFETY: the handle is valid and used by nobody else.
+        unsafe { CloseHandle(self.0) };
     }
 }
 

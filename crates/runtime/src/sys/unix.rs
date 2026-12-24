@@ -85,6 +85,11 @@ pub fn is_in_use(_: &io::Error) -> bool {
     false
 }
 
+/// So nothing changes by waiting.
+pub fn may_pass(_: &io::Error) -> bool {
+    false
+}
+
 /// There is nothing to wait for on these systems.
 pub fn delete_later(_: &Path) -> bool {
     false

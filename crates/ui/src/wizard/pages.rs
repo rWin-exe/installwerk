@@ -625,12 +625,14 @@ impl<H: Host> Wizard<H> {
                 });
             }
             Page::Remove => {
-                let label = self.text(Msg::UninstallData).to_owned();
-                let width = ui.painter().layout_no_wrap(label.clone(), regular(14.0), p.text).size().x + 52.0;
-                ui.scope(|ui| {
-                    ui.set_max_width(width);
-                    widgets::checkbox(ui, &mut self.delete_settings, &label);
-                });
+                if self.host.has_settings() {
+                    let label = self.text(Msg::UninstallData).to_owned();
+                    let line = ui.painter().layout_no_wrap(label.clone(), regular(14.0), p.text);
+                    ui.scope(|ui| {
+                        ui.set_max_width(line.size().x + 52.0);
+                        widgets::checkbox(ui, &mut self.delete_settings, &label);
+                    });
+                }
                 ui.with_layout(Layout::bottom_up(Align::Center), |ui| {
                     let (remove, cancel) =
                         (self.text(Msg::Remove).to_owned(), self.text(Msg::Cancel).to_owned());

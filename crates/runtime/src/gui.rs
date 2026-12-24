@@ -429,6 +429,10 @@ impl Host for Real {
         self.shared.work.lock().unwrap_or_else(|e| e.into_inner()).clone()
     }
 
+    fn has_settings(&self) -> bool {
+        self.session.previous.as_ref().is_some_and(Record::has_settings)
+    }
+
     fn open_programs(&mut self) -> Vec<String> {
         let Some(record) = &self.session.previous else { return Vec::new() };
         let mut names: Vec<String> = engine::open_programs(record)

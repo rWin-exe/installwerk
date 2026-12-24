@@ -223,7 +223,7 @@ fn undo(change: &Change, log: &Log) -> Result<()> {
         Change::Ran(run) => Item::Undo(run.clone()),
         Change::Again(run) => {
             log.write(format!("running {} again", run.program));
-            return super::action::run_and_wait(run, Path::new(""));
+            return super::action::run_and_wait(run, Path::new("")).map(drop);
         }
         Change::NewFile(_) | Change::NewFolder(_) | Change::Aside { .. } => return Ok(undo_file(change)?),
     };
@@ -255,31 +255,34 @@ fn undo_file(change: &Change) -> io::Result<()> {
 
 /// Deletes a file or link; one that does not exist is fine.
 pub fn remove_file(path: &Path) -> io::Result<()> {
-    let result = retry(|| fs::remove_file(path));
-    match result {
-        Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(()),
-        #[cfg(windows)]
-        Err(e) if e.kind() == io::ErrorKind::PermissionDenied => {
-            // Windows refuses to delete files that are marked as read-only.
-            let mut permissions = fs::metadata(path)?.permissions();
-            if !permissions.readonly() {
-                return Err(e);
-            }
+    let mut result = fs::remove_file(path);
+    #[cfg(windows)]
+    if matches!(&result, Err(e) if e.kind() == io::ErrorKind::PermissionDenied) {
+        // Windows refuses to delete files that are marked as read-only.
+        if let Ok(mut permissions) = fs::metadata(path).map(|m| m.permissions())
+            && permissions.readonly()
+        {
             #[allow(clippy::permissions_set_readonly_false)]
             permissions.set_readonly(false);
             fs::set_permissions(path, permissions)?;
-            fs::remove_file(path)
         }
+    }
+    if result.is_err() {
+        result = retry(|| fs::remove_file(path));
+    }
+    match result {
+        Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(()),
         result => result,
     }
 }
 
-/// Virus scanners open new files for a moment. Waiting briefly is enough then.
+/// Virus scanners open new files for a moment, and programs keep theirs until they have really ended. Waiting
+/// briefly is enough then.
 pub fn retry<T>(mut action: impl FnMut() -> io::Result<T>) -> io::Result<T> {
     let mut wait = Duration::from_millis(20);
     loop {
         match action() {
-            Err(e) if sys::is_in_use(&e) && wait < Duration::from_secs(1) => {
+            Err(e) if sys::may_pass(&e) && wait < Duration::from_secs(1) => {
                 thread::sleep(wait);
                 wait *= 2;
             }

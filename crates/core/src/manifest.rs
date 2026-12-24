@@ -5,6 +5,7 @@
 use crate::{
     Platform, Text,
     lang::{Msg, Texts},
+    placeholder,
     update::Updates,
 };
 use serde::{Deserialize, Serialize};
@@ -492,6 +493,14 @@ pub struct Run {
     pub program: String,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub args: Vec<String>,
+}
+
+impl Run {
+    /// Whether the command wants to know if settings are deleted as well.
+    pub fn asks_about_settings(&self) -> bool {
+        let answer = format!("{{{}}}", placeholder::DELETE_SETTINGS);
+        self.args.iter().any(|a| a.contains(&answer))
+    }
 }
 
 /// Where the contents of a file are found inside the package.

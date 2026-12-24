@@ -134,18 +134,19 @@ impl Action {
         })
     }
 
-    /// `owned` lists what an earlier version has created.
+    /// `owned` lists what an earlier version has created. Returns whether the computer has to be restarted.
     pub fn apply(
         &self,
         journal: &mut Journal,
         items: &mut Vec<Item>,
         owned: &[Item],
         log: &Log,
-    ) -> Result<()> {
+    ) -> Result<bool> {
+        let mut restart = false;
         // Shared things that are there already stay as they are. They only count as ours if we made them.
         if self.is_present() {
             items.extend(self.item().filter(|i| owned.contains(i)));
-            return Ok(());
+            return Ok(restart);
         }
         match self {
             Action::File { path, bytes, executable, private, .. } => {
@@ -206,7 +207,7 @@ impl Action {
                 }
                 log.write(format!("running {shown}"));
                 match run_and_wait(run, folder) {
-                    Ok(()) => {}
+                    Ok(wanted) => restart = wanted,
                     Err(e) if *optional => log.write(format!("ignored: {e:#}")),
                     Err(e) => return Err(e),
                 }
@@ -218,7 +219,7 @@ impl Action {
         }
         // Commands come first when uninstalling, because they need the files.
         items.extend(item);
-        Ok(())
+        Ok(restart)
     }
 }
 
@@ -252,8 +253,9 @@ fn make_room(journal: &mut Journal, path: &Path) -> Result<()> {
     retry(|| fs::rename(path, &backup)).map_err(|e| explain(e, "replace", path))
 }
 
-/// Runs a program without a window. A result other than zero is a failure.
-pub fn run_and_wait(run: &Run, folder: &Path) -> Result<()> {
+/// Runs a program without a window. A result other than zero is a failure, except for the two with which programs
+/// on Windows ask for a restart of the computer. Returns whether that has happened.
+pub fn run_and_wait(run: &Run, folder: &Path) -> Result<bool> {
     let mut command = Command::new(&run.program);
     command.args(&run.args).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::piped());
     if folder.is_dir() {
@@ -261,9 +263,11 @@ pub fn run_and_wait(run: &Run, folder: &Path) -> Result<()> {
     }
     sys::hide_window(&mut command);
     let output = command.output().with_context(|| format!("cannot start {}", run.program))?;
+    let restart = cfg!(windows) && matches!(output.status.code(), Some(3010 | 1641));
     let message = String::from_utf8_lossy(&output.stderr);
-    ensure!(output.status.success(), "{} failed ({}) {}", run.program, output.status, message.trim());
-    Ok(())
+    let success = output.status.success() || restart;
+    ensure!(success, "{} failed ({}) {}", run.program, output.status, message.trim());
+    Ok(restart)
 }
 
 /// Removes one item of the record from the computer. Commands are told whether settings are deleted as well.
@@ -280,7 +284,7 @@ pub fn remove(item: &Item, folder: &Path, delete_settings: bool, log: &Log) -> R
             let known = |arg: &String| arg.replace(&unknown, if delete_settings { "true" } else { "false" });
             let run = Run { args: run.args.iter().map(known).collect(), ..run.clone() };
             log.write(format!("running {} {:?}", run.program, run.args));
-            run_and_wait(&run, folder)
+            run_and_wait(&run, folder).map(drop)
         }
         other => sys::remove_item(other),
     }

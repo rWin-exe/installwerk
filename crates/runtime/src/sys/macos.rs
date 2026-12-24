@@ -317,6 +317,11 @@ pub fn service_processes(own: &[&str]) -> Vec<u32> {
         .collect()
 }
 
+/// There is no common way to ask for that here.
+pub fn wants_restart(_: std::time::SystemTime) -> bool {
+    false
+}
+
 /// Starts the engine with administrator rights. The system asks for the password.
 pub fn run_as_admin(exe: &Path, address: &str, prompt: &str) -> Result<Elevated> {
     use std::process::{Command, Stdio};

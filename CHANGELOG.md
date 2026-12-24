@@ -7,7 +7,11 @@ All notable changes are listed here. The project follows [Semantic Versioning](h
 - Silent installers no longer stop with exit code 7 because a service of the program is running. Services do not
   count as open programs any more, neither while upgrading nor while uninstalling.
 - Commands that take something back learn whether people want to get rid of their settings as well:
-  `{delete_settings}` in the arguments of `undo` becomes `true` or `false`.
+  `{delete_settings}` in the arguments of `undo` becomes `true` or `false`. Programs without settings no longer ask
+  about them.
+- Commands can ask for a restart of the computer: on Windows with the result 3010, on Debian and Ubuntu with the
+  file `/run/reboot-required`.
+- Uninstalling on Windows waits until the program of a service has really ended. Its folder no longer stays.
 - When an upgrade fails, the commands of the installed version run again as soon as its files are back. Before, their
   effect was gone, for example a service that a program sets up itself.
 
