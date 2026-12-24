@@ -1,5 +1,5 @@
-//! Files that describe a program to Linux desktops and to systemd. Installers and packages for package
-//! managers use the same ones.
+//! Files that describe a program to the desktops of Linux and FreeBSD, and to whatever starts services there.
+//! Installers and packages for package managers use the same ones.
 
 use crate::{
     Manifest, Text,
@@ -124,7 +124,7 @@ impl Layout<'_> {
         Ok(out)
     }
 
-    /// Description of a background service. `user` services only run while somebody is logged in.
+    /// Description of a background service for systemd. `user` services only run while somebody is logged in.
     pub fn unit(&self, service: &Service, user: bool) -> Result<String> {
         let args = service.args.iter().map(|a| (self.fill)(a));
         let command: Vec<String> = std::iter::once((self.fill)(&service.target))
@@ -140,6 +140,42 @@ impl Layout<'_> {
             if user { "default.target" } else { "multi-user.target" }
         ))
     }
+
+    /// Program and arguments of a background service, each of them written for the shell.
+    pub fn words(&self, service: &Service) -> Result<Vec<String>> {
+        let plain = |c: char| c.is_ascii_alphanumeric() || "/._-=:,+@%".contains(c);
+        let word = |part: &String| {
+            let part = (self.fill)(part)?;
+            Ok(if !part.is_empty() && part.chars().all(plain) { part } else { shell_quote(&part) })
+        };
+        std::iter::once(&service.target).chain(&service.args).map(word).collect()
+    }
+
+    /// Script that starts and stops a background service on FreeBSD. There, `daemon` starts a program again when it
+    /// has ended and passes its messages on to the log of the system.
+    pub fn rc_script(&self, service: &Service) -> Result<String> {
+        let name = rc_name(&service.name);
+        let command = self.words(service)?.join(" ");
+        let args = format!("-f -S -T {name} -r -P /var/run/{name}.pid -- {command}");
+        Ok(format!(
+            "#!/bin/sh\n\n\
+             # PROVIDE: {name}\n# REQUIRE: LOGIN\n# KEYWORD: shutdown\n\n\
+             . /etc/rc.subr\n\n\
+             name={name}\ndesc={}\nrcvar={name}_enable\n\
+             command=/usr/sbin/daemon\npidfile=/var/run/{name}.pid\ncommand_args={}\n\n\
+             load_rc_config $name\n: ${{{name}_enable:=NO}}\n\
+             run_rc_command \"$1\"\n",
+            shell_quote(&service.label.replace('\n', " ")),
+            shell_quote(&args),
+        ))
+    }
+}
+
+/// The name of a service on FreeBSD. It becomes a part of variables, so there are only letters, digits and
+/// underscores.
+pub fn rc_name(service: &str) -> String {
+    let name: String = service.chars().map(|c| if c.is_ascii_alphanumeric() { c } else { '_' }).collect();
+    if name.starts_with(|c: char| c.is_ascii_digit()) { format!("_{name}") } else { name }
 }
 
 /// Protects a text from the shell.
@@ -204,6 +240,42 @@ mod tests {
     fn command_lines_are_quoted_twice() {
         assert_eq!(escape(&quote("/opt/My \"App\"/100%")), r#""/opt/My \\"App\\"/100%%""#);
         assert_eq!(shell_quote("it's"), r"'it'\''s'");
+    }
+
+    #[test]
+    fn services_for_freebsd_survive_the_shell() {
+        let service = Service {
+            name: "acme-sync".into(),
+            label: "It's Acme".into(),
+            description: String::new(),
+            target: "{app}/sync".into(),
+            args: vec!["--quiet".into(), "a b".into()],
+            automatic: true,
+            when: When::default(),
+        };
+        let m = Manifest::default();
+        let layout = Layout {
+            manifest: &m,
+            share: String::new(),
+            autostart: String::new(),
+            desktop: None,
+            icon: false,
+            uninstaller: None,
+            language: "en",
+            fill: &|t| Ok(t.replace("{app}", "/usr/local/lib/notes")),
+            allows: &|_| true,
+        };
+        let script = layout.rc_script(&service).unwrap();
+        for line in [
+            "# PROVIDE: acme_sync",
+            r"desc='It'\''s Acme'",
+            "rcvar=acme_sync_enable",
+            r"command_args='-f -S -T acme_sync -r -P /var/run/acme_sync.pid -- /usr/local/lib/notes/sync --quiet '\''a b'\'''",
+            ": ${acme_sync_enable:=NO}",
+        ] {
+            assert!(script.lines().any(|l| l == line), "{line} is missing in {script}");
+        }
+        assert_eq!(rc_name("7zip.server"), "_7zip_server");
     }
 
     #[test]

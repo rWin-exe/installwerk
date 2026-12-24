@@ -17,10 +17,13 @@ image.workspace = true
 installwerk-core = { workspace = true, features = ["write"] }
 lzma-rust2 = { workspace = true, features = ["encoder"] }
 miniz_oxide = "0.8"
+# Packages for Arch have to be compressed like this. It is written in Rust and creates the same data as the original.
+mzstd = { version = "0.2", default-features = false, features = ["std", "compression"] }
 # All lists of settings are in the order of the source code.
 schemars = { version = "1", features = ["preserve_order"] }
 serde.workspace = true
 serde_json.workspace = true
+sha1 = "0.11"
 sha2.workspace = true
 toml = "1"
 toml_edit = "0.25"

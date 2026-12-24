@@ -33,7 +33,8 @@ variables = { INSTALLWERK_TEST = "{app}" }
 /// Runs a program with administrator rights and returns whether it succeeded and what it said.
 fn admin(program: impl AsRef<Path>, args: &[&str]) -> (bool, String) {
     let program = program.as_ref();
-    let mut command = if cfg!(windows) {
+    let root = Command::new("id").arg("-u").output().is_ok_and(|out| out.stdout.trim_ascii() == b"0");
+    let mut command = if cfg!(windows) || root {
         Command::new(program)
     } else {
         let mut command = Command::new("sudo");
@@ -49,6 +50,7 @@ fn service_exists() -> bool {
     match env::consts::OS {
         "windows" => admin("sc", &["qc", SERVICE]).0,
         "macos" => admin("launchctl", &["print", &format!("system/{SERVICE}")]).0,
+        "freebsd" => admin("sysrc", &["-n", "installwerk_test_service_enable"]).0,
         _ => admin("systemctl", &["cat", SERVICE]).0,
     }
 }
@@ -57,6 +59,7 @@ fn service_runs() -> bool {
     match env::consts::OS {
         "windows" => admin("sc", &["query", SERVICE]).1.contains("RUNNING"),
         "macos" => admin("launchctl", &["print", &format!("system/{SERVICE}")]).1.contains("state = running"),
+        "freebsd" => admin("service", &[SERVICE, "status"]).0,
         _ => admin("systemctl", &["is-active", SERVICE]).0,
     }
 }
@@ -175,6 +178,7 @@ fn services_come_and_go() {
     let state = match env::consts::OS {
         "windows" => Path::new(&env::var("CommonProgramFiles").unwrap()).join("Installwerk"),
         "macos" => "/Library/Application Support/Installwerk".into(),
+        "freebsd" => "/var/db/installwerk".into(),
         _ => "/var/lib/installwerk".into(),
     };
     let record = fs::read_to_string(state.join(SERVICE).join("record.json")).unwrap();
@@ -185,6 +189,11 @@ fn services_come_and_go() {
     let left: &[&str] = match env::consts::OS {
         "windows" => &["C:\\Program Files\\Service Test"],
         "macos" => &["/Applications/Service Test", "/Library/LaunchDaemons/installwerk-test-service.plist"],
+        "freebsd" => &[
+            "/usr/local/lib/service-test",
+            "/usr/local/etc/rc.d/installwerk-test-service",
+            "/usr/local/etc/profile.d/installwerk-test-service.sh",
+        ],
         _ => &[
             "/opt/service-test",
             "/etc/systemd/system/installwerk-test-service.service",

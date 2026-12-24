@@ -20,11 +20,12 @@ gilt erst als fertig, wenn alles unter „Fertig, wenn“ auf echten Systemen ge
 | 8 | Weitere Paketformate | fertig |
 | 9 | Signaturen und Updates | fertig |
 | 10 | Version 1.0 | fertig |
+| 11 | FreeBSD und weitere Paketverwaltungen | fertig |
 
 ## Ziel
 
 Eine kurze, lesbare Projektdatei. Ein Befehl oder ein Klick. Heraus kommen fertige Installer für
-Windows, macOS und Linux, gebaut auf dem System, das du gerade benutzt.
+Windows, macOS, Linux und FreeBSD, gebaut auf dem System, das du gerade benutzt.
 
 **Das erste Setup ist in fünf Minuten fertig.** Du zeigst Installwerk den Ordner mit deinem Programm,
 beantwortest vier Fragen und drückst auf *Bauen*. Alles andere hat sinnvolle Vorgaben.
@@ -136,3 +137,11 @@ Updates als einfache Dateien auf jedem Webspace.
 Installwerk installiert sich selbst mit Installwerk. Dokumentation mit Anleitung, Referenz und Rezepten,
 fertige Aktion für die automatische Erstellung, Prüfung von Sicherheit, Barrierefreiheit und
 Übersetzungen, stabile Projektdatei.
+
+### 11 · FreeBSD und weitere Paketverwaltungen
+FreeBSD als viertes System: Installer mit Assistent, portables Archiv und `.pkg`, mit eigenen Ordnern,
+Diensten und Rechten. Dazu Pakete für Arch Linux, Void Linux, Solus und Alpine Linux ohne Systemwerkzeuge.
+Auch Installwerk selbst gibt es in allen diesen Formen.
+**Fertig, wenn** jede Paketverwaltung beim Aktualisieren und Entfernen die Einstellungen der Benutzer behält
+und ein Installer, der auf einem anderen System gebaut wurde, unter FreeBSD sauber installiert und
+deinstalliert.

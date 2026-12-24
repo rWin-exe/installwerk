@@ -1,32 +1,19 @@
 //! Packages for Fedora, openSUSE, Red Hat and their relatives, in version 4 of the format.
 
-use super::{DATE, LinuxPackage, Node, copy, size_of_node, xz};
+use super::{DATE, Node, Package, arch, checksum, copy, license, size_of_node, xz};
 use crate::{
     compile::Compiled,
     diagnostic::{Explain, say},
-    publish::license_name,
+    project::Format,
 };
 use anyhow::{Context, Result, ensure};
-use installwerk_core::{
-    Arch, Platform,
-    container::{Content, file_hash, hex},
-};
+use installwerk_core::{Arch, Platform, container::hex};
 use sha2::{Digest, Sha256};
 use std::{
     fs::File,
     io::{self, Write},
     path::Path,
 };
-
-/// `acme-notes-1.4.0-1.x86_64.rpm`, as package managers expect it.
-pub fn file_name(compiled: &Compiled, target: Platform) -> Result<String> {
-    let package = LinuxPackage::new(compiled)?;
-    Ok(format!("{}-{}-1.{}.rpm", package.name, package.version, arch(target)))
-}
-
-fn arch(target: Platform) -> &'static str {
-    if target.arch == Some(Arch::Arm64) { "aarch64" } else { "x86_64" }
-}
 
 /// A list of tagged values, the building block of these packages.
 struct Header {
@@ -143,13 +130,9 @@ pub fn write(
     small: bool,
     progress: &mut dyn FnMut(u64, u64),
 ) -> Result<()> {
-    let package = LinuxPackage::new(compiled)?;
-    // Only the folders of the program belong to it; all others belong to the system.
-    let own = |path: &str| {
-        path.strip_prefix(package.app.as_str()).is_some_and(|rest| rest.is_empty() || rest.starts_with('/'))
-    };
-    let nodes: Vec<(&String, &Node)> =
-        package.tree.nodes.iter().filter(|(path, node)| !matches!(node, Node::Folder) || own(path)).collect();
+    let package = Package::new(compiled, Format::Rpm)?;
+    let kept = |(path, node): &(&String, &Node)| !matches!(node, Node::Folder) || package.owns(path);
+    let nodes: Vec<(&String, &Node)> = package.tree.nodes.iter().filter(kept).collect();
 
     // The contents come last, but their checksum is needed first.
     let contents = path.with_extension("contents");
@@ -175,7 +158,7 @@ pub fn write(
 }
 
 /// A remainder of older versions of the format that still has to be there.
-fn lead(package: &LinuxPackage, target: Platform) -> Vec<u8> {
+fn lead(package: &Package, target: Platform) -> Vec<u8> {
     let mut lead = vec![0xed, 0xab, 0xee, 0xdb, 3, 0, 0, 0];
     lead.extend([0, if target.arch == Some(Arch::Arm64) { 19 } else { 1 }]);
     let mut name = format!("{}-{}-1", package.name, package.version).into_bytes();
@@ -253,7 +236,7 @@ fn pad<W: Write>(out: &mut Hashing<W>) -> Result<()> {
 }
 
 fn header(
-    package: &LinuxPackage,
+    package: &Package,
     compiled: &Compiled,
     target: Platform,
     wanted: &[String],
@@ -267,21 +250,20 @@ fn header(
     h.text(1001, &package.version);
     h.text(1002, "1");
     h.translated(1004, &package.summary);
-    let description = if package.description.is_empty() { &package.summary } else { &package.description };
-    h.translated(1005, description);
+    h.translated(1005, package.about());
     h.ints(1006, &[DATE]);
     h.text(1007, "localhost");
     h.ints(1009, &[u32::try_from(package.tree.size()).unwrap_or(u32::MAX)]);
     if !m.app.publisher.is_empty() {
         h.text(1011, &m.app.publisher);
     }
-    h.text(1014, m.license.as_ref().map_or("Unspecified", |text| license_name(text.get("en"))));
+    h.text(1014, license(m).unwrap_or("Unspecified"));
     h.translated(1016, "Unspecified");
     if !m.app.website.is_empty() {
         h.text(1020, &m.app.website);
     }
     h.text(1021, "linux");
-    h.text(1022, arch(target));
+    h.text(1022, arch(target, Format::Rpm));
     let scripts = &package.scripts;
     let remove = format!("if [ \"$1\" = 0 ]; then\n{}fi\n", scripts.before_remove);
     for (tag, program_tag, body, used) in [
@@ -315,8 +297,7 @@ fn header(
         sizes.push(if link.is_empty() { u32::try_from(size_of_node(node))? } else { link.len() as u32 });
         targets.push(link);
         digests.push(match node {
-            Node::File { content: Content::File(path), .. } => file_hash(path)?,
-            Node::File { content: Content::Bytes(bytes), .. } => hex(&Sha256::digest(bytes)),
+            Node::File { content, .. } => checksum::<Sha256>(content)?,
             _ => String::new(),
         });
         // Settings of the user are never replaced.
@@ -359,20 +340,18 @@ fn header(
         needs.push((format!("libc.so.6(GLIBC_{glibc})(64bit)"), "", 0));
     }
     // Every package of this kind tells which libraries it contains.
-    needs.extend(package.libraries.iter().map(|library| (format!("{library}()(64bit)"), "", 0)));
-    for text in wanted {
-        // `name` or `name >= 1.2`
-        let mut parts = text.split_whitespace();
-        let name = parts.next().unwrap_or_default().to_owned();
-        let relation = match parts.next() {
-            Some(">=") => 4 | 8,
-            Some("<=") => 2 | 8,
-            Some("=") => 8,
-            Some(">") => 4,
-            Some("<") => 2,
+    needs.extend(package.needs.libraries.iter().map(|library| (format!("{library}()(64bit)"), "", 0)));
+    for wanted in wanted.iter().map(|text| super::wanted(text)) {
+        let (relation, version) = wanted.relation.unwrap_or_default();
+        let relation = match relation {
+            ">=" => 4 | 8,
+            "<=" => 2 | 8,
+            "=" | "==" => 8,
+            ">" => 4,
+            "<" => 2,
             _ => 0,
         };
-        needs.push((name, parts.next().filter(|_| relation > 0).unwrap_or_default(), relation));
+        needs.push((wanted.name.to_owned(), version, relation));
     }
     h.ints(1048, &needs.iter().map(|n| n.2).collect::<Vec<_>>());
     h.texts(1049, &needs.iter().map(|n| n.0.as_str()).collect::<Vec<_>>());

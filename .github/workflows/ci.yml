@@ -22,7 +22,9 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
-      - run: rustup toolchain install stable --profile minimal --component rustfmt,clippy && rustup default stable
+      - run: >
+          rustup toolchain install stable --profile minimal --component rustfmt,clippy
+          --target x86_64-unknown-freebsd && rustup default stable
       - uses: actions/cache@v6
         with:
           path: |
@@ -33,6 +35,7 @@ jobs:
           restore-keys: lint-
       - run: cargo fmt --all --check
       - run: cargo clippy --workspace --all-targets --all-features -- -D warnings
+      - run: cargo clippy --workspace --all-targets --all-features --target x86_64-unknown-freebsd -- -D warnings
 
   test:
     strategy:
@@ -83,7 +86,8 @@ jobs:
       - run: >
           cargo run -q -p installwerk -- build examples/notes
           --target windows-x64 --target windows-arm64 --target macos --target linux-x64 --target linux-arm64
-          --format installer --format portable --format dmg --format deb --format rpm
+          --target freebsd-x64 --target freebsd-arm64 --format installer --format portable --format dmg
+          --format deb --format rpm --format pacman --format xbps --format eopkg --format apk --format pkg
       # How the disk image looks can only be seen on a Mac.
       - if: matrix.os == 'macos-latest'
         continue-on-error: true
@@ -114,6 +118,73 @@ jobs:
           pattern: installers-*
           path: installers
       - run: cargo test -p installwerk --test end_to_end installers_from_other_systems_work -- --nocapture
+
+  # So do the package managers of the distributions.
+  packages:
+    needs: build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with:
+          name: installers-ubuntu-latest
+          path: packages
+      - run: |
+          for file in packages/*_amd64.deb packages/*x86_64.*; do
+            sh .github/packages.sh "$file" acme-notes /opt/acme-notes/notes
+          done
+
+  # GitHub has no computers with FreeBSD, so all of this happens in a virtual machine.
+  freebsd:
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    env:
+      CARGO_TARGET_X86_64_UNKNOWN_FREEBSD_RUNNER: sh ${{ github.workspace }}/.github/freebsd.sh run
+    steps:
+      - uses: actions/checkout@v7
+      - run: rustup toolchain install stable --profile minimal --target x86_64-unknown-freebsd && rustup default stable
+      - run: sudo apt-get update -qq && sudo apt-get install -qq -y qemu-system-x86
+      - run: pip install --break-system-packages cargo-zigbuild ziglang
+      - uses: actions/cache@v6
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            target
+          key: freebsd-${{ hashFiles('Cargo.lock') }}
+          restore-keys: freebsd-
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: runtime-*
+          path: runtimes
+          merge-multiple: true
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: installers-*
+          path: installers
+      - run: cargo-zigbuild test --no-run --workspace --all-features --target x86_64-unknown-freebsd
+      - run: sh .github/freebsd.sh start 14
+      - run: >
+          sh .github/freebsd.sh copy $(git ls-files | cut -d/ -f1 | sort -u) installers runtimes
+          target/x86_64-unknown-freebsd/debug/installwerk target/x86_64-unknown-freebsd/debug/installwerk-runtime
+      - run: cargo-zigbuild test --workspace --all-features --target x86_64-unknown-freebsd
+        env:
+          INSTALLWERK_TEST_NETWORK: 1
+      - run: >
+          cargo-zigbuild test -p installwerk --target x86_64-unknown-freebsd
+          --test end_to_end --test integration --test services --test signing
+        env:
+          INSTALLWERK_FOREIGN: ${{ github.workspace }}/installers
+          INSTALLWERK_RUNTIMES: ${{ github.workspace }}/runtimes
+          INSTALLWERK_TEST_ADMIN: 1
+      - run: |
+          sh .github/freebsd.sh sh '
+            set -ex
+            env ASSUME_ALWAYS_YES=yes pkg install ./installers/installers-ubuntu-latest/*-freebsd-x64.pkg
+            /usr/local/lib/acme-notes/notes
+            pkg delete -y acme-notes
+            test ! -e /usr/local/lib/acme-notes'
 
   # The same project has to give the same installer, no matter where it was built.
   reproducible:

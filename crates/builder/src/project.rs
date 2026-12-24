@@ -6,7 +6,7 @@
 //! leaves out.
 
 use installwerk_core::{
-    Os, Platform, Text,
+    Arch, Os, Platform, Text,
     manifest::{Kind, RegistryData, Style, Theme, When},
 };
 use schemars::JsonSchema;
@@ -120,7 +120,7 @@ pub struct App {
 
 /// One value for all systems or a separate one for each: `{ windows = "Notes.exe", linux = "notes" }`.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
-#[serde(untagged, expecting = "expected a text or a table with windows, macos and linux")]
+#[serde(untagged, expecting = "expected a text or a table with windows, macos, linux and freebsd")]
 pub enum PerSystem {
     Same(String),
     Each(EachSystem),
@@ -132,6 +132,7 @@ pub struct EachSystem {
     pub windows: Option<String>,
     pub macos: Option<String>,
     pub linux: Option<String>,
+    pub freebsd: Option<String>,
 }
 
 impl Default for PerSystem {
@@ -148,6 +149,7 @@ impl PerSystem {
                 Os::Windows => e.windows.as_deref(),
                 Os::Macos => e.macos.as_deref(),
                 Os::Linux => e.linux.as_deref(),
+                Os::Freebsd => e.freebsd.as_deref(),
             },
         }
     }
@@ -207,7 +209,7 @@ pub struct Files {
     /// Settings that belong to the user: installed once, never overwritten or removed silently.
     #[serde(default)]
     pub keep: bool,
-    /// Mark as program on macOS and Linux. Usually detected automatically.
+    /// Mark as program on macOS, Linux and FreeBSD. Usually detected automatically.
     pub executable: Option<bool>,
     /// Replace placeholders such as `{app}` or `{answer:port}` inside of the file, for example in a
     /// configuration file.
@@ -575,6 +577,8 @@ pub struct Requirements {
     pub macos: Option<String>,
     /// Oldest Linux that works, measured by its C library, for example `2.35`. Usually taken from your program.
     pub glibc: Option<String>,
+    /// Oldest version of FreeBSD that works, for example `14.3`. Usually taken from your program.
+    pub freebsd: Option<String>,
     /// Memory in gigabytes. People with less are warned but can go on.
     pub memory: Option<u32>,
     /// Common software that your program needs on Windows. If it is missing, it is loaded from its publisher.
@@ -593,6 +597,31 @@ pub struct Requirements {
     /// Only for `rpm`. The libraries that your programs use are found automatically.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub rpm: Vec<String>,
+    /// Packages that Arch Linux has to install as well, for example `ffmpeg`.
+    ///
+    /// Only for `pacman`. The common libraries that your programs use are found automatically.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub pacman: Vec<String>,
+    /// Packages that Void Linux has to install as well, for example `ffmpeg`.
+    ///
+    /// Only for `xbps`. The common libraries that your programs use are found automatically.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub xbps: Vec<String>,
+    /// Packages that Solus has to install as well, for example `ffmpeg`.
+    ///
+    /// Only for `eopkg`. The common libraries that your programs use are found automatically.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub eopkg: Vec<String>,
+    /// Packages that Alpine Linux has to install as well, for example `ffmpeg`.
+    ///
+    /// Only for `apk`. The libraries that your programs use are found automatically.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub apk: Vec<String>,
+    /// Packages that FreeBSD has to install as well, for example `ffmpeg`.
+    ///
+    /// Only for `pkg`. The libraries that your programs use are found automatically.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub pkg: Vec<String>,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize, JsonSchema)]
@@ -805,6 +834,10 @@ pub struct Signing {
     ///
     /// For example `gpg --batch --detach-sign "{file}"`.
     pub linux: Option<String>,
+    /// Command that signs the files for FreeBSD.
+    ///
+    /// For example `gpg --batch --detach-sign "{file}"`.
+    pub freebsd: Option<String>,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize, JsonSchema)]
@@ -899,16 +932,40 @@ pub enum Format {
     Deb,
     /// A package for Fedora, openSUSE, Red Hat and their relatives.
     Rpm,
+    /// A package for Arch Linux, Manjaro and their relatives.
+    Pacman,
+    /// A package for Void Linux.
+    Xbps,
+    /// A package for Solus, which only exists for Intel and AMD processors.
+    Eopkg,
+    /// A package for Alpine Linux. Its C library differs from that of the others, so it needs programs that were
+    /// built for it.
+    Apk,
+    /// A package for FreeBSD.
+    Pkg,
 }
 
 impl Format {
-    pub const ALL: [Format; 5] = [Format::Installer, Format::Portable, Format::Dmg, Format::Deb, Format::Rpm];
+    pub const ALL: [Format; 10] = [
+        Format::Installer,
+        Format::Portable,
+        Format::Dmg,
+        Format::Deb,
+        Format::Rpm,
+        Format::Pacman,
+        Format::Xbps,
+        Format::Eopkg,
+        Format::Apk,
+        Format::Pkg,
+    ];
 
-    pub fn fits(self, os: Os) -> bool {
+    pub fn fits(self, target: Platform) -> bool {
         match self {
             Format::Installer | Format::Portable => true,
-            Format::Dmg => os == Os::Macos,
-            Format::Deb | Format::Rpm => os == Os::Linux,
+            Format::Dmg => target.os == Os::Macos,
+            Format::Deb | Format::Rpm | Format::Pacman | Format::Xbps | Format::Apk => target.os == Os::Linux,
+            Format::Eopkg => target.os == Os::Linux && target.arch != Some(Arch::Arm64),
+            Format::Pkg => target.os == Os::Freebsd,
         }
     }
 
@@ -919,6 +976,11 @@ impl Format {
             Format::Dmg => "dmg",
             Format::Deb => "deb",
             Format::Rpm => "rpm",
+            Format::Pacman => "pacman",
+            Format::Xbps => "xbps",
+            Format::Eopkg => "eopkg",
+            Format::Apk => "apk",
+            Format::Pkg => "pkg",
         }
     }
 }
@@ -1054,6 +1116,12 @@ enum PlatformSchema {
     LinuxX64,
     #[serde(rename = "linux-arm64")]
     LinuxArm64,
+    #[serde(rename = "freebsd")]
+    Freebsd,
+    #[serde(rename = "freebsd-x64")]
+    FreebsdX64,
+    #[serde(rename = "freebsd-arm64")]
+    FreebsdArm64,
 }
 
 #[derive(JsonSchema)]

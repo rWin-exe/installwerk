@@ -524,17 +524,18 @@ fn close_programs(session: &Session) -> Result<()> {
     Ok(())
 }
 
-/// In the terminal, `sudo` asks for the password.
+/// In the terminal, `sudo` asks for the password, or its smaller relative that some systems have instead.
 fn again_as_admin(exe: &Path, args: &[String]) -> Result<u8> {
     if cfg!(windows) {
         return Err(Reason::NeedsAdmin.into());
     }
-    let status = std::process::Command::new("sudo").arg(exe).args(args).status();
-    let status = status.map_err(|_| Reason::NeedsAdmin)?;
+    let start = |program: &str| std::process::Command::new(program).arg(exe).args(args).status();
+    let status = start("sudo").or_else(|_| start("doas")).map_err(|_| Reason::NeedsAdmin)?;
     Ok(status.code().and_then(|c| u8::try_from(c).ok()).unwrap_or(code::FAILED))
 }
 
-/// On Linux it is known beforehand; the other systems always have a screen or say so when opening the window.
+/// On Linux and FreeBSD it is known beforehand; the other systems always have a screen or say so when opening the
+/// window.
 fn has_screen() -> bool {
     let set = |name: &str| std::env::var_os(name).is_some_and(|v| !v.is_empty());
     !cfg!(all(unix, not(target_os = "macos"))) || set("DISPLAY") || set("WAYLAND_DISPLAY")

@@ -235,7 +235,7 @@ mod tests {
             (
                 format!("{HEAD}[[files]]\nfrom = \"dist\"\nonly = \"win32\"\n"),
                 6,
-                "use windows, macos or linux",
+                "use windows, macos, linux or freebsd",
             ),
             (format!("{HEAD}[shortcuts]\ndesktop = \"maybe\"\n"), 5, "\"optional\" or \"suggested\""),
             (format!("{HEAD}name = \"Again\"\n"), 4, "appears twice"),

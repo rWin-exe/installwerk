@@ -90,3 +90,31 @@ Certificates are in files, on USB sticks and in the cloud, and the rules for the
 therefore calls the program that knows them instead of imitating it. What only Installwerk can do is to make
 sure that the signatures survive: the uninstaller for Windows is signed before it is packed, and its signature
 is put back into place while installing.
+
+## 13. FreeBSD is a system of its own, not another Linux
+
+Desktops, icons and menus are the same on both, and so is the code for them. Everything else differs: programs for one
+do not run on the other, other software belongs into `/usr/local`, and services are described in another way. If a
+project for Linux were simply used for FreeBSD as well, all of that would only be noticed on the computers of others. So
+a project names FreeBSD, and nothing that is meant for Linux is taken for it. In return, it gets everything the other
+systems have, including the wizard.
+
+There are no computers with FreeBSD among those that test Installwerk. Its tests run in a virtual machine there, with
+the image that the FreeBSD project itself offers for this purpose.
+
+## 14. Packages are written without the tools of the distributions
+
+Each package manager has a format of its own, but all of them consist of known parts: an archive, checksums, and a
+description. Writing them directly means that every package can be built on every system, and that the same project
+always gives the same file. The price is that nobody warns us if a format changes. That is why the real package managers
+install, check and remove a package of every kind whenever Installwerk changes.
+
+Packages for Arch Linux are compressed with zstd, which nothing else here needs. It is used for this form alone, and
+only for writing; decision 4 still holds for installers.
+
+## 15. Alpine Linux gets packages, but no installer
+
+Alpine Linux has another C library than all other distributions, so neither their programs nor our installer run there.
+A second installer for it would double the work for a system that is rarely used with a desktop. Packages are
+different: Alpine Linux is common in containers and for automatic builds, and a package is just right there. So `apk`
+is a form like the others, and the project provides programs that run there. Installwerk points it out if they do not.

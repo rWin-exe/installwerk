@@ -19,6 +19,18 @@ cargo fmt --all --check
 cargo clippy --all-targets -- -D warnings
 ```
 
+If your change is about packages or FreeBSD, two scripts try the result on the real system. The first one needs Docker,
+the second one QEMU; it starts FreeBSD in a virtual machine.
+
+```sh
+cargo run -p installwerk -- build examples/notes --target linux-x64 --format pacman
+sh .github/packages.sh examples/notes/out/*.pkg.tar.zst acme-notes /opt/acme-notes/notes
+
+sh .github/freebsd.sh start 14
+sh .github/freebsd.sh copy examples/notes/dist
+sh .github/freebsd.sh sh examples/notes/dist/freebsd/notes
+```
+
 ## Expectations for changes
 
 - Every fix and every feature comes with a test that fails without it.

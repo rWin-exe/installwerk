@@ -53,6 +53,8 @@ struct Traces {
     compiler: Option<String>,
     /// Newest version of the C library whose functions are used.
     glibc: Option<String>,
+    /// First release of the FreeBSD that it was built for.
+    freebsd: Option<String>,
 }
 
 fn traces(program: &Path) -> Traces {
@@ -66,9 +68,17 @@ fn traces(program: &Path) -> Traces {
     if head.starts_with(b"MZ") {
         let optional = int(60).map(|pe| pe + 24);
         let compiler = optional.and_then(|o| head.get(o + 2..o + 4)).map(|v| format!("{}.{}", v[0], v[1]));
-        return Traces { compiler, glibc: None };
+        return Traces { compiler, ..Default::default() };
     }
-    let mut newest = (0, 0);
+    if !head.starts_with(b"\x7fELF") {
+        return Traces::default();
+    }
+    // A note with the number of the system: 1405000 stands for 14.5.
+    let note = b"\x08\0\0\0\x04\0\0\0\x01\0\0\0FreeBSD\0";
+    let note = head.windows(note.len()).position(|w| w == note).map(|at| at + note.len());
+    let freebsd = note.and_then(int).map(|number| format!("{}.0", number / 100_000));
+    // Kept as it is written in the program, because packages ask for exactly this name: "2.2.5", "2.34".
+    let mut newest = Vec::new();
     let mark = b"GLIBC_";
     for at in head.windows(mark.len()).enumerate().filter(|(_, w)| w == mark).map(|(i, _)| i + mark.len()) {
         let text: String = head[at..]
@@ -77,11 +87,11 @@ fn traces(program: &Path) -> Traces {
             .take_while(|c| c.is_ascii_digit() || **c == b'.')
             .map(|c| char::from(*c))
             .collect();
-        let mut parts = text.split('.').map(|p| p.parse::<u32>().unwrap_or(0));
-        newest = newest.max((parts.next().unwrap_or(0), parts.next().unwrap_or(0)));
+        newest = newest.max(text.split('.').map_while(|p| p.parse::<u32>().ok()).collect());
     }
-    let glibc = (head.starts_with(b"\x7fELF") && newest.0 > 0).then(|| format!("{}.{}", newest.0, newest.1));
-    Traces { compiler: None, glibc }
+    let glibc = (newest.len() > 1).then(|| newest.iter().map(u32::to_string).collect::<Vec<_>>().join("."));
+    // Programs like this one contain both, so the system has to be known already.
+    Traces { glibc, freebsd, ..Default::default() }
 }
 
 /// The oldest macOS that an application bundle asks for.
@@ -134,7 +144,11 @@ impl Compiler<'_> {
                 );
             }
         }
-        for (field, value) in [("requirements.macos", &wanted.macos), ("requirements.glibc", &wanted.glibc)] {
+        for (field, value) in [
+            ("requirements.macos", &wanted.macos),
+            ("requirements.glibc", &wanted.glibc),
+            ("requirements.freebsd", &wanted.freebsd),
+        ] {
             if let Some(text) = value.as_ref().filter(|t| !is_version(t)) {
                 self.messages.push(
                     Diagnostic::error(field, say!("\"{}\" is not a version", text))
@@ -147,6 +161,7 @@ impl Compiler<'_> {
                 m.requirements.macos = wanted.macos.clone().or_else(|| oldest_macos(main.as_deref()?));
             }
             Os::Linux => m.requirements.glibc = wanted.glibc.clone().or(traces.glibc),
+            Os::Freebsd => m.requirements.freebsd = wanted.freebsd.clone().or(traces.freebsd),
             Os::Windows => {}
         }
         m.requirements.memory = wanted.memory.map(|gb| u64::from(gb) << 30);
@@ -388,6 +403,15 @@ mod tests {
         let path = dir.path().join("x");
         std::fs::write(&path, b"\x7fELF....GLIBC_2.4\0GLIBC_2.34\0GLIBC_2.17\0GLIBC_PRIVATE\0").unwrap();
         assert_eq!(traces(&path).glibc.as_deref(), Some("2.34"));
+        std::fs::write(&path, b"\x7fELF....GLIBC_2.2.5\0GLIBC_PRIVATE\0").unwrap();
+        assert_eq!(traces(&path).glibc.as_deref(), Some("2.2.5"), "there is no GLIBC_2.2 for this processor");
+        assert_eq!(traces(&path).freebsd, None);
+        let note = b"\x7fELF....\x08\0\0\0\x04\0\0\0\x01\0\0\0FreeBSD\0\x48\x70\x15\0FBSD_1.7\0";
+        std::fs::write(&path, note).unwrap();
+        assert_eq!(traces(&path).freebsd.as_deref(), Some("14.0"), "built with 14.5");
+        assert_eq!(traces(&path).glibc, None);
+        std::fs::write(&path, [&note[..], b"GLIBC_2.28\0"].concat()).unwrap();
+        assert_eq!(traces(&path).glibc.as_deref(), Some("2.28"), "a program may talk about FreeBSD");
         let mut exe = vec![0; 200];
         exe[..2].copy_from_slice(b"MZ");
         exe[60] = 100;

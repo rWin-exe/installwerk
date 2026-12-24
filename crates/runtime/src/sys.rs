@@ -8,9 +8,16 @@ mod platform;
 #[path = "sys/macos.rs"]
 mod platform;
 
-#[cfg(all(unix, not(target_os = "macos")))]
+#[cfg(target_os = "freebsd")]
+#[path = "sys/freebsd.rs"]
+mod platform;
+
+#[cfg(all(unix, not(any(target_os = "macos", target_os = "freebsd"))))]
 #[path = "sys/linux.rs"]
 mod platform;
+
+#[cfg(all(unix, not(target_os = "macos")))]
+mod freedesktop;
 
 #[cfg(unix)]
 mod unix;

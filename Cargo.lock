@@ -495,6 +495,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "borrowed-buf"
+version = "0.1.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "7f17ad7280ae7c89e7f53e05a9cd48d66b77b51c4ad7fb7a5195cec0e2548b50"
+
+[[package]]
+name = "branches"
+version = "0.5.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "51c82644050cf88ebc2708889f6e609a908226d0d4d4684ca94c3cd60e62a57d"
+
+[[package]]
 name = "bstr"
 version = "1.14.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1354,7 +1366,7 @@ dependencies = [
 
 [[package]]
 name = "installwerk"
-version = "1.1.0"
+version = "1.2.0"
 dependencies = [
  "anyhow",
  "clap",
@@ -1367,7 +1379,7 @@ dependencies = [
 
 [[package]]
 name = "installwerk-builder"
-version = "1.1.0"
+version = "1.2.0"
 dependencies = [
  "anyhow",
  "crc32fast",
@@ -1378,9 +1390,11 @@ dependencies = [
  "installwerk-core",
  "lzma-rust2",
  "miniz_oxide 0.8.9",
+ "mzstd",
  "schemars",
  "serde",
  "serde_json",
+ "sha1",
  "sha2",
  "tempfile",
  "toml",
@@ -1391,7 +1405,7 @@ dependencies = [
 
 [[package]]
 name = "installwerk-core"
-version = "1.1.0"
+version = "1.2.0"
 dependencies = [
  "anyhow",
  "ed25519-compact",
@@ -1404,7 +1418,7 @@ dependencies = [
 
 [[package]]
 name = "installwerk-runtime"
-version = "1.1.0"
+version = "1.2.0"
 dependencies = [
  "anyhow",
  "installwerk-core",
@@ -1419,7 +1433,7 @@ dependencies = [
 
 [[package]]
 name = "installwerk-studio"
-version = "1.1.0"
+version = "1.2.0"
 dependencies = [
  "anyhow",
  "egui",
@@ -1436,7 +1450,7 @@ dependencies = [
 
 [[package]]
 name = "installwerk-testing"
-version = "1.1.0"
+version = "1.2.0"
 dependencies = [
  "installwerk-ui",
  "png",
@@ -1444,7 +1458,7 @@ dependencies = [
 
 [[package]]
 name = "installwerk-ui"
-version = "1.1.0"
+version = "1.2.0"
 dependencies = [
  "anyhow",
  "egui",
@@ -1692,6 +1706,19 @@ checksum = "c43bc72de2af4ccf9054523f29f90a5d5358c7fa55b10cbed92de2208ba71191"
 dependencies = [
  "num-traits",
  "pxfm",
+]
+
+[[package]]
+name = "mzstd"
+version = "0.2.19"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "a88fab7257e801e1983a6409915cd57e24bfe8838a5baf0717852f03bb9d38b7"
+dependencies = [
+ "borrowed-buf",
+ "branches",
+ "fearless_simd",
+ "fearless_simd_macros",
+ "thiserror 2.0.24",
 ]
 
 [[package]]
@@ -2663,6 +2690,17 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "9c187e0a369471c550af028cba56d4f4fa2a489ad28151ae95a4d340a2a8b782"
 dependencies = [
  "serde_core",
+]
+
+[[package]]
+name = "sha1"
+version = "0.11.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "aacc4cc499359472b4abe1bf11d0b12e688af9a805fa5e3016f9a386dc2d0214"
+dependencies = [
+ "cfg-if",
+ "cpufeatures",
+ "digest",
 ]
 
 [[package]]

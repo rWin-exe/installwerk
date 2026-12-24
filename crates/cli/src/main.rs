@@ -23,7 +23,7 @@ use std::{
     time::Instant,
 };
 
-/// Build installers for Windows, macOS and Linux from one simple file.
+/// Build installers for Windows, macOS, Linux and FreeBSD from one simple file.
 #[derive(Parser)]
 #[command(version, about, disable_help_subcommand = true)]
 struct Args {
@@ -61,7 +61,8 @@ enum Command {
         /// Build only for this system, for example windows-x64; can be repeated
         #[arg(long)]
         target: Vec<Platform>,
-        /// Build only this form: installer, portable, dmg, deb or rpm; can be repeated
+        /// Build only this form: installer, portable, dmg, deb, rpm, pacman, xbps, eopkg, apk or pkg; can be
+        /// repeated
         #[arg(long, value_parser = format)]
         format: Vec<Format>,
         /// Compress less, which is much faster

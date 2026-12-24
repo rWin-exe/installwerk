@@ -1,6 +1,9 @@
 //! Everything a program can leave in a system: menu entries, file types, links, commands and so on. The test
 //! installs, looks at each of them, uninstalls and compares with the state before.
 
+mod common;
+
+use common::{EXE, runtimes};
 use std::{
     collections::BTreeMap,
     env, fs,
@@ -9,26 +12,6 @@ use std::{
     sync::Mutex,
 };
 use tempfile::TempDir;
-
-const EXE: &str = env::consts::EXE_SUFFIX;
-
-/// Uses the runtime in `INSTALLWERK_RUNTIMES` or compiles it.
-fn runtimes(dir: &Path) -> PathBuf {
-    if let Some(folder) = env::var_os("INSTALLWERK_RUNTIMES") {
-        return folder.into();
-    }
-    let status = Command::new(env!("CARGO")).args(["build", "-q", "-p", "installwerk-runtime"]).status();
-    assert!(status.unwrap().success());
-    let built = Path::new(env!("CARGO_BIN_EXE_installwerk")).parent().unwrap();
-    let folder = dir.join("runtimes");
-    fs::create_dir_all(&folder).unwrap();
-    let name = match env::consts::OS {
-        "macos" => "macos".to_owned(),
-        os => format!("{os}-{}{EXE}", if cfg!(target_arch = "aarch64") { "arm64" } else { "x64" }),
-    };
-    fs::copy(built.join(format!("installwerk-runtime{EXE}")), folder.join(name)).unwrap();
-    folder
-}
 
 struct Computer {
     dir: TempDir,
@@ -58,7 +41,7 @@ impl Computer {
         fs::write(self.path("installwerk.toml"), toml).unwrap();
         let mut command = Command::new(env!("CARGO_BIN_EXE_installwerk"));
         command.args(["build", "--fast"]).current_dir(self.dir.path());
-        let out = command.env("INSTALLWERK_RUNTIMES", runtimes(self.dir.path())).output().unwrap();
+        let out = command.env("INSTALLWERK_RUNTIMES", runtimes()).output().unwrap();
         assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
         let mut files = fs::read_dir(self.path("out")).unwrap().map(|e| e.unwrap().path());
         let file = files.find(|p| p.to_string_lossy().contains(&format!("-{version}-"))).unwrap();
@@ -80,6 +63,7 @@ impl Computer {
             ("macos", "user") => self.path("home/Library/Application Support/Installwerk"),
             ("macos", _) => "/Library/Application Support/Installwerk".into(),
             (_, "user") => self.path("home/.local/share/installwerk"),
+            ("freebsd", _) => "/var/db/installwerk".into(),
             _ => "/var/lib/installwerk".into(),
         };
         state.join(&self.id).join(format!("uninstall{EXE}"))
@@ -128,11 +112,11 @@ autostart = true
 [[file_types]]
 extension = "acmenote"
 name = { en = "Acme note", de = "Acme-Notiz" }
-only = ["windows", "linux"]
+only = ["windows", "linux", "freebsd"]
 
 [[links]]
 scheme = "acme-notes-test"
-only = ["windows", "linux"]
+only = ["windows", "linux", "freebsd"]
 
 [environment]
 commands = ["notes"]
@@ -167,7 +151,7 @@ fn computer(name: &str, scope: &'static str) -> Computer {
     }
     // The command writes a file, the counterpart deletes it.
     let script = "#!/bin/sh\nif [ \"$2\" = delete ]; then rm \"$1\"; else echo done > \"$1\"; fi\n";
-    for os in ["linux", "macos"] {
+    for os in ["linux", "freebsd", "macos"] {
         fs::create_dir_all(c.path(&format!("dist/{os}"))).unwrap();
         fs::write(c.path(&format!("dist/{os}/notes")), script).unwrap();
     }

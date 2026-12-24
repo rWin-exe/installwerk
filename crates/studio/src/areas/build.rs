@@ -42,7 +42,12 @@ pub fn show(form: &mut Form, ui: &mut Ui, build: &Build) -> bool {
     }
     form.group(ui, t("What to build"), "", |form, ui| {
         targets(form, ui);
-        let formats = Format::ALL.map(|f| (f.key(), format_name(f)));
+        // There are many of them, so only those that are possible for the chosen systems appear.
+        let (targets, chosen) = (chosen_targets(form), edit::texts(&form.document.toml, "build.formats"));
+        let possible =
+            |f: &Format| targets.iter().any(|t| f.fits(*t)) || chosen.iter().any(|name| name == f.key());
+        let formats: Vec<_> =
+            Format::ALL.into_iter().filter(possible).map(|f| (f.key(), format_name(f))).collect();
         chips(form, ui, "build.formats", &formats, Format::Installer.key());
         let levels = [("small", t("Small")), ("fast", t("Fast"))];
         form.choice(ui, "build.compression", &levels, "small");
@@ -70,11 +75,10 @@ pub fn show(form: &mut Form, ui: &mut Ui, build: &Build) -> bool {
     );
     form.group(ui, t("Signatures"), help, |form, ui| {
         let targets = chosen_targets(form);
-        for (os, path) in
-            [(Os::Windows, "signing.windows"), (Os::Macos, "signing.macos"), (Os::Linux, "signing.linux")]
-        {
-            if targets.iter().any(|t| t.os == os) || form.exists(path) {
-                form.text(ui, path);
+        for os in Os::ALL {
+            let path = format!("signing.{}", os.key());
+            if targets.iter().any(|t| t.os == os) || form.exists(&path) {
+                form.text(ui, &path);
             }
         }
     });
@@ -172,6 +176,11 @@ fn format_name(format: Format) -> &'static str {
         Format::Dmg => t("Disk image"),
         Format::Deb => t("Debian package"),
         Format::Rpm => t("RPM package"),
+        Format::Pacman => t("Arch package"),
+        Format::Xbps => t("Void package"),
+        Format::Eopkg => t("Solus package"),
+        Format::Apk => t("Alpine package"),
+        Format::Pkg => t("FreeBSD package"),
     }
 }
 

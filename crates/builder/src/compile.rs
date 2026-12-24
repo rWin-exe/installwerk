@@ -41,7 +41,7 @@ pub struct Compiled {
 }
 
 /// Every system an installer can be built for.
-pub const TARGETS: [Platform; 7] = [
+pub const TARGETS: [Platform; 9] = [
     Platform::new(Os::Windows, Some(Arch::X64)),
     Platform::new(Os::Windows, Some(Arch::Arm64)),
     Platform::new(Os::Macos, None),
@@ -49,6 +49,8 @@ pub const TARGETS: [Platform; 7] = [
     Platform::new(Os::Macos, Some(Arch::X64)),
     Platform::new(Os::Linux, Some(Arch::X64)),
     Platform::new(Os::Linux, Some(Arch::Arm64)),
+    Platform::new(Os::Freebsd, Some(Arch::X64)),
+    Platform::new(Os::Freebsd, Some(Arch::Arm64)),
 ];
 
 /// The systems a project is built for; without an entry that is the current one.
@@ -555,7 +557,10 @@ impl Compiler<'_> {
 
     /// Windows and macOS do not distinguish upper and lower case in file names.
     fn compare_key(&self, path: &str) -> String {
-        if self.target.os == Os::Linux { path.to_owned() } else { path.to_lowercase() }
+        match self.target.os {
+            Os::Windows | Os::Macos => path.to_lowercase(),
+            Os::Linux | Os::Freebsd => path.to_owned(),
+        }
     }
 
     fn valid_name(&mut self, path: &str, field: &str) {
@@ -639,7 +644,7 @@ impl Compiler<'_> {
         let endings: &[&str] = match os {
             Os::Windows => &[".exe", ".bat", ".cmd", ""],
             Os::Macos => &[".app", ""],
-            Os::Linux => &[""],
+            Os::Linux | Os::Freebsd => &[""],
         };
         let exists = |path: &str| {
             let (path, inside) = (self.compare_key(path), self.compare_key(&format!("{path}/")));
@@ -697,7 +702,7 @@ impl Compiler<'_> {
                     Os::Macos if m.app.main.as_ref().is_some_and(|p| p.ends_with(".app")) => {
                         "{programs}".into()
                     }
-                    Os::Linux => format!("{{programs}}/{}", some(slug(name), "app")),
+                    Os::Linux | Os::Freebsd => format!("{{programs}}/{}", some(slug(name), "app")),
                     _ => format!("{{programs}}/{}", placeholder::escape(&some(folder_name(name), "App"))),
                 }
             }
@@ -989,11 +994,20 @@ impl Compiler<'_> {
                     .help(say!("use letters, digits and hyphens, for example \"acme-sync\"")),
                 );
             }
-            if self.target.os == Os::Windows && project.install.scope != project::Scope::Machine {
+            // Packages for package managers are always installed for everyone.
+            let formats = &project.build.formats;
+            let installer = formats.is_empty() || formats.contains(&project::Format::Installer);
+            let strict = match self.target.os {
+                Os::Windows => true,
+                Os::Freebsd => installer,
+                Os::Macos | Os::Linux => false,
+            };
+            if strict && project.install.scope != project::Scope::Machine {
+                let system = self.target.os.label();
                 self.messages.push(
                     Diagnostic::error(
                         &field,
-                        say!("Windows allows background services only with administrator rights"),
+                        say!("{} allows background services only with administrator rights", system),
                     )
                     .help(say!("install the program for everyone"))
                     .notation(say!("set scope = \"machine\" in the section [install]")),
@@ -1506,6 +1520,11 @@ mod tests {
             let found = errors(&files, &format!("{base}{extra}"), "windows");
             assert!(found.contains(expected), "expected {expected:?} in {found}");
         }
+        let service = format!("{base}[[services]]\nname = \"sync\"\nprogram = \"notes\"\n");
+        assert!(errors(&files, &service, "freebsd").contains("FreeBSD allows background services only"));
+        let package = format!("{service}[build]\nformats = [\"pkg\"]\n");
+        assert!(run(&files, &package, "freebsd").0.is_some(), "packages are for everyone");
+        assert!(run(&files, &service, "linux").0.is_some());
     }
 
     #[test]

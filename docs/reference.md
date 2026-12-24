@@ -45,7 +45,7 @@ The files to install.
 | `exclude` | Files to leave out, for example `*.pdb` or `logs/**`. A list: `["*.pdb", "logs/**"]`. |  |
 | `rename` | Installs the file under another name. Possible only when `from` is a single file. |  |
 | `keep` | Settings that belong to the user: installed once, never overwritten or removed silently. | `false` |
-| `executable` | Mark as program on macOS and Linux. Usually detected automatically. |  |
+| `executable` | Mark as program on macOS, Linux and FreeBSD. Usually detected automatically. |  |
 | `fill` | Replace placeholders such as `{app}` or `{answer:port}` inside of the file, for example in a configuration file. | `false` |
 | `only` | The systems this is meant for. For example `"windows"` or `["macos", "linux-x64"]`. Default: all. |  |
 | `component` | Only if this component is selected. |  |
@@ -188,10 +188,16 @@ What the computer has to offer.
 | `windows` | Oldest version of Windows that works. For example `"10"`, `"11 24H2"` or a build number such as `"19045"`. |  |
 | `macos` | Oldest version of macOS that works, for example `13`. Usually taken from your application. |  |
 | `glibc` | Oldest Linux that works, measured by its C library, for example `2.35`. Usually taken from your program. |  |
+| `freebsd` | Oldest version of FreeBSD that works, for example `14.3`. Usually taken from your program. |  |
 | `memory` | Memory in gigabytes. People with less are warned but can go on. |  |
 | `software` | Common software that your program needs on Windows. If it is missing, it is loaded from its publisher. For example `["vcredist", "dotnet-desktop-10"]`. Known are `vcredist`, `webview2` and, with any version at the end, `dotnet-10`, `dotnet-desktop-10` and `aspnetcore-10`. |  |
 | `deb` | Packages that Debian and Ubuntu have to install as well, for example `ffmpeg`. Only for `deb`. The common libraries that your programs use are found automatically. |  |
 | `rpm` | Packages that Fedora, openSUSE and Red Hat have to install as well, for example `ffmpeg`. Only for `rpm`. The libraries that your programs use are found automatically. |  |
+| `pacman` | Packages that Arch Linux has to install as well, for example `ffmpeg`. Only for `pacman`. The common libraries that your programs use are found automatically. |  |
+| `xbps` | Packages that Void Linux has to install as well, for example `ffmpeg`. Only for `xbps`. The common libraries that your programs use are found automatically. |  |
+| `eopkg` | Packages that Solus has to install as well, for example `ffmpeg`. Only for `eopkg`. The common libraries that your programs use are found automatically. |  |
+| `apk` | Packages that Alpine Linux has to install as well, for example `ffmpeg`. Only for `apk`. The libraries that your programs use are found automatically. |  |
+| `pkg` | Packages that FreeBSD has to install as well, for example `ffmpeg`. Only for `pkg`. The libraries that your programs use are found automatically. |  |
 
 ## `[[software]]`
 
@@ -256,7 +262,7 @@ What to build.
 |---|---|---|
 | `output` | Folder for the finished installers. | `"out"` |
 | `name` | File name without ending. | `"{name}-Setup-{version}-{target}"` |
-| `formats` | What to build for each system. For example `["installer", "portable", "deb"]`. Default: `["installer"]`.<br>`installer`: The installer with its wizard.<br>`portable`: An archive that only has to be unpacked. Nothing gets installed.<br>`dmg`: A disk image for macOS. An application is dragged into the folder of all applications; if there is more to set up, the image contains the installer.<br>`deb`: A package for Debian, Ubuntu and their relatives.<br>`rpm`: A package for Fedora, openSUSE, Red Hat and their relatives. |  |
+| `formats` | What to build for each system. For example `["installer", "portable", "deb"]`. Default: `["installer"]`.<br>`installer`: The installer with its wizard.<br>`portable`: An archive that only has to be unpacked. Nothing gets installed.<br>`dmg`: A disk image for macOS. An application is dragged into the folder of all applications; if there is more to set up, the image contains the installer.<br>`deb`: A package for Debian, Ubuntu and their relatives.<br>`rpm`: A package for Fedora, openSUSE, Red Hat and their relatives.<br>`pacman`: A package for Arch Linux, Manjaro and their relatives.<br>`xbps`: A package for Void Linux.<br>`eopkg`: A package for Solus, which only exists for Intel and AMD processors.<br>`apk`: A package for Alpine Linux. Its C library differs from that of the others, so it needs programs that were built for it.<br>`pkg`: A package for FreeBSD. |  |
 | `targets` | Systems to build for. Without a choice, it is the system you are using. For example `["windows-x64", "macos", "linux-x64"]`. |  |
 | `compression` | How thoroughly the files are compressed.<br>`small`: Small files for publishing. Takes a little longer.<br>`fast`: Larger files, but finished sooner. Good for trying things out. | `"small"` |
 
@@ -282,6 +288,7 @@ Programs that sign the finished files. Without a signature, the systems warn abo
 | `windows` | Command that signs programs for Windows. The installer and the uninstaller get a signature. For example `signtool sign /a /fd sha256 /tr http://timestamp.digicert.com /td sha256 "{file}"`. |  |
 | `macos` | Command that signs applications and disk images for macOS. For example `codesign --force --options runtime --timestamp --sign "Developer ID" "{file}"`. |  |
 | `linux` | Command that signs the files for Linux. For example `gpg --batch --detach-sign "{file}"`. |  |
+| `freebsd` | Command that signs the files for FreeBSD. For example `gpg --batch --detach-sign "{file}"`. |  |
 
 ## `[texts]`
 

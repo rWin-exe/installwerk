@@ -1,5 +1,5 @@
 name: Installwerk
-description: Build installers for Windows, macOS and Linux from one project file
+description: Build installers for Windows, macOS, Linux and FreeBSD from one project file
 branding:
   icon: package
   color: blue

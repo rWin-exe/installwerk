@@ -82,6 +82,9 @@ program = "sync"
 args = ["--quiet"]
 ```
 
+Every system has services of its own, and this becomes one of them.
+[More about those of FreeBSD](freebsd.md#background-services).
+
 **Run a command after copying the files**
 
 ```toml
@@ -125,6 +128,16 @@ name = "Acme driver"
 from = "drivers/setup.exe"
 args = ["/quiet"]
 found = { registry = 'HKLM\Software\Acme\Driver\Version', version = "2.1" }
+```
+
+**Name packages that a package manager has to install as well.** The libraries of your programs are found
+automatically.
+
+```toml
+[requirements]
+deb = ["ffmpeg"]
+pacman = ["ffmpeg"]
+pkg = ["ffmpeg"]    # FreeBSD
 ```
 
 ## Questions of your own
@@ -189,6 +202,16 @@ welcome_text = "Good to see you. {name} {version} takes a minute to install."
 name = "Acme Notes"
 version = "{env:VERSION}"
 ```
+
+**Build packages for package managers as well**
+
+```toml
+[build]
+targets = ["linux-x64", "freebsd-x64"]
+formats = ["installer", "deb", "rpm", "pacman", "xbps", "eopkg", "pkg"]
+```
+
+[Which package is for whom](publishing.md#packages), and how people install them.
 
 **Build with every push on GitHub**
 

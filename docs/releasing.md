@@ -7,11 +7,25 @@ For people who maintain Installwerk itself.
 2. Push both to `main`. The workflow *Release* builds the programs for every system, packs them with Installwerk
    itself, installs the result on each system and creates a **draft** of the release with this section as its
    text. Nobody else sees the draft, and further changes of the programs update it.
+
+   | What | Where it is tried |
+   |---|---|
+   | Installers for Windows, macOS and Linux | on computers with these systems |
+   | Packages for Linux | in containers with each distribution, by its own package manager |
+   | Installer and package for FreeBSD | in virtual machines with the latest version of FreeBSD 14 and 15 |
+
+   Nobody tries the files for Windows and FreeBSD on ARM processors, nor the package of Arch Linux for them.
+
 3. When all checks are green, open the draft on the page *Releases*, look at it, and choose *Edit* and *Publish
    release*. GitHub sets the tag `v1.1.0` then, and `v1` for everyone who uses the [action](../action.yml). A
    published release never changes again.
 4. `descriptions.zip` in the release contains the descriptions for WinGet, Homebrew and Scoop. Hand them in at
    the collections of these package managers.
+
+## Packages for Alpine Linux
+
+They contain other programs than all other files for Linux, because Alpine Linux has its own C library. The workflow
+builds these programs as well and exchanges the ones for Linux for them, after everything else has been packed.
 
 ## Signatures and updates
 

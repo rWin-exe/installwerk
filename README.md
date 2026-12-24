@@ -2,7 +2,7 @@
 
 # Installwerk
 
-**Build installers for Windows, macOS and Linux from one simple file, on any of the three systems.**
+**Build installers for Windows, macOS, Linux and FreeBSD from one simple file, on any of the four systems.**
 
 *[Deutsch](README.de.md)*
 
@@ -19,11 +19,25 @@
 |---|---|
 | Windows 10 and later | `Installwerk-Setup-…-windows-x64.exe`, or `arm64` for devices with an ARM processor |
 | macOS 11 and later | `Installwerk-Setup-…-macos.dmg` |
-| Linux since 2018 | `Installwerk-Setup-…-linux-x64.run` (or `arm64`), or the package `.deb` or `.rpm` |
+| Linux since 2018 | `Installwerk-Setup-…-linux-x64.run` (or `arm64`), or one of the packages below |
+| FreeBSD 14 and later | `Installwerk-Setup-…-freebsd-x64.run` (or `arm64`), or the package below |
 
 The files are not signed yet, so the systems ask before they open them for the first time. On Windows, choose
-*More info* and *Run anyway*; on macOS, *System Settings → Privacy & Security → Open Anyway*. On Linux, the `.run` file
-has to be allowed to run first, in its properties or with `chmod +x`.
+*More info* and *Run anyway*; on macOS, *System Settings → Privacy & Security → Open Anyway*. On Linux and FreeBSD, the
+`.run` file has to be allowed to run first, in its properties or with `chmod +x`.
+
+There is a package for the package manager of your system as well:
+
+| System | File | Install it in the folder with your downloads |
+|---|---|---|
+| Debian, Ubuntu, Linux Mint | `.deb` | `sudo apt install ./installwerk_*.deb` |
+| Fedora, Red Hat | `.rpm` | `sudo dnf install ./installwerk-*.rpm` |
+| openSUSE | `.rpm` | `sudo zypper install --allow-unsigned-rpm ./installwerk-*.rpm` |
+| Arch Linux, Manjaro | `.pkg.tar.zst` | `sudo pacman -U installwerk-*.pkg.tar.zst` |
+| Void Linux | `.xbps` | `xbps-rindex -a installwerk-*.xbps`, then `sudo xbps-install -R . installwerk` |
+| Solus | `.eopkg` | `sudo eopkg install installwerk-*.eopkg` |
+| Alpine Linux | `.apk` | `sudo apk add --allow-untrusted ./installwerk-*.apk` |
+| FreeBSD | `.pkg` | as `root`: `pkg install ./installwerk-*.pkg` |
 
 ## How it works
 
@@ -53,7 +67,8 @@ installwerk build
 
 The result is a finished installer for every system: a modern wizard in light and dark, a clean
 uninstaller, upgrades in place, a silent mode for automation, and a text mode for servers. The same
-project also becomes a portable archive, a disk image for macOS, and a `.deb` or `.rpm` package.
+project also becomes a portable archive, a disk image for macOS, and packages for Debian, Fedora, Arch Linux, Void
+Linux, Solus, Alpine Linux and [FreeBSD](docs/freebsd.md).
 
 <p align="center">
   <img src="docs/images/wizard-light-en.png" width="49%" alt="Choosing the installation folder, light theme">
@@ -64,7 +79,7 @@ project also becomes a portable archive, a disk image for macOS, and a `.deb` or
 
 - **Made for beginners.** Point it at your program folder; mistakes are explained, and most of them are
   fixed with one click.
-- **One project, three systems.** Build everything on the computer you already have.
+- **One project, four systems.** Build everything on the computer you already have.
 - **At home everywhere.** The wizard speaks 23 languages and chooses the one of the computer.
 - **Up to the finished download.** Signatures with any certificate, descriptions for package managers, and
   updates that installed programs load themselves, all with nothing but ordinary web space.
@@ -79,6 +94,7 @@ project also becomes a portable archive, a disk image for macOS, and a `.deb` or
 - [Recipes](docs/recipes.md) – how to do common things, ready to be copied
 - [Project file reference](docs/reference.md) – every setting
 - [Publishing](docs/publishing.md) – forms, signatures, package managers and updates
+- [FreeBSD](docs/freebsd.md) – what is different there
 - [Command line of finished installers](docs/command-line.md) – silent installation and exit codes
 - [Design decisions](docs/decisions.md) – why things are the way they are
 - [Roadmap](ROADMAP.md) – goals, architecture and milestones

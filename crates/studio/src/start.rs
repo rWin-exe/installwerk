@@ -46,7 +46,7 @@ pub fn show(ui: &mut Ui, preferences: &Preferences, logo: Option<&Picture>) -> O
             ui.spacing_mut().item_spacing.y = 4.0;
             ui.add_space(8.0);
             widgets::title(ui, "Installwerk Studio", 27.0);
-            let text = t("Installers for Windows, macOS and Linux, made in minutes.");
+            let text = t("Installers for Windows, macOS, Linux and FreeBSD, made in minutes.");
             ui.add(Label::new(rich(text, regular(14.5), p.muted)));
         });
     });
@@ -195,6 +195,7 @@ const EXAMPLE: &[(&str, &[u8])] = example![
     "assets/icon.png",
     "assets/license.de.txt",
     "assets/license.en.txt",
+    "dist/freebsd/notes",
     "dist/linux/notes",
     "dist/macos/notes",
     "dist/windows/notes.cmd",

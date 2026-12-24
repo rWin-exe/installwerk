@@ -2,6 +2,20 @@
 
 All notable changes are listed here. The project follows [Semantic Versioning](https://semver.org).
 
+## 1.2.0 – 24 December 2026
+
+- **FreeBSD** is the fourth system, for version 14 and later on Intel, AMD and ARM processors. It gets the same
+  installers with the same wizard, portable archives, and packages for `pkg`. The Studio and the command line run
+  there as well.
+- **Packages for more package managers:** Arch Linux and Manjaro (`pacman`), Void Linux (`xbps`), Solus (`eopkg`) and
+  Alpine Linux (`apk`). Installwerk itself is available for all of them.
+- The Studio only offers the forms that fit the chosen systems.
+- Where `sudo` is missing, the text mode asks for the password with `doas`.
+- `.deb` and `.rpm` packages can be built again for projects that use `{delete_settings}`. Package managers keep the
+  settings, so it always becomes `false` there.
+- `.rpm` packages of programs that also run on very old systems no longer ask for a version of glibc that does not
+  exist.
+
 ## 1.1.0 – 24 December 2026
 
 - Silent installers no longer stop with exit code 7 because a service of the program is running. Services do not

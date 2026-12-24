@@ -12,7 +12,7 @@ pub fn folder(m: &Manifest) -> String {
     format!("{} {}", m.app.name, m.app.version.trim_start_matches(['v', 'V'])).replace(['/', '\\', ':'], "-")
 }
 
-/// `.zip` for Windows and macOS, `.tar.gz` for Linux.
+/// `.zip` for Windows and macOS, `.tar.gz` for Linux and FreeBSD.
 pub fn write<W: Write>(
     out: W,
     compiled: &Compiled,
@@ -41,7 +41,7 @@ pub fn write<W: Write>(
         done += n;
         progress(done, total);
     };
-    if m.platform.is_some_and(|p| p.os == Os::Linux) {
+    if m.platform.is_some_and(|p| matches!(p.os, Os::Linux | Os::Freebsd)) {
         let level = if small { Compression::best() } else { Compression::fast() };
         let mut tar = Tar::new(GzEncoder::new(out, level));
         for (path, node) in &tree.nodes {

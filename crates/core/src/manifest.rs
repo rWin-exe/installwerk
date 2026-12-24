@@ -120,6 +120,8 @@ pub struct Requirements {
     /// Oldest version of the C library that works; the best measure for the age of a Linux system.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub glibc: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub freebsd: Option<String>,
     /// In bytes. Less memory is a reason to warn, not to refuse.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub memory: Option<u64>,

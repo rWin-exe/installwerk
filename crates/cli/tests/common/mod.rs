@@ -11,14 +11,19 @@ use tempfile::TempDir;
 
 pub const EXE: &str = env::consts::EXE_SUFFIX;
 
+/// Uses the runtimes in `INSTALLWERK_RUNTIMES` or compiles the one for this system.
 pub fn runtimes() -> &'static Path {
     static FOLDER: OnceLock<PathBuf> = OnceLock::new();
     FOLDER.get_or_init(|| {
         if let Some(folder) = env::var_os("INSTALLWERK_RUNTIMES") {
             return folder.into();
         }
-        let status = Command::new(env!("CARGO")).args(["build", "-q", "-p", "installwerk-runtime"]).status();
-        assert!(status.unwrap().success());
+        // On other systems than this one, somebody has compiled and copied it beforehand.
+        if Path::new(env!("CARGO")).exists() {
+            let status =
+                Command::new(env!("CARGO")).args(["build", "-q", "-p", "installwerk-runtime"]).status();
+            assert!(status.unwrap().success());
+        }
         let built = Path::new(env!("CARGO_BIN_EXE_installwerk")).parent().unwrap();
         let folder = built.join("test-runtimes");
         fs::create_dir_all(&folder).unwrap();

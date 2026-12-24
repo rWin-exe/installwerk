@@ -103,6 +103,7 @@
         "windows": null,
         "macos": null,
         "glibc": null,
+        "freebsd": null,
         "memory": null
       }
     },
@@ -162,7 +163,8 @@
       "default": {
         "windows": null,
         "macos": null,
-        "linux": null
+        "linux": null,
+        "freebsd": null
       }
     },
     "texts": {
@@ -312,6 +314,12 @@
             "string",
             "null"
           ]
+        },
+        "freebsd": {
+          "type": [
+            "string",
+            "null"
+          ]
         }
       },
       "additionalProperties": false
@@ -400,7 +408,7 @@
           "default": false
         },
         "executable": {
-          "description": "Mark as program on macOS and Linux. Usually detected automatically.",
+          "description": "Mark as program on macOS, Linux and FreeBSD. Usually detected automatically.",
           "type": [
             "boolean",
             "null"
@@ -460,7 +468,10 @@
         "macos-arm64",
         "linux",
         "linux-x64",
-        "linux-arm64"
+        "linux-arm64",
+        "freebsd",
+        "freebsd-x64",
+        "freebsd-arm64"
       ]
     },
     "Component": {
@@ -991,6 +1002,14 @@
           ],
           "default": null
         },
+        "freebsd": {
+          "description": "Oldest version of FreeBSD that works, for example `14.3`. Usually taken from your program.",
+          "type": [
+            "string",
+            "null"
+          ],
+          "default": null
+        },
         "memory": {
           "description": "Memory in gigabytes. People with less are warned but can go on.",
           "type": [
@@ -1017,6 +1036,41 @@
         },
         "rpm": {
           "description": "Packages that Fedora, openSUSE and Red Hat have to install as well, for example `ffmpeg`.\n\nOnly for `rpm`. The libraries that your programs use are found automatically.",
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "pacman": {
+          "description": "Packages that Arch Linux has to install as well, for example `ffmpeg`.\n\nOnly for `pacman`. The common libraries that your programs use are found automatically.",
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "xbps": {
+          "description": "Packages that Void Linux has to install as well, for example `ffmpeg`.\n\nOnly for `xbps`. The common libraries that your programs use are found automatically.",
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "eopkg": {
+          "description": "Packages that Solus has to install as well, for example `ffmpeg`.\n\nOnly for `eopkg`. The common libraries that your programs use are found automatically.",
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "apk": {
+          "description": "Packages that Alpine Linux has to install as well, for example `ffmpeg`.\n\nOnly for `apk`. The libraries that your programs use are found automatically.",
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "pkg": {
+          "description": "Packages that FreeBSD has to install as well, for example `ffmpeg`.\n\nOnly for `pkg`. The libraries that your programs use are found automatically.",
           "type": "array",
           "items": {
             "type": "string"
@@ -1466,6 +1520,31 @@
           "description": "A package for Fedora, openSUSE, Red Hat and their relatives.",
           "type": "string",
           "const": "rpm"
+        },
+        {
+          "description": "A package for Arch Linux, Manjaro and their relatives.",
+          "type": "string",
+          "const": "pacman"
+        },
+        {
+          "description": "A package for Void Linux.",
+          "type": "string",
+          "const": "xbps"
+        },
+        {
+          "description": "A package for Solus, which only exists for Intel and AMD processors.",
+          "type": "string",
+          "const": "eopkg"
+        },
+        {
+          "description": "A package for Alpine Linux. Its C library differs from that of the others, so it needs programs that were\nbuilt for it.",
+          "type": "string",
+          "const": "apk"
+        },
+        {
+          "description": "A package for FreeBSD.",
+          "type": "string",
+          "const": "pkg"
         }
       ]
     },
@@ -1597,6 +1676,14 @@
         },
         "linux": {
           "description": "Command that signs the files for Linux.\n\nFor example `gpg --batch --detach-sign \"{file}\"`.",
+          "type": [
+            "string",
+            "null"
+          ],
+          "default": null
+        },
+        "freebsd": {
+          "description": "Command that signs the files for FreeBSD.\n\nFor example `gpg --batch --detach-sign \"{file}\"`.",
           "type": [
             "string",
             "null"

@@ -60,6 +60,8 @@ impl Fake {
                 Os::Macos => ("/Users/anna", "/Applications"),
                 Os::Linux if user => ("/home/anna", "/home/anna/.local/opt"),
                 Os::Linux => ("/home/anna", "/opt"),
+                Os::Freebsd if user => ("/home/anna", "/home/anna/.local/opt"),
+                Os::Freebsd => ("/home/anna", "/usr/local/lib"),
             };
             let path = placeholder::expand(template, |name| {
                 Some(match name {
@@ -345,8 +347,7 @@ impl Preview {
                 self.go(*scene);
             }
             ui.add_space((room - width - 272.0).max(0.0));
-            let systems = [("windows", "Windows"), ("macos", "macOS"), ("linux", "Linux")]
-                .map(|(k, n)| Entry::new(k, n));
+            let systems = Os::ALL.map(|os| Entry::new(os.key(), os.label()));
             if let Some(new) = select(ui, t("System of the preview"), &systems, target.os.key(), 106.0) {
                 chosen = new.parse().ok().map(complete);
             }

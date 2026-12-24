@@ -1,24 +1,14 @@
 //! Packages for Debian, Ubuntu and their relatives.
 
-use super::{LinuxPackage, libraries, tar::Tar, xz};
-use crate::compile::Compiled;
+use super::{Package, arch, libraries, publisher, tar::Tar, xz};
+use crate::{compile::Compiled, project::Format};
 use anyhow::Result;
-use installwerk_core::{Arch, Platform};
+use installwerk_core::Platform;
 use std::{
     fs::File,
     io::{Seek, SeekFrom, Write},
     path::Path,
 };
-
-/// `acme-notes_1.4.0_amd64.deb`, as package managers expect it.
-pub fn file_name(compiled: &Compiled, target: Platform) -> Result<String> {
-    let package = LinuxPackage::new(compiled)?;
-    Ok(format!("{}_{}_{}.deb", package.name, package.version, arch(target)))
-}
-
-fn arch(target: Platform) -> &'static str {
-    if target.arch == Some(Arch::Arm64) { "arm64" } else { "amd64" }
-}
 
 pub fn write(
     path: &Path,
@@ -28,7 +18,7 @@ pub fn write(
     small: bool,
     progress: &mut dyn FnMut(u64, u64),
 ) -> Result<()> {
-    let package = LinuxPackage::new(compiled)?;
+    let package = Package::new(compiled, Format::Deb)?;
     let total = package.tree.size();
 
     let mut control = Tar::new(xz(Vec::new(), true)?);
@@ -88,26 +78,26 @@ fn member(out: &mut File, name: &str, size: u64) -> Result<()> {
 }
 
 fn description(
-    package: &LinuxPackage,
+    package: &Package,
     compiled: &Compiled,
     target: Platform,
     wanted: &[String],
     size: u64,
 ) -> String {
     let m = &compiled.manifest;
-    let maintainer = if m.app.publisher.is_empty() { &m.app.name } else { &m.app.publisher };
     let mut lines = vec![
         ("Package", package.name.clone()),
         ("Version", package.version.clone()),
-        ("Architecture", arch(target).to_owned()),
-        ("Maintainer", maintainer.replace('\n', " ")),
+        ("Architecture", arch(target, Format::Deb).to_owned()),
+        ("Maintainer", publisher(m)),
         ("Installed-Size", size.div_ceil(1024).to_string()),
         ("Section", "misc".to_owned()),
         ("Priority", "optional".to_owned()),
     ];
     let mut depends: Vec<String> =
         m.requirements.glibc.iter().map(|version| format!("libc6 (>= {version})")).collect();
-    let libraries = package.libraries.iter().filter_map(|l| libraries::debian(l)).map(str::to_owned);
+    let libraries = package.needs.libraries.iter();
+    let libraries = libraries.filter_map(|l| libraries::package_of(l, Format::Deb)).map(str::to_owned);
     for name in libraries.chain(wanted.iter().cloned()) {
         if !depends.contains(&name) {
             depends.push(name);

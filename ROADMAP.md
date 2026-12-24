@@ -20,11 +20,12 @@ finished only when everything under "Done when" has been checked on real systems
 | 8 | More package formats | done |
 | 9 | Signing and updates | done |
 | 10 | Version 1.0 | done |
+| 11 | FreeBSD and more package managers | done |
 
 ## Goal
 
-One short, readable project file. One command, or one click. Finished installers for Windows, macOS
-and Linux, built on whichever of the three you happen to use.
+One short, readable project file. One command, or one click. Finished installers for Windows, macOS,
+Linux and FreeBSD, built on whichever of the four you happen to use.
 
 **A first installer takes five minutes.** Point Installwerk at the folder that contains your
 program, answer four questions, press *Build*. Everything else has a sensible default.
@@ -190,6 +191,17 @@ wizard can be completed without a mouse.
 - [x] Review of security, accessibility and translations
 - [x] Stable project file: projects written for 1.0 keep working
 - [x] Publish the first release
+
+### 11 · FreeBSD and more package managers
+
+- [x] FreeBSD as fourth system: installer with wizard, portable archive and `.pkg`, for x64 and ARM64
+- [x] Its own places, services and rights; the Studio and the command line run there as well
+- [x] Packages for Arch Linux, Void Linux, Solus and Alpine Linux, written without system tools
+- [x] Installwerk itself is available in all of these forms
+- [x] Continuous test: every package manager installs, checks and removes its package; all tests run on FreeBSD
+
+**Done when** upgrades and removals keep the settings of the user with every package manager, and an
+installer that was built on another system installs and uninstalls cleanly on FreeBSD.
 
 ## Risks and how they are handled
 

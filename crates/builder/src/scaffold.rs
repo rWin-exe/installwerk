@@ -288,7 +288,7 @@ fn details(program: &Path, os: Os) -> Details {
     match os {
         Os::Windows => windows_details(program),
         Os::Macos => macos_details(program),
-        Os::Linux => Details::default(),
+        Os::Linux | Os::Freebsd => Details::default(),
     }
 }
 
@@ -317,7 +317,7 @@ fn platform_of(path: &Path) -> Option<Platform> {
         let pe = u32::from_le_bytes(head.get(60..64)?.try_into().ok()?) as usize;
         (Os::Windows, short(pe.checked_add(4)?))
     } else if head.starts_with(b"\x7fELF") {
-        (Os::Linux, short(18))
+        (if is_for_freebsd(&head) { Os::Freebsd } else { Os::Linux }, short(18))
     } else if matches!(head.get(..4)?, [0xcf, 0xfa, 0xed, 0xfe] | [0xca, 0xfe, 0xba, 0xbe]) {
         (Os::Macos, None)
     } else {
@@ -329,6 +329,13 @@ fn platform_of(path: &Path) -> Option<Platform> {
         _ => None,
     };
     Some(Platform::new(os, arch.or((os != Os::Macos).then_some(Arch::X64))))
+}
+
+/// Programs for Linux and FreeBSD look the same from the outside. Those for FreeBSD say it at the beginning: in their
+/// head, by the name of the program that loads them, or in a note.
+fn is_for_freebsd(head: &[u8]) -> bool {
+    let has = |text: &[u8]| head.windows(text.len()).any(|w| w == text);
+    head.get(7) == Some(&9) || has(b"/libexec/ld-elf.so.1\0") || has(b"FreeBSD\0")
 }
 
 /// Reads the version details that Windows shows in the file properties.

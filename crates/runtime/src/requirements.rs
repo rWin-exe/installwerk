@@ -214,6 +214,7 @@ mod tests {
             windows: Some(10240),
             macos: Some("10.13".into()),
             glibc: Some("2.17".into()),
+            freebsd: Some("12.0".into()),
             memory: Some(1 << 28),
             ..Default::default()
         };
@@ -222,6 +223,7 @@ mod tests {
             windows: Some(999_999),
             macos: Some("99".into()),
             glibc: Some("9.9".into()),
+            freebsd: Some("99".into()),
             memory: Some(1 << 60),
             ..Default::default()
         };
