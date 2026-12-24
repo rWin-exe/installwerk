@@ -267,6 +267,26 @@ pub fn remove_service(name: &str, everyone: bool) -> Result<()> {
     Ok(())
 }
 
+/// Programs that run as a service: all of the computer, and `own` ones of this user. Some desktops start ordinary
+/// programs as services of the user as well, so others do not count there.
+pub fn service_processes(own: &[&str]) -> Vec<u32> {
+    let mut ids = main_processes(true, "*.service");
+    ids.extend(own.iter().flat_map(|name| main_processes(false, &format!("{name}.service"))));
+    ids
+}
+
+fn main_processes(everyone: bool, units: &str) -> Vec<u32> {
+    let mut command = std::process::Command::new("systemctl");
+    if !everyone {
+        command.arg("--user");
+    }
+    let Ok(output) = command.args(["show", "--property=MainPID", units]).output() else { return Vec::new() };
+    let text = String::from_utf8_lossy(&output.stdout);
+    // Units that do not run have no process, which is written as zero.
+    let ids = text.lines().filter_map(|line| line.strip_prefix("MainPID=")?.parse().ok());
+    ids.filter(|id| *id != 0).collect()
+}
+
 /// Tells the desktop about new or removed entries. Without these programs it notices a little later.
 pub fn refresh(items: &[Item]) {
     let mut done = Vec::new();

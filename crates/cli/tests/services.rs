@@ -1,7 +1,7 @@
 //! Installs for everyone, including a background service. That changes the whole computer and needs
 //! administrator rights, so it only runs when `INSTALLWERK_TEST_ADMIN` is set, as in continuous integration.
 
-use std::{env, fs, path::Path, process::Command};
+use std::{env, fs, io::Write, path::Path, process::Command, thread, time::Duration};
 
 const EXE: &str = env::consts::EXE_SUFFIX;
 const SERVICE: &str = "installwerk-test-service";
@@ -24,8 +24,7 @@ name = "installwerk-test-service"
 label = "Installwerk test"
 description = "Does nothing"
 program = "service"
-args = ["--folder", "{app}"]
-start = "START"
+args = ["--ignored", "--exact", "serve"]
 
 [environment]
 variables = { INSTALLWERK_TEST = "{app}" }
@@ -50,7 +49,78 @@ fn service_exists() -> bool {
     match env::consts::OS {
         "windows" => admin("sc", &["qc", SERVICE]).0,
         "macos" => admin("launchctl", &["print", &format!("system/{SERVICE}")]).0,
+        _ => admin("systemctl", &["cat", SERVICE]).0,
+    }
+}
+
+fn service_runs() -> bool {
+    match env::consts::OS {
+        "windows" => admin("sc", &["query", SERVICE]).1.contains("RUNNING"),
+        "macos" => admin("launchctl", &["print", &format!("system/{SERVICE}")]).1.contains("state = running"),
         _ => admin("systemctl", &["is-active", SERVICE]).0,
+    }
+}
+
+/// Not a test, but the service of the next one, which starts a copy of this file.
+#[test]
+#[ignore = "started by another test"]
+fn serve() {
+    #[cfg(windows)]
+    windows::serve();
+    thread::sleep(Duration::from_secs(600));
+}
+
+/// Windows ends services that do not answer.
+#[cfg(windows)]
+mod windows {
+    use std::{ptr::null_mut, sync::OnceLock};
+    use windows_sys::{
+        Win32::System::Services::{
+            RegisterServiceCtrlHandlerW, SERVICE_ACCEPT_STOP, SERVICE_CONTROL_STOP, SERVICE_RUNNING,
+            SERVICE_STATUS, SERVICE_STATUS_HANDLE, SERVICE_STOPPED, SERVICE_TABLE_ENTRYW,
+            SERVICE_WIN32_OWN_PROCESS, SetServiceStatus, StartServiceCtrlDispatcherW,
+        },
+        core::PWSTR,
+    };
+
+    static HANDLE: OnceLock<usize> = OnceLock::new();
+    /// Services with a program of their own may leave the name empty.
+    static NAME: u16 = 0;
+
+    fn report(state: u32) {
+        let status = SERVICE_STATUS {
+            dwServiceType: SERVICE_WIN32_OWN_PROCESS,
+            dwCurrentState: state,
+            dwControlsAccepted: SERVICE_ACCEPT_STOP,
+            ..Default::default()
+        };
+        // SAFETY: the handle comes from Windows, the structure is complete.
+        unsafe { SetServiceStatus(*HANDLE.get().unwrap() as SERVICE_STATUS_HANDLE, &status) };
+    }
+
+    unsafe extern "system" fn control(code: u32) {
+        if code == SERVICE_CONTROL_STOP {
+            report(SERVICE_STOPPED);
+        }
+    }
+
+    unsafe extern "system" fn main(_: u32, _: *mut PWSTR) {
+        // SAFETY: the name ends with zero, the function lives as long as the program.
+        let handle = unsafe { RegisterServiceCtrlHandlerW(&raw const NAME, Some(control)) };
+        HANDLE.set(handle as usize).unwrap();
+        report(SERVICE_RUNNING);
+    }
+
+    /// Returns when the service has been stopped.
+    pub fn serve() {
+        let mut name = [0u16];
+        let table = [
+            SERVICE_TABLE_ENTRYW { lpServiceName: name.as_mut_ptr(), lpServiceProc: Some(main) },
+            SERVICE_TABLE_ENTRYW { lpServiceName: null_mut(), lpServiceProc: None },
+        ];
+        // SAFETY: the table ends with an empty entry and lives until the call returns.
+        unsafe { StartServiceCtrlDispatcherW(table.as_ptr()) };
+        std::process::exit(0);
     }
 }
 
@@ -63,12 +133,21 @@ fn services_come_and_go() {
     let dir = tempfile::tempdir().unwrap();
     fs::create_dir(dir.path().join("dist")).unwrap();
     let build = |version: &str| {
-        // Windows only starts programs that were written as services, so there it is only set up.
-        let start = if cfg!(windows) { "manual" } else { "automatic" };
-        let text = PROJECT.replace("VERSION", version).replace("START", start);
+        let text = PROJECT.replace("VERSION", version);
         fs::write(dir.path().join("installwerk.toml"), text).unwrap();
-        let script = format!("#!/bin/sh\n# {version}\nwhile :; do sleep 1; done\n");
-        fs::write(dir.path().join(format!("dist/service{EXE}")), script).unwrap();
+        // The service is a real program, so that it could be mistaken for an open one.
+        let program = dir.path().join(format!("dist/service{EXE}"));
+        fs::copy(env::current_exe().unwrap(), &program).unwrap();
+        fs::write(dir.path().join("dist/version.txt"), version).unwrap();
+        // A few letters at the end make it another file. Only macOS would notice.
+        if !cfg!(target_os = "macos") {
+            fs::OpenOptions::new()
+                .append(true)
+                .open(&program)
+                .unwrap()
+                .write_all(version.as_bytes())
+                .unwrap();
+        }
         let mut command = Command::new(env!("CARGO_BIN_EXE_installwerk"));
         command.args(["build", "--fast"]).current_dir(dir.path()).env("INSTALLWERK_RUNTIMES", &runtimes);
         let out = command.output().unwrap();
@@ -87,10 +166,11 @@ fn services_come_and_go() {
     };
 
     assert!(!service_exists(), "left over from an earlier test");
+    // The service keeps running while the next version is installed and while everything is removed.
     for version in ["1.0", "2.0"] {
         let (ok, text) = admin(build(version), &["--silent"]);
-        assert!(ok, "{text}");
-        assert!(service_exists(), "the service of version {version} is there");
+        assert!(ok, "{version}: {text}");
+        assert!(service_runs(), "the service of version {version} runs");
     }
     let state = match env::consts::OS {
         "windows" => Path::new(&env::var("CommonProgramFiles").unwrap()).join("Installwerk"),

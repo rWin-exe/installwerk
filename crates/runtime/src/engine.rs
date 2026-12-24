@@ -216,12 +216,14 @@ impl Installer<'_> {
         self.checkpoint()?;
         self.observer.stage(Stage::Prepare);
 
+        // Changes are undone in reverse order. What is announced before the files happens when they are back.
+        let owned = previous.as_ref().map_or(&[][..], |r| &r.items);
+        journal.announce(actions.iter().filter_map(|a| a.again(owned)))?;
         let changes = plan.changes();
         journal.announce(changes.iter().cloned())?;
         self.checkpoint()?;
 
         // Services hold on to their files, and commands may prepare the ground.
-        let owned = previous.as_ref().map_or(&[][..], |r| &r.items);
         for item in owned {
             if let Item::Service { name, everyone } = item
                 && crate::sys::is_service_running(name, *everyone)
@@ -281,13 +283,13 @@ impl Installer<'_> {
                 continue;
             }
             self.log.write(format!("removing {item:?}"));
-            if let Err(e) = action::remove(item, folder, self.log) {
+            if let Err(e) = action::remove(item, folder, false, self.log) {
                 self.log.write(format!("not removed: {e:#}"));
             }
         }
         // Keys that are empty now; all others stay as they are.
         for item in old.iter().rev().filter(|i| matches!(i, Item::RegistryKey(_))) {
-            let _ = action::remove(item, folder, self.log);
+            let _ = action::remove(item, folder, false, self.log);
         }
     }
 
@@ -443,6 +445,7 @@ fn replace(journal: &mut Journal, path: &Path, bytes: &[u8]) -> Result<()> {
 }
 
 /// Programs of an installed version that are still open. Only the exact file counts, never a similar name.
+/// Services do not: nobody sees them, so nobody could close them. The installation or one of its commands stops them.
 pub fn open_programs(record: &Record) -> Vec<(u32, PathBuf)> {
     let key = |p: &Path| {
         let text = p.to_string_lossy().into_owned();
@@ -461,10 +464,17 @@ pub fn open_programs(record: &Record) -> Vec<(u32, PathBuf)> {
         }
     }
     let own = std::process::id();
-    crate::sys::processes()
-        .into_iter()
-        .filter(|(id, path)| *id != own && files.contains(&key(path)))
-        .collect()
+    let mut open = crate::sys::processes();
+    open.retain(|(id, path)| *id != own && files.contains(&key(path)));
+    if !open.is_empty() {
+        let mine = record.items.iter().filter_map(|i| match i {
+            Item::Service { name, .. } => Some(name.as_str()),
+            _ => None,
+        });
+        let services = crate::sys::service_processes(&mine.collect::<Vec<_>>());
+        open.retain(|(id, _)| !services.contains(id));
+    }
+    open
 }
 
 /// Asks open programs to close and waits. With `force` they are ended if they do not react.
@@ -512,7 +522,7 @@ pub fn uninstall(
         if matches!(item, Item::Folder(_)) {
             continue;
         }
-        if let Err(e) = action::remove(item, &record.choices.folder, log) {
+        if let Err(e) = action::remove(item, &record.choices.folder, delete_settings, log) {
             log.write(format!("not removed: {e:#}"));
             match item.path() {
                 Some(path) if !crate::sys::delete_later(path) => left.push(path.to_owned()),

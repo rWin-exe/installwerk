@@ -38,6 +38,8 @@ impl Folders {
         let folder = match name {
             "app" => Some(self.app.clone()),
             placeholder::UPDATER => self.updater.clone(),
+            // Stays until somebody uninstalls the program and is asked.
+            placeholder::DELETE_SETTINGS => return Some(format!("{{{name}}}")),
             other => sys::folder(other, self.scope),
         };
         folder.map(|f| f.to_string_lossy().into_owned())

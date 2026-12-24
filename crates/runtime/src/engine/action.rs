@@ -12,6 +12,7 @@ use anyhow::{Context, Result, ensure};
 use installwerk_core::{
     Manifest, Os, Platform,
     manifest::{Run, When},
+    placeholder,
     record::{Choices, Item},
 };
 use std::{
@@ -222,6 +223,13 @@ impl Action {
 }
 
 impl Action {
+    /// Commands whose effect the installed version relies on. Undoing an upgrade takes it back, so they are needed
+    /// once more, this time with the old files.
+    pub fn again(&self, owned: &[Item]) -> Option<Change> {
+        let Action::Run { run, undo: Some(undo), .. } = self else { return None };
+        owned.contains(&Item::Undo(undo.clone())).then(|| Change::Again(run.clone()))
+    }
+
     fn is_present(&self) -> bool {
         match self {
             Action::File { path, keep: true, .. } => path.symlink_metadata().is_ok(),
@@ -258,8 +266,8 @@ pub fn run_and_wait(run: &Run, folder: &Path) -> Result<()> {
     Ok(())
 }
 
-/// Removes one item of the record from the computer.
-pub fn remove(item: &Item, folder: &Path, log: &Log) -> Result<()> {
+/// Removes one item of the record from the computer. Commands are told whether settings are deleted as well.
+pub fn remove(item: &Item, folder: &Path, delete_settings: bool, log: &Log) -> Result<()> {
     match item {
         Item::File(path) | Item::Keep(path) => remove_file(path).map_err(|e| explain(e, "delete", path)),
         Item::Folder(path) => {
@@ -268,8 +276,11 @@ pub fn remove(item: &Item, folder: &Path, log: &Log) -> Result<()> {
             Ok(())
         }
         Item::Undo(run) => {
+            let unknown = format!("{{{}}}", placeholder::DELETE_SETTINGS);
+            let known = |arg: &String| arg.replace(&unknown, if delete_settings { "true" } else { "false" });
+            let run = Run { args: run.args.iter().map(known).collect(), ..run.clone() };
             log.write(format!("running {} {:?}", run.program, run.args));
-            run_and_wait(run, folder)
+            run_and_wait(&run, folder)
         }
         other => sys::remove_item(other),
     }

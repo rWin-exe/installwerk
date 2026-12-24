@@ -46,6 +46,10 @@ pub const FOLDERS: &[(&str, &str)] = &[
 /// The program that looks for updates. It only exists if the project offers them.
 pub const UPDATER: &str = "updater";
 
+/// Whether people want to delete their settings as well: `true` or `false`. Nobody knows that before uninstalling,
+/// so only commands that take something back can use it.
+pub const DELETE_SETTINGS: &str = "delete_settings";
+
 /// Replaces every placeholder using `lookup`. `{{` and `}}` stand for single braces.
 pub fn expand(input: &str, mut lookup: impl FnMut(&str) -> Option<String>) -> Result<String> {
     let mut out = String::with_capacity(input.len());

@@ -530,6 +530,9 @@ pub struct Undo {
     /// One of your programs, or a program of the system.
     pub run: PerSystem,
     /// Arguments passed to the program.
+    ///
+    /// `{delete_settings}` becomes `true` or `false`, depending on whether people want to get rid of their
+    /// settings as well.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub args: Vec<String>,
 }

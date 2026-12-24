@@ -91,6 +91,16 @@ args = ["--create-database"]
 undo = { run = "{app}/notes", args = ["--delete-database"] }
 ```
 
+**Die Daten des Programms nur auf Wunsch löschen.** Die Deinstallation fragt ohnehin nach den Einstellungen und
+gibt die Antwort weiter: Aus `{delete_settings}` wird `true` oder `false`.
+
+```toml
+[[commands]]
+run = "{app}/notes"
+args = ["--set-up"]
+undo = { run = "{app}/notes", args = ["--clean-up", "--delete-data={delete_settings}"] }
+```
+
 ## Voraussetzungen
 
 **.NET oder die Visual-C++-Laufzeit installieren, falls sie fehlt**

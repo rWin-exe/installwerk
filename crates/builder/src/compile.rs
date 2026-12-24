@@ -1128,6 +1128,7 @@ impl Compiler<'_> {
             "id" => Some(self.id.clone()),
             "publisher" => Some(placeholder::escape(&app.publisher)),
             n if folder(n) || self.is_answer(n) => Some(format!("{{{n}}}")),
+            n @ placeholder::DELETE_SETTINGS if field.ends_with(".undo.args") => Some(format!("{{{n}}}")),
             n => files::build_value(n, self.target, &self.version).map(|v| placeholder::escape(&v)),
         });
         filled.unwrap_or_else(|e| {

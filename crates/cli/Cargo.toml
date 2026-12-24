@@ -17,5 +17,8 @@ serde_json.workspace = true
 [dev-dependencies]
 tempfile.workspace = true
 
+[target.'cfg(windows)'.dev-dependencies]
+windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_System_Services"] }
+
 [lints]
 workspace = true

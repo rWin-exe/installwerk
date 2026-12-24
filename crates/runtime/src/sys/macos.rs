@@ -300,6 +300,23 @@ pub fn processes() -> Vec<(u32, PathBuf)> {
         .collect()
 }
 
+/// Programs that run in the background: `own` services and, for administrators, all of the computer. The list of an
+/// ordinary user also contains programs with windows.
+pub fn service_processes(own: &[&str]) -> Vec<u32> {
+    let Ok(output) = std::process::Command::new("/bin/launchctl").arg("list").output() else {
+        return Vec::new();
+    };
+    String::from_utf8_lossy(&output.stdout)
+        .lines()
+        .filter_map(|line| {
+            // Process, last result and name; services that do not run have a dash instead of the process.
+            let mut parts = line.split('\t');
+            let id = parts.next()?.parse().ok()?;
+            (is_admin() || own.contains(&parts.nth(1)?)).then_some(id)
+        })
+        .collect()
+}
+
 /// Starts the engine with administrator rights. The system asks for the password.
 pub fn run_as_admin(exe: &Path, address: &str, prompt: &str) -> Result<Elevated> {
     use std::process::{Command, Stdio};

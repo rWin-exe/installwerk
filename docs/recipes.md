@@ -91,6 +91,16 @@ args = ["--create-database"]
 undo = { run = "{app}/notes", args = ["--delete-database"] }
 ```
 
+**Delete the data of the program only if people want that.** The uninstaller asks about settings anyway, and passes
+the answer on: `{delete_settings}` becomes `true` or `false`.
+
+```toml
+[[commands]]
+run = "{app}/notes"
+args = ["--set-up"]
+undo = { run = "{app}/notes", args = ["--clean-up", "--delete-data={delete_settings}"] }
+```
+
 ## Requirements
 
 **Install .NET or the Visual C++ runtime if it is missing**

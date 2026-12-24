@@ -73,7 +73,7 @@ impl Computer {
         fs::read_dir(&folder).unwrap().next().unwrap().unwrap().path().join("Contents/MacOS/installer")
     }
 
-    fn uninstall(&self) {
+    fn uninstaller(&self) -> PathBuf {
         let state = match (env::consts::OS, self.scope) {
             ("windows", "user") => PathBuf::from(env::var_os("LOCALAPPDATA").unwrap()).join("Installwerk"),
             ("windows", _) => PathBuf::from(env::var_os("CommonProgramFiles").unwrap()).join("Installwerk"),
@@ -82,8 +82,11 @@ impl Computer {
             (_, "user") => self.path("home/.local/share/installwerk"),
             _ => "/var/lib/installwerk".into(),
         };
-        let program = state.join(&self.id).join(format!("uninstall{EXE}"));
-        assert_eq!(self.run(&program, &["--silent", "--delete-settings"]).0, 0);
+        state.join(&self.id).join(format!("uninstall{EXE}"))
+    }
+
+    fn uninstall(&self) {
+        assert_eq!(self.run(&self.uninstaller(), &["--silent", "--delete-settings"]).0, 0);
     }
 }
 
@@ -210,6 +213,61 @@ fn everything_appears_and_disappears() {
     check_present(&c, &app);
     c.uninstall();
     assert_eq!((snapshot(&home), system_state()), before);
+}
+
+/// Programs with data of their own have to know whether people want to get rid of that as well.
+#[test]
+fn commands_know_whether_settings_are_deleted() {
+    let _alone = ALONE.lock().unwrap_or_else(|e| e.into_inner());
+    let c = computer("settings", "user");
+    let start = PROJECT.find("[shortcuts]").unwrap();
+    // The command writes a file with the answer as its name.
+    let answer = c.path("{delete_settings}");
+    let command = format!("run = \"notes\"\nargs = ['{}']\n", c.path("installed").display());
+    let undo = format!("undo = {{ run = \"notes\", args = ['{}'] }}\n", answer.display());
+    let shortcuts = "[shortcuts]\nmenu = false\ndesktop = false\n";
+    let setup = c.build("1.0", &format!("{}{shortcuts}[[commands]]\n{command}{undo}", &PROJECT[..start]));
+    let app = c.path("Acme Notes");
+    for (options, expected) in [(&["--silent"][..], "false"), (&["--silent", "--delete-settings"], "true")] {
+        assert_eq!(c.run(&setup, &["--silent", "--folder", app.to_str().unwrap()]).0, 0);
+        assert_eq!(c.run(&c.uninstaller(), options).0, 0);
+        assert!(c.path(expected).is_file(), "{expected}");
+        fs::remove_file(c.path(expected)).unwrap();
+    }
+
+    // Whoever undoes a failed installation does not want to lose anything.
+    let failing =
+        format!("{undo}[[commands]]\nrun = \"notes\"\nargs = ['{}']\n", c.path("no/folder").display());
+    let setup = c.build("2.0", &format!("{}{shortcuts}[[commands]]\n{command}{failing}", &PROJECT[..start]));
+    // Batch files report success although they could not write; then there is nothing to test.
+    if c.run(&setup, &["--silent", "--folder", app.to_str().unwrap()]).0 != 0 || cfg!(unix) {
+        assert!(c.path("false").is_file());
+    }
+}
+
+/// The installed version keeps working, including what its commands have set up.
+#[test]
+fn a_failed_upgrade_brings_back_the_old_version() {
+    let _alone = ALONE.lock().unwrap_or_else(|e| e.into_inner());
+    let c = computer("back", "user");
+    let start = PROJECT.find("[shortcuts]").unwrap();
+    let command = &PROJECT[PROJECT.find("[[commands]]").unwrap()..];
+    let project = format!("{}[shortcuts]\nmenu = false\ndesktop = false\n\n{command}", &PROJECT[..start]);
+    let app = c.path("Acme Notes");
+    let setup = c.build("1.0", &project);
+    assert_eq!(c.run(&setup, &["--silent", "--folder", app.to_str().unwrap()]).0, 0);
+    fs::write(app.join("ran.txt"), "by the first version").unwrap();
+    let before = snapshot(&app);
+
+    // Programs that do not exist fail on every system.
+    let two = c.build("2.0", &format!("{project}\n[[commands]]\nrun = \"installwerk-missing\"\n"));
+    let (code, text) = c.run(&two, &["--silent"]);
+    assert_eq!(code, 1, "{text}");
+    assert_eq!(fs::read_to_string(app.join("ran.txt")).unwrap().trim(), "done", "the command has run again");
+    fs::write(app.join("ran.txt"), "by the first version").unwrap();
+    assert_eq!(snapshot(&app), before);
+    c.uninstall();
+    assert!(!app.exists());
 }
 
 /// If a command fails, nothing of all this remains.

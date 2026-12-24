@@ -53,6 +53,8 @@ pub enum Change {
     },
     /// The command that takes back what another one did.
     Ran(Run),
+    /// A command that the installed version has run already. It has to run again as soon as the old files are back.
+    Again(Run),
 }
 
 #[derive(Serialize, Deserialize)]
@@ -219,9 +221,14 @@ fn undo(change: &Change, log: &Log) -> Result<()> {
             return sys::start_service(name, *everyone).context("cannot start the service again");
         }
         Change::Ran(run) => Item::Undo(run.clone()),
+        Change::Again(run) => {
+            log.write(format!("running {} again", run.program));
+            return super::action::run_and_wait(run, Path::new(""));
+        }
         Change::NewFile(_) | Change::NewFolder(_) | Change::Aside { .. } => return Ok(undo_file(change)?),
     };
-    super::action::remove(&item, Path::new(""), log)
+    // Whoever undoes an installation wants to keep everything else.
+    super::action::remove(&item, Path::new(""), false, log)
 }
 
 fn undo_file(change: &Change) -> io::Result<()> {

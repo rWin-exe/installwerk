@@ -10,15 +10,19 @@ use std::{
     time::{Duration, Instant},
 };
 use windows_sys::Win32::{
-    Foundation::{ERROR_SERVICE_ALREADY_RUNNING, ERROR_SERVICE_DOES_NOT_EXIST, ERROR_SERVICE_NOT_ACTIVE},
+    Foundation::{
+        ERROR_MORE_DATA, ERROR_SERVICE_ALREADY_RUNNING, ERROR_SERVICE_DOES_NOT_EXIST,
+        ERROR_SERVICE_NOT_ACTIVE,
+    },
     System::Services::{
         ChangeServiceConfig2W, ChangeServiceConfigW, CloseServiceHandle, ControlService, CreateServiceW,
-        DeleteService, OpenSCManagerW, OpenServiceW, QUERY_SERVICE_CONFIGW, QueryServiceConfigW,
-        QueryServiceStatus, SC_HANDLE, SC_MANAGER_CONNECT, SC_MANAGER_CREATE_SERVICE, SERVICE_ALL_ACCESS,
-        SERVICE_AUTO_START, SERVICE_CONFIG_DESCRIPTION, SERVICE_CONTROL_STOP, SERVICE_DEMAND_START,
-        SERVICE_DESCRIPTIONW, SERVICE_ERROR_NORMAL, SERVICE_NO_CHANGE, SERVICE_QUERY_CONFIG,
-        SERVICE_QUERY_STATUS, SERVICE_RUNNING, SERVICE_STATUS, SERVICE_STOPPED, SERVICE_WIN32_OWN_PROCESS,
-        StartServiceW,
+        DeleteService, ENUM_SERVICE_STATUS_PROCESSW, EnumServicesStatusExW, OpenSCManagerW, OpenServiceW,
+        QUERY_SERVICE_CONFIGW, QueryServiceConfigW, QueryServiceStatus, SC_ENUM_PROCESS_INFO, SC_HANDLE,
+        SC_MANAGER_CONNECT, SC_MANAGER_CREATE_SERVICE, SC_MANAGER_ENUMERATE_SERVICE, SERVICE_ACTIVE,
+        SERVICE_ALL_ACCESS, SERVICE_AUTO_START, SERVICE_CONFIG_DESCRIPTION, SERVICE_CONTROL_STOP,
+        SERVICE_DEMAND_START, SERVICE_DESCRIPTIONW, SERVICE_ERROR_NORMAL, SERVICE_NO_CHANGE,
+        SERVICE_QUERY_CONFIG, SERVICE_QUERY_STATUS, SERVICE_RUNNING, SERVICE_STATUS, SERVICE_STOPPED,
+        SERVICE_WIN32, SERVICE_WIN32_OWN_PROCESS, StartServiceW,
     },
 };
 
@@ -172,6 +176,42 @@ fn configure(name: &str, command: &str, automatic: bool) -> Result<()> {
 pub fn restore_service(name: &str, _: bool, before: &str) -> Result<()> {
     let config: Config = serde_json::from_str(before)?;
     configure(name, &config.command, config.automatic)
+}
+
+/// Programs that run as a service, no matter who has set them up.
+pub fn service_processes(_: &[&str]) -> Vec<u32> {
+    let mut ids = Vec::new();
+    let Ok(manager) = manager(SC_MANAGER_ENUMERATE_SERVICE) else { return ids };
+    // Windows fills 256 KB at most. The buffer consists of large units, so it is aligned.
+    let mut buffer = vec![0u64; 32 * 1024];
+    let mut next = 0;
+    loop {
+        let (mut needed, mut count) = (0, 0);
+        // SAFETY: the buffer has the announced size and begins with as many entries as Windows has counted.
+        unsafe {
+            let ok = EnumServicesStatusExW(
+                manager.0,
+                SC_ENUM_PROCESS_INFO,
+                SERVICE_WIN32,
+                SERVICE_ACTIVE,
+                buffer.as_mut_ptr().cast(),
+                size_of_val(&buffer[..]) as u32,
+                &mut needed,
+                &mut count,
+                &mut next,
+                null(),
+            ) != 0;
+            if !ok && io::Error::last_os_error().raw_os_error() != Some(ERROR_MORE_DATA as i32) {
+                return ids;
+            }
+            let entries: *const ENUM_SERVICE_STATUS_PROCESSW = buffer.as_ptr().cast();
+            let entries = std::slice::from_raw_parts(entries, count as usize);
+            ids.extend(entries.iter().map(|e| e.ServiceStatusProcess.dwProcessId));
+            if ok {
+                return ids;
+            }
+        }
+    }
 }
 
 pub fn is_service_running(name: &str, _: bool) -> bool {

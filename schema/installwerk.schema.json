@@ -952,7 +952,7 @@
           "$ref": "#/$defs/PerSystem"
         },
         "args": {
-          "description": "Arguments passed to the program.",
+          "description": "Arguments passed to the program.\n\n`{delete_settings}` becomes `true` or `false`, depending on whether people want to get rid of their\nsettings as well.",
           "type": "array",
           "items": {
             "type": "string"
