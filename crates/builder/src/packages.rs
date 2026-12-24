@@ -1,34 +1,49 @@
-//! Other forms than the installer: portable archives and packages for the package managers of Linux.
+//! Other forms than the installer: portable archives and packages for the package managers of Linux and FreeBSD.
 //!
 //! Nobody can be asked there, so the suggestions of the project apply: the selected components, the ticked
 //! options and the default answers.
 
+pub mod apk;
 pub mod deb;
 pub mod dmg;
+pub mod eopkg;
 mod libraries;
+pub mod pacman;
+pub mod pkg;
 pub mod portable;
 pub mod rpm;
+mod services;
 mod tar;
+mod version;
+pub mod xbps;
 
 use crate::{
     compile::{Compiled, slug},
     diagnostic::{Diagnostic, Explain, say},
     project::{Format, Project},
+    publish::license_name,
     zip::Zip,
 };
 use anyhow::Result;
 use image::imageops::{FilterType, resize};
 use installwerk_core::{
-    Manifest, Os, Platform,
-    container::Content,
+    Arch, Manifest, Platform,
+    container::{Content, hex},
     freedesktop::{Layout, shell_quote},
     manifest::When,
     placeholder,
     record::Choices,
 };
+use libraries::Needs;
 use lzma_rust2::{XzOptions, XzWriterMt};
+use mzstd::{
+    EncoderConfig, Level,
+    compressor::parallel::{ParallelCompressor, ParallelConfig, TaskCount},
+    io::FinishError,
+};
+use sha2::Digest;
 use std::{
-    collections::{BTreeMap, BTreeSet},
+    collections::BTreeMap,
     io::Write,
     num::{NonZeroU64, NonZeroUsize},
 };
@@ -60,6 +75,18 @@ impl Tree {
         if !path.is_empty() {
             self.nodes.insert(path.to_owned(), node);
         }
+    }
+
+    /// Folders without any contents. All others exist because of their files.
+    fn empty_folders(&self) -> Vec<String> {
+        let folders =
+            self.nodes.iter().filter(|(_, node)| matches!(node, Node::Folder)).map(|(path, _)| path);
+        // Whatever is inside comes later in the list, but not necessarily next: `a b` is between `a` and `a/b`.
+        let filled = |path: &String| {
+            let inside = format!("{path}/");
+            self.nodes.range(inside.clone()..).next().is_some_and(|(next, _)| next.starts_with(&inside))
+        };
+        folders.filter(|path| !filled(path)).cloned().collect()
     }
 
     /// Bytes of all files.
@@ -127,6 +154,8 @@ struct Scripts {
     after_install: String,
     /// Only when the package is removed, not when a new version replaces it.
     before_remove: String,
+    /// Commands that people have to run themselves after installing.
+    hint: String,
 }
 
 /// The suggestions of the project, for everything that would otherwise be asked.
@@ -187,10 +216,48 @@ fn fill(content: &Content, path: &str, value: &dyn Fn(&str) -> Option<String>) -
     Ok(Content::Bytes(text.into_bytes()))
 }
 
-/// Everything that a package for Linux contains, in the usual places of the system.
-struct LinuxPackage {
+fn text_file(text: String, executable: bool) -> Node {
+    Node::File { content: Content::Bytes(text.into_bytes()), executable }
+}
+
+/// Where packages put things.
+struct Places {
+    programs: &'static str,
+    config: &'static str,
+    data: &'static str,
+    bin: &'static str,
+    share: &'static str,
+}
+
+impl Places {
+    fn of(format: Format) -> Places {
+        if format == Format::Pkg {
+            // On FreeBSD, everything that does not belong to the system itself is in this folder.
+            return Places {
+                programs: "/usr/local/lib",
+                config: "/usr/local/etc",
+                data: "/var/db",
+                bin: "/usr/local/bin",
+                share: "/usr/local/share",
+            };
+        }
+        Places { programs: "/opt", config: "/etc", data: "/var/lib", bin: "/usr/bin", share: "/usr/share" }
+    }
+
+    fn get(&self, name: &str) -> Option<&'static str> {
+        Some(match name {
+            "programs" => self.programs,
+            "config" => self.config,
+            "data" => self.data,
+            "bin" => self.bin,
+            _ => return None,
+        })
+    }
+}
+
+/// Everything that a package for a package manager contains, in the usual places of its system.
+struct Package {
     name: String,
-    /// In a form that package managers compare correctly: `1.0~beta` is older than `1.0`.
     version: String,
     summary: String,
     description: String,
@@ -198,8 +265,45 @@ struct LinuxPackage {
     app: String,
     tree: Tree,
     scripts: Scripts,
-    /// Libraries of the system that the programs need.
-    libraries: BTreeSet<String>,
+    needs: Needs,
+}
+
+/// Name and version in the notation of a package manager.
+fn label(compiled: &Compiled, format: Format) -> (String, String) {
+    let app = &compiled.manifest.app;
+    // Names consist of at least two simple letters.
+    let name = Some(slug(&app.name)).filter(|n| n.len() > 1).unwrap_or_else(|| slug(&app.id));
+    (name, version::notation(&app.version, format))
+}
+
+/// What a package manager calls the architecture.
+fn arch(target: Platform, format: Format) -> &'static str {
+    match (format, target.arch == Some(Arch::Arm64)) {
+        (Format::Deb, true) => "arm64",
+        (Format::Deb | Format::Pkg, false) => "amd64",
+        (_, true) => "aarch64",
+        (_, false) => "x86_64",
+    }
+}
+
+/// The name that a package manager expects, for example `acme-notes_1.4.0_amd64.deb`. Other files have the name that
+/// the project gives them.
+pub fn file_name(compiled: &Compiled, target: Platform, format: Format) -> Option<String> {
+    let ((name, version), arch) = (label(compiled, format), arch(target, format));
+    Some(match format {
+        Format::Installer | Format::Portable | Format::Dmg => return None,
+        Format::Deb => format!("{name}_{version}_{arch}.deb"),
+        Format::Rpm => format!("{name}-{version}-1.{arch}.rpm"),
+        Format::Pacman => format!("{name}-{version}-1-{arch}.pkg.tar.zst"),
+        Format::Xbps => format!("{name}-{version}_1.{arch}.xbps"),
+        Format::Eopkg => {
+            let release = version::release(&compiled.manifest.app.version);
+            format!("{name}-{version}-{release}-1-{arch}.eopkg")
+        }
+        Format::Apk => format!("{name}-{version}-r0.{arch}.apk"),
+        // Files for macOS have the same ending.
+        Format::Pkg => format!("{name}-{version}-{target}.pkg"),
+    })
 }
 
 /// Points out what the chosen forms cannot do.
@@ -217,45 +321,67 @@ pub fn check(compiled: &Compiled, project: &Project) -> Vec<Diagnostic> {
             );
         }
     }
-    let linux = m.platform.is_some_and(|p| p.os == Os::Linux);
-    if linux && formats.contains(&Format::Deb) && project.requirements.deb.is_empty() {
-        let unknown: Vec<String> = LinuxPackage::new(compiled)
-            .map(|p| p.libraries.into_iter().filter(|l| libraries::debian(l).is_none()).collect())
-            .unwrap_or_default();
-        if !unknown.is_empty() {
+    let fits = |f: &&Format| m.platform.is_some_and(|target| f.fits(target));
+    for format in formats.iter().filter(fits) {
+        let needs = &project.requirements;
+        let (system, wanted) = match format {
+            Format::Deb => ("Debian", &needs.deb),
+            Format::Pacman => ("Arch Linux", &needs.pacman),
+            Format::Xbps => ("Void Linux", &needs.xbps),
+            Format::Eopkg => ("Solus", &needs.eopkg),
+            Format::Apk => ("Alpine Linux", &needs.apk),
+            // The others find out themselves which packages contain a library.
+            _ => continue,
+        };
+        let Ok(package) = Package::new(compiled, *format) else { continue };
+        let unknown = |l: &String| libraries::package_of(l, *format).is_none();
+        let unknown: Vec<String> = package.needs.libraries.into_iter().filter(unknown).collect();
+        if *format == Format::Apk {
+            if package.needs.glibc {
+                messages.push(
+                    Diagnostic::warning(
+                        "build.formats",
+                        say!("your program was not built for Alpine Linux and will probably not start there"),
+                    )
+                    .help(say!(
+                        "build it with the C library musl, or as a single file without any libraries"
+                    )),
+                );
+            }
+        } else if !unknown.is_empty() && wanted.is_empty() {
             messages.push(
                 Diagnostic::warning(
-                    "requirements.deb",
+                    format!("requirements.{}", format.key()),
                     say!("your program needs libraries that not everybody has: {}", unknown.join(", ")),
                 )
-                .help(say!("name the Debian packages that contain them")),
+                .help(say!("name the packages of {} that contain them", system)),
+            );
+        }
+        if *format == Format::Eopkg && !m.commands.is_empty() {
+            messages.push(
+                Diagnostic::warning("commands", say!("packages for Solus cannot run commands"))
+                    .help(say!("your program could do this itself when it is started for the first time")),
             );
         }
     }
     messages
 }
 
-impl LinuxPackage {
-    fn new(compiled: &Compiled) -> Result<LinuxPackage> {
+impl Package {
+    fn new(compiled: &Compiled, format: Format) -> Result<Package> {
         let mut manifest = compiled.manifest.clone();
         // The package manager takes care of updates.
         manifest.shortcuts.retain(|s| !s.target.contains(placeholder::UPDATER));
         let m = &manifest;
         let suggested = Suggested::new(m);
-        let system = |name: &str| {
-            Some(match name {
-                "programs" => "/opt",
-                "config" => "/etc",
-                "data" => "/var/lib",
-                "bin" => "/usr/bin",
-                _ => return None,
-            })
-        };
-        let app = placeholder::expand(&m.install.machine_folder, |n| system(n).map(str::to_owned))
-            .map_err(|_| say!("the installation folder is not possible in packages for Linux"))?;
+        let places = Places::of(format);
+        let app = placeholder::expand(&m.install.machine_folder, |n| places.get(n).map(str::to_owned))
+            .map_err(|_| say!("the installation folder is not possible in packages"))?;
         let place = |name: &str| match name {
             "app" => Some(app.clone()),
-            other => system(other).map(str::to_owned),
+            // Settings stay when somebody removes a package.
+            placeholder::DELETE_SETTINGS => Some("false".into()),
+            other => places.get(other).map(str::to_owned),
         };
         let mut tree = suggested.files(compiled, &place)?;
         let value = |text: &str| {
@@ -264,10 +390,11 @@ impl LinuxPackage {
                 None => place(name),
             })?)
         };
+        let (config, share) = (places.config, places.share);
         let layout = Layout {
             manifest: m,
-            share: "/usr/share".into(),
-            autostart: "/etc/xdg/autostart".into(),
+            share: share.into(),
+            autostart: format!("{config}/xdg/autostart"),
             desktop: None,
             icon: compiled.icon.is_some(),
             uninstaller: None,
@@ -275,49 +402,30 @@ impl LinuxPackage {
             fill: &value,
             allows: &|when| suggested.allows(when),
         };
-        let text =
-            |text: String, executable| Node::File { content: Content::Bytes(text.into_bytes()), executable };
         for file in layout.files()? {
-            tree.add(&file.path, text(file.text, file.executable));
+            tree.add(&file.path, text_file(file.text, file.executable));
         }
         if let Some(icon) = &compiled.icon {
             let icon = crate::windows::png(&resize(icon, 256, 256, FilterType::Lanczos3))?;
-            let path = format!("/usr/share/icons/hicolor/256x256/apps/{}.png", m.app.id);
+            let path = format!("{share}/icons/hicolor/256x256/apps/{}.png", m.app.id);
             tree.add(&path, Node::File { content: Content::Bytes(icon), executable: false });
         }
         for command in m.terminal.iter().filter(|t| suggested.allows(&t.when)) {
-            tree.add(&format!("/usr/bin/{}", command.name), Node::Link(value(&command.target)?));
+            tree.add(&format!("{}/{}", places.bin, command.name), Node::Link(value(&command.target)?));
         }
         let mut variables = String::new();
         for v in m.variables.iter().filter(|v| suggested.allows(&v.when)) {
             variables += &format!("export {}={}\n", v.name, shell_quote(&value(&v.value)?));
         }
-        // Names consist of at least two simple letters.
-        let name = Some(slug(&m.app.name)).filter(|n| n.len() > 1).unwrap_or_else(|| slug(&m.app.id));
+        let (name, version) = label(compiled, format);
         if !variables.is_empty() {
-            tree.add(&format!("/etc/profile.d/{name}.sh"), text(variables, false));
+            tree.add(&format!("{config}/profile.d/{name}.sh"), text_file(variables, false));
         }
 
         let mut scripts = Scripts::default();
-        let mut services = Vec::new();
-        for service in m.services.iter().filter(|s| suggested.allows(&s.when)) {
-            let path = format!("/usr/lib/systemd/system/{}.service", service.name);
-            tree.add(&path, text(layout.unit(service, false)?, false));
-            services.push((shell_quote(&format!("{}.service", service.name)), service.automatic));
-        }
+        let services: Vec<_> = m.services.iter().filter(|s| suggested.allows(&s.when)).collect();
         if !services.is_empty() {
-            let mut start = "  systemctl daemon-reload\n".to_owned();
-            let mut stop = String::new();
-            for (unit, automatic) in &services {
-                if *automatic {
-                    start += &format!("  systemctl enable {unit}\n  systemctl restart {unit}\n");
-                }
-                stop += &format!("  systemctl disable --now {unit}\n");
-            }
-            // In containers systemd is often installed but not running.
-            let guard = |body: &str| format!("if [ -d /run/systemd/system ]; then\n{body}fi\n");
-            scripts.after_install += &guard(&start);
-            scripts.before_remove += &guard(&stop);
+            services::add(&services, format, &layout, &mut tree, &mut scripts)?;
         }
         let line = |run: &installwerk_core::manifest::Run, optional: bool| -> Result<String> {
             let parts = std::iter::once(&run.program).chain(&run.args);
@@ -333,21 +441,66 @@ impl LinuxPackage {
             }
         }
 
-        let version = m.app.version.trim_start_matches(['v', 'V']);
-        let valid = |c: char| if c.is_ascii_alphanumeric() || "+~".contains(c) { c } else { '.' };
         let description = m.app.description.get("en").trim().to_owned();
         let summary = description.lines().next().filter(|l| !l.is_empty()).unwrap_or(&m.app.name);
-        Ok(LinuxPackage {
+        Ok(Package {
             name,
-            version: version.replace('-', "~").chars().map(valid).collect(),
+            version,
             summary: summary.chars().take(80).collect::<String>().trim_end_matches('.').to_owned(),
             description,
             app: app.trim_matches('/').to_owned(),
-            libraries: libraries::missing(&tree),
+            // FreeBSD wants to know all of them.
+            needs: Needs::of(&tree, suggested.platform, format == Format::Pkg),
             tree,
             scripts,
         })
     }
+
+    /// Whether a folder belongs to the program alone. All others belong to the system.
+    fn owns(&self, folder: &str) -> bool {
+        folder.strip_prefix(self.app.as_str()).is_some_and(|rest| rest.is_empty() || rest.starts_with('/'))
+    }
+
+    /// The longer text, or at least the short one.
+    fn about(&self) -> &str {
+        if self.description.is_empty() { &self.summary } else { &self.description }
+    }
+}
+
+/// Name of the licence, if the project says something about it.
+fn license(m: &Manifest) -> Option<&'static str> {
+    m.license.as_ref().map(|text| license_name(text.get("en")))
+}
+
+/// The person or company behind the program, in one line.
+fn publisher(m: &Manifest) -> String {
+    let name = if m.app.publisher.is_empty() { &m.app.name } else { &m.app.publisher };
+    name.replace('\n', " ")
+}
+
+/// A package that has to be there as well: `ffmpeg` or `ffmpeg >= 6`.
+struct Wanted<'a> {
+    name: &'a str,
+    relation: Option<(&'a str, &'a str)>,
+}
+
+fn wanted(text: &str) -> Wanted<'_> {
+    let start = text.find(['<', '>', '=']).unwrap_or(text.len());
+    let (name, rest) = text.split_at(start);
+    let version = rest.trim_start_matches(['<', '>', '=']);
+    let relation = rest[..rest.len() - version.len()].trim();
+    let version = version.trim();
+    Wanted { name: name.trim(), relation: (!version.is_empty()).then_some((relation, version)) }
+}
+
+/// Checksum of the contents of a file.
+fn checksum<D: Digest>(content: &Content) -> Result<String> {
+    let mut hash = D::new();
+    copy(content, &mut |part| {
+        hash.update(part);
+        Ok(())
+    })?;
+    Ok(hex(&hash.finalize()))
 }
 
 /// Compresses with all processor cores into a single stream, as other programs expect it.
@@ -357,4 +510,22 @@ fn xz<W: Write>(out: W, small: bool) -> Result<XzWriterMt<W>> {
     options.set_block_size(NonZeroU64::new(16 << 20));
     let cores = std::thread::available_parallelism().map_or(1, NonZeroUsize::get);
     Ok(XzWriterMt::new(out, options, cores as u32)?)
+}
+
+/// The other method that package managers know. It is only used where they insist on it.
+fn zstd<W: Write>(out: W, small: bool, fill: impl FnOnce(&mut dyn Write) -> Result<()>) -> Result<W> {
+    let config = EncoderConfig::default().with_level(Level::try_from(if small { 19 } else { 3 })?);
+    // The result does not depend on the number of cores.
+    let mut compressor = ParallelCompressor::new(config, ParallelConfig::default())?;
+    let cores = std::thread::available_parallelism().map_or(1, NonZeroUsize::get);
+    std::thread::scope(|scope| {
+        let (mut out, tasks) = compressor.writer(out, Default::default(), TaskCount::try_from(cores)?);
+        for _ in 0..cores {
+            let tasks = tasks.clone();
+            scope.spawn(move || tasks.into_iter().for_each(|task| task.run()));
+        }
+        drop(tasks);
+        fill(&mut out)?;
+        Ok(out.finish().map_err(FinishError::into_error)?)
+    })
 }

@@ -1,6 +1,6 @@
 [package]
 name = "installwerk"
-description = "Build installers for Windows, macOS and Linux from one simple file"
+description = "Build installers for Windows, macOS, Linux and FreeBSD from one simple file"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true

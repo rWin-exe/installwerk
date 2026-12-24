@@ -1,0 +1,29 @@
+# A project from the time of version 1.2 that uses every setting that was new then. It must keep working, so this file
+# is never changed; settings of later versions belong into a file of their own.
+
+[app]
+id = "acme.everywhere"
+name = "Everywhere"
+version = "1.2.0"
+publisher = "Acme"
+main = { linux = "tool", freebsd = "tool" }
+
+[[files]]
+from = "dist"
+exclude = ["server.json"]
+only = ["linux", "freebsd-x64", "freebsd-arm64"]
+
+[requirements]
+freebsd = "14.3"
+pacman = ["ffmpeg>=6"]
+xbps = ["ffmpeg"]
+eopkg = ["ffmpeg >= 6"]
+apk = ["ffmpeg"]
+pkg = ["ffmpeg"]
+
+[build]
+formats = ["installer", "portable", "pacman", "xbps", "eopkg", "apk", "pkg"]
+targets = ["linux-x64", "linux-arm64", "freebsd-x64", "freebsd-arm64"]
+
+[signing]
+freebsd = 'gpg --detach-sign "{file}"'

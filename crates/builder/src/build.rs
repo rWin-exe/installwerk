@@ -57,7 +57,7 @@ impl Runtimes {
         match target.os {
             Os::Windows => format!("{target}.exe"),
             Os::Macos => "macos".into(),
-            Os::Linux => target.to_string(),
+            Os::Linux | Os::Freebsd => target.to_string(),
         }
     }
 
@@ -89,7 +89,7 @@ pub fn jobs(loaded: &Loaded) -> Vec<(Platform, Format)> {
     let wanted = |f: &Format| if formats.is_empty() { *f == Format::Installer } else { formats.contains(f) };
     let formats = Format::ALL.into_iter().filter(wanted);
     let targets = compile::targets(loaded).into_iter();
-    targets.flat_map(|t| formats.clone().filter(move |f| f.fits(t.os)).map(move |f| (t, f))).collect()
+    targets.flat_map(|t| formats.clone().filter(move |f| f.fits(t)).map(move |f| (t, f))).collect()
 }
 
 /// Builds one file. `progress` receives finished and total bytes.
@@ -158,12 +158,23 @@ pub fn build(
             .and_then(finish),
         Format::Deb => packages::deb::write(&unfinished, &compiled, target, &needs.deb, small, &mut progress),
         Format::Rpm => packages::rpm::write(&unfinished, &compiled, target, &needs.rpm, small, &mut progress),
+        Format::Pacman => {
+            packages::pacman::write(&unfinished, &compiled, target, &needs.pacman, small, &mut progress)
+        }
+        Format::Xbps => {
+            packages::xbps::write(&unfinished, &compiled, target, &needs.xbps, small, &mut progress)
+        }
+        Format::Eopkg => {
+            packages::eopkg::write(&unfinished, &compiled, target, &needs.eopkg, small, &mut progress)
+        }
+        Format::Apk => packages::apk::write(&unfinished, &compiled, target, &needs.apk, small, &mut progress),
+        Format::Pkg => packages::pkg::write(&unfinished, &compiled, target, &needs.pkg, small, &mut progress),
     };
-    // Archives cannot carry a signature, except for Linux, where it is a separate file.
+    // Archives cannot carry a signature, except for Linux and FreeBSD, where it is a separate file.
     let signed = match target.os {
         Os::Windows => format == Format::Installer,
         Os::Macos => format == Format::Dmg,
-        Os::Linux => true,
+        Os::Linux | Os::Freebsd => true,
     };
     let result = result.and_then(|()| match signer.filter(|_| signed) {
         Some(signer) => signer.sign(&unfinished),
@@ -183,7 +194,7 @@ pub fn build(
     Ok(Built { target, format, size: path.metadata()?.len(), path, unpacked })
 }
 
-/// Windows and Linux: one file that consists of runtime and package.
+/// Everywhere but on macOS: one file that consists of runtime and package.
 fn write_program(
     path: &Path,
     runtime: &[u8],
@@ -278,8 +289,9 @@ fn write_package<W: Write>(
     let notices = Source { name: "notices".into(), content: Content::Bytes(NOTICES.into()) };
     manifest.notices = writer.add_group(&[notices], &mut |_| {})?.pop();
     sources.push(Source { name: "uninstaller".into(), content: Content::Bytes(uninstaller) });
-    // Linux desktops want the icon as a file of its own.
-    let icon_file = icon.filter(|_| manifest.platform.is_some_and(|p| p.os == Os::Linux));
+    // The desktops of Linux and FreeBSD want the icon as a file of its own.
+    let desktops = [Os::Linux, Os::Freebsd];
+    let icon_file = icon.filter(|_| manifest.platform.is_some_and(|p| desktops.contains(&p.os)));
     if let Some(icon) = icon_file {
         sources.push(Source { name: "icon.png".into(), content: Content::Bytes(windows::png(icon)?) });
     }
@@ -338,11 +350,8 @@ fn uninstaller(manifest: &Manifest, icon: Option<&RgbaImage>) -> Result<Vec<u8>>
 fn output_path(loaded: &Loaded, target: Platform, format: Format, compiled: &Compiled) -> Result<PathBuf> {
     let build = &loaded.project.build;
     let folder = loaded.output();
-    match format {
-        // Package managers expect names of a certain kind.
-        Format::Deb => return Ok(folder.join(packages::deb::file_name(compiled, target)?)),
-        Format::Rpm => return Ok(folder.join(packages::rpm::file_name(compiled, target)?)),
-        Format::Installer | Format::Portable | Format::Dmg => {}
+    if let Some(name) = packages::file_name(compiled, target, format) {
+        return Ok(folder.join(name));
     }
     let pattern = match format {
         Format::Portable if build.name.contains("Setup") => build.name.replace("Setup", "Portable"),
@@ -366,10 +375,10 @@ fn output_path(loaded: &Loaded, target: Platform, format: Format, compiled: &Com
     ensure!(!name.trim_matches(['-', '.']).is_empty(), "build.name results in an empty file name");
     let ending = match (format, target.os) {
         (Format::Dmg, _) => "dmg",
-        (Format::Portable, Os::Linux) => "tar.gz",
+        (Format::Portable, Os::Linux | Os::Freebsd) => "tar.gz",
         (Format::Portable, _) | (_, Os::Macos) => "zip",
         (_, Os::Windows) => "exe",
-        (_, Os::Linux) => "run",
+        (_, Os::Linux | Os::Freebsd) => "run",
     };
     Ok(folder.join(format!("{name}.{ending}")))
 }

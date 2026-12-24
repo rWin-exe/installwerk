@@ -11,13 +11,17 @@ use std::{
     process::Command,
 };
 
-const SYSTEMS: [&str; 6] = [
+const SYSTEMS: [&str; 10] = [
     "x86_64-pc-windows-msvc",
     "aarch64-pc-windows-msvc",
     "x86_64-apple-darwin",
     "aarch64-apple-darwin",
     "x86_64-unknown-linux-gnu",
     "aarch64-unknown-linux-gnu",
+    "x86_64-unknown-linux-musl",
+    "aarch64-unknown-linux-musl",
+    "x86_64-unknown-freebsd",
+    "aarch64-unknown-freebsd",
 ];
 
 struct Library {
@@ -104,7 +108,9 @@ fn texts(library: &Library) -> Vec<String> {
         .filter(|t| t.contains("Permission is hereby granted, free of charge"))
         .collect();
     if library.license.contains("MIT") && !mit.is_empty() {
-        return vec![mit[0].clone()];
+        // Whoever has taken over something from others says so in a file of its own.
+        let own = |p: &&PathBuf| p.file_name().unwrap().to_string_lossy().starts_with("NOTICE");
+        return mit.into_iter().take(1).chain(files.iter().filter(own).map(read)).collect();
     }
     if !files.is_empty() {
         return files.iter().map(read).collect();
@@ -147,6 +153,10 @@ fn notices(programs: &[&str]) -> String {
 
 #[test]
 fn all_licences_are_mentioned() {
+    // Cargo knows the libraries. It is missing where only finished tests are run.
+    if !Path::new(env!("CARGO")).exists() {
+        return;
+    }
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
     for (file, programs) in [
         ("crates/builder/src/notices.txt", &["installwerk-runtime"][..]),

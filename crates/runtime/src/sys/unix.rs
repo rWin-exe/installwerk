@@ -1,4 +1,4 @@
-//! What macOS and Linux have in common.
+//! What macOS, Linux and FreeBSD have in common.
 
 use crate::elevate::{Reader, Writer};
 use anyhow::{Context, Result, ensure};
@@ -188,15 +188,21 @@ pub fn remove_item(item: &Item) -> Result<()> {
 /// The person who started an installation with administrator rights: number, group and personal folder.
 pub fn invoking_user() -> Option<(u32, u32, PathBuf)> {
     let id = ["PKEXEC_UID", "SUDO_UID"].iter().find_map(|v| std::env::var(v).ok()?.parse::<u32>().ok());
-    let id = id.or_else(super::console_user).filter(|id| *id != 0)?;
-    // SAFETY: the returned record is read immediately, before anything else can replace it.
+    // `doas` only tells the name.
+    let name = std::env::var("DOAS_USER").ok().and_then(|name| CString::new(name).ok());
+    // SAFETY: the name ends with a zero, and the returned record is read immediately, before anything else can
+    // replace it.
     unsafe {
-        let user = libc::getpwuid(id);
-        if user.is_null() || (*user).pw_dir.is_null() {
+        let user = match (id.or_else(super::console_user), name) {
+            (Some(id), _) => libc::getpwuid(id),
+            (None, Some(name)) => libc::getpwnam(name.as_ptr()),
+            (None, None) => return None,
+        };
+        if user.is_null() || (*user).pw_uid == 0 || (*user).pw_dir.is_null() {
             return None;
         }
         let home = OsStr::from_bytes(CStr::from_ptr((*user).pw_dir).to_bytes()).into();
-        Some((id, (*user).pw_gid, home))
+        Some(((*user).pw_uid, (*user).pw_gid, home))
     }
 }
 
@@ -286,11 +292,12 @@ pub fn fetch(url: &str, target: &Path, step: &mut dyn FnMut(u64, u64) -> Result<
         "20",
     ]);
     curl.args(["--proto", allowed, "--proto-redir", allowed, "--output"]).arg(target).arg(url);
-    let mut child = quiet(curl).or_else(|_| {
-        let mut wget = Command::new("wget");
-        wget.args(["--quiet", "--https-only", "--tries=2", "--timeout=20", "-O"]).arg(target).arg(url);
-        quiet(wget)
-    });
+    let mut wget = Command::new("wget");
+    wget.args(["--quiet", "--https-only", "--tries=2", "--timeout=20", "-O"]).arg(target).arg(url);
+    // A part of FreeBSD, where the other two are extras.
+    let mut fetch = Command::new("/usr/bin/fetch");
+    fetch.args(["-q", "-T", "20", "-o"]).arg(target).arg(url);
+    let mut child = quiet(curl).or_else(|_| quiet(wget)).or_else(|_| quiet(fetch));
     let child = child.as_mut().map_err(|_| anyhow::anyhow!("neither curl nor wget is installed"))?;
     let status = loop {
         if let Some(status) = child.try_wait()? {

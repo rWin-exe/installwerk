@@ -9,16 +9,19 @@ pub enum Os {
     Windows,
     Macos,
     Linux,
+    Freebsd,
 }
 
 impl Os {
-    pub const ALL: [Os; 3] = [Os::Windows, Os::Macos, Os::Linux];
+    pub const ALL: [Os; 4] = [Os::Windows, Os::Macos, Os::Linux, Os::Freebsd];
 
     pub const fn current() -> Os {
         if cfg!(windows) {
             Os::Windows
         } else if cfg!(target_os = "macos") {
             Os::Macos
+        } else if cfg!(target_os = "freebsd") {
+            Os::Freebsd
         } else {
             Os::Linux
         }
@@ -30,6 +33,7 @@ impl Os {
             Os::Windows => "windows",
             Os::Macos => "macos",
             Os::Linux => "linux",
+            Os::Freebsd => "freebsd",
         }
     }
 
@@ -39,6 +43,7 @@ impl Os {
             Os::Windows => "Windows",
             Os::Macos => "macOS",
             Os::Linux => "Linux",
+            Os::Freebsd => "FreeBSD",
         }
     }
 }
@@ -86,7 +91,7 @@ impl Platform {
     /// Whether a program for `self` can be started on `computer`. On ARM processors, Windows and macOS translate
     /// programs for x64.
     pub fn runs_on(self, computer: Platform) -> bool {
-        let translated = self.arch == Some(Arch::X64) && self.os != Os::Linux;
+        let translated = self.arch == Some(Arch::X64) && matches!(self.os, Os::Windows | Os::Macos);
         self.applies_to(computer) || (self.os == computer.os && translated)
     }
 
@@ -127,7 +132,7 @@ impl FromStr for Platform {
         match (os, arch) {
             (Some(os), Some(arch)) => Ok(Platform { os, arch }),
             _ => Err(format!(
-                "unknown system \"{s}\"; use windows, macos or linux, optionally followed by -x64 or -arm64"
+                "unknown system \"{s}\"; use windows, macos, linux or freebsd, optionally followed by -x64 or -arm64"
             )),
         }
     }
@@ -157,11 +162,12 @@ mod tests {
         assert!(runs("windows-x64", "windows-arm64") && !runs("windows-arm64", "windows-x64"));
         assert!(runs("macos", "macos-arm64") && runs("linux-x64", "linux-x64"));
         assert!(!runs("linux-x64", "linux-arm64") && !runs("windows-x64", "linux-x64"));
+        assert!(!runs("freebsd-x64", "freebsd-arm64") && !runs("linux-x64", "freebsd-x64"));
     }
 
     #[test]
     fn parses_and_prints_the_same_name() {
-        for name in ["windows", "windows-x64", "macos-arm64", "linux"] {
+        for name in ["windows", "windows-x64", "macos-arm64", "linux", "freebsd-x64"] {
             assert_eq!(name.parse::<Platform>().unwrap().to_string(), name);
         }
         assert_eq!("macos-universal".parse::<Platform>().unwrap().to_string(), "macos");

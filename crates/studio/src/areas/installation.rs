@@ -233,13 +233,17 @@ fn requirements(form: &mut Form, ui: &mut Ui) {
         form.select(ui, "requirements.windows", &windows);
         form.text(ui, "requirements.macos");
         form.text(ui, "requirements.glibc");
+        if form.builds_for(Os::Freebsd) || form.exists("requirements.freebsd") {
+            form.text(ui, "requirements.freebsd");
+        }
         memory(form, ui);
         common_software(form, ui);
         // Only interesting for people who build such packages.
         let formats = edit::texts(&form.document.toml, "build.formats");
-        for (format, path) in [("deb", "requirements.deb"), ("rpm", "requirements.rpm")] {
-            if formats.iter().any(|f| f == format) || form.exists(path) {
-                form.words(ui, path);
+        for format in ["deb", "rpm", "pacman", "xbps", "eopkg", "apk", "pkg"] {
+            let path = format!("requirements.{format}");
+            if formats.iter().any(|f| f == format) || form.exists(&path) {
+                form.words(ui, &path);
             }
         }
     });

@@ -140,14 +140,14 @@ fn command(loaded: &Loaded, os: Os) -> Option<&str> {
         Os::Windows => signing.windows.as_deref(),
         Os::Macos => signing.macos.as_deref(),
         Os::Linux => signing.linux.as_deref(),
+        Os::Freebsd => signing.freebsd.as_deref(),
     }
 }
 
 pub fn check(loaded: &Loaded) -> Vec<Diagnostic> {
     let mut messages = Vec::new();
-    for (os, field) in
-        [(Os::Windows, "signing.windows"), (Os::Macos, "signing.macos"), (Os::Linux, "signing.linux")]
-    {
+    for os in Os::ALL {
+        let field = format!("signing.{}", os.key());
         let Some(command) = command(loaded, os).filter(|c| !c.trim().is_empty()) else { continue };
         let mut mentioned = false;
         let result = placeholder::expand(command, |name| {

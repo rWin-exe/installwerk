@@ -17,7 +17,7 @@ use installwerk_builder::{
     },
     keys, signing,
 };
-use installwerk_core::{lang::LANGUAGES, placeholder::FOLDERS};
+use installwerk_core::{Os, lang::LANGUAGES, placeholder::FOLDERS};
 use installwerk_ui::{
     dialogs::Pick,
     egui::{self, Align, Frame, Label, Layout, Margin, Rect, Shape, Stroke, Ui, vec2},
@@ -37,7 +37,6 @@ pub const ANY_FILE: Pick = Pick::File(&[]);
 const WIDE: f32 = 500.0;
 /// Space for one of the small buttons behind a field.
 const BUTTON: f32 = 36.0;
-const SYSTEMS: [(&str, &str); 3] = [("windows", "Windows"), ("macos", "macOS"), ("linux", "Linux")];
 
 /// What the form remembers from frame to frame.
 #[derive(Default)]
@@ -456,6 +455,20 @@ impl<'a> Form<'a> {
         }
     }
 
+    /// Whether the project is built for a system. Without a choice, it is the one in use.
+    pub fn builds_for(&self, os: Os) -> bool {
+        let targets = edit::texts(&self.document.toml, "build.targets");
+        if targets.is_empty() { os == Os::current() } else { targets.iter().any(|t| t.starts_with(os.key())) }
+    }
+
+    /// The systems to choose from. Most projects have nothing to do with FreeBSD, so it only appears if somebody
+    /// builds for it, or if it is `used` already.
+    fn systems_here(&self, used: bool) -> Vec<(&'static str, &'static str)> {
+        let used = used || self.builds_for(Os::Freebsd);
+        let all = Os::ALL.into_iter().filter(|os| *os != Os::Freebsd || used);
+        all.map(|os| (os.key(), os.label())).collect()
+    }
+
     fn tag(&self, ui: &mut Ui, text: &str, width: f32) {
         let p = palette(ui.ctx());
         let (rect, _) = ui.allocate_exact_size(vec2(width, 36.0), egui::Sense::hover());
@@ -477,27 +490,28 @@ impl<'a> Form<'a> {
         };
         let table =
             edit::get(&self.document.toml, path).is_some_and(|n| n.value().is_none_or(|v| !v.is_str()));
+        let systems = self.systems_here(self.exists(&format!("{path}.{}", Os::Freebsd.key())));
         if !table {
             self.line(ui, path, None, &programs, 0.0);
             if widgets::link(ui, t("Different for each system")).clicked() {
                 let value = self.text_of(path).unwrap_or_default();
                 self.document.edit(path, |d| {
                     edit::split(d, path, "windows");
-                    for (system, _) in &SYSTEMS[1..] {
+                    for (system, _) in &systems[1..] {
                         edit::set(d, &format!("{path}.{system}"), value.as_str());
                     }
                 });
             }
             return;
         }
-        for (system, name) in SYSTEMS {
+        for (system, name) in &systems {
             controls::line(ui, |ui| {
                 self.tag(ui, name, 62.0);
                 self.line(ui, &format!("{path}.{system}"), None, &programs, 0.0);
             });
         }
         if widgets::link(ui, t("The same for all systems")).clicked() {
-            let first = SYSTEMS.iter().find(|(s, _)| self.text_of(&format!("{path}.{s}")).is_some());
+            let first = systems.iter().find(|(s, _)| self.text_of(&format!("{path}.{s}")).is_some());
             let first = first.map_or("windows", |(s, _)| s);
             self.document.edit(path, |d| edit::join(d, path, first));
         }
@@ -622,13 +636,14 @@ impl<'a> Form<'a> {
     pub fn systems(&mut self, ui: &mut Ui, path: &str) {
         self.row(ui, path, |form, ui| {
             let mut chosen = edit::texts(&form.document.toml, path);
-            let known = |system: &String| SYSTEMS.iter().any(|(s, _)| s == system);
+            let systems = form.systems_here(chosen.iter().any(|c| c == Os::Freebsd.key()));
+            let known = |system: &String| systems.iter().any(|(s, _)| s == system);
             if chosen.is_empty() {
-                chosen = SYSTEMS.iter().map(|(s, _)| (*s).to_owned()).collect();
+                chosen = systems.iter().map(|(s, _)| (*s).to_owned()).collect();
             }
             // Somebody may have written down an architecture as well.
             let special = chosen.iter().filter(|c| !known(c)).map(|c| (c.clone(), c.clone()));
-            let all = SYSTEMS.iter().map(|(s, name)| ((*s).to_owned(), (*name).to_owned()));
+            let all = systems.iter().map(|(s, name)| ((*s).to_owned(), (*name).to_owned()));
             let entries: Vec<(String, String)> = all.chain(special).collect();
             if form.compact {
                 ui.add_space(3.0);
@@ -644,7 +659,7 @@ impl<'a> Form<'a> {
                     } else {
                         chosen.push(system.clone())
                     }
-                    let everywhere = SYSTEMS.iter().all(|(s, _)| chosen.iter().any(|c| c == s));
+                    let everywhere = systems.iter().all(|(s, _)| chosen.iter().any(|c| c == s));
                     let value = match chosen.as_slice() {
                         [one] => Value::from(one.as_str()),
                         several => Value::Array(several.iter().map(String::as_str).collect()),

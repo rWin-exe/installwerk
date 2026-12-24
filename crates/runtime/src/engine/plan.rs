@@ -58,7 +58,7 @@ pub struct PlannedLink {
 /// What is currently at a place where a file should go.
 enum Present {
     Nothing,
-    File(fs::Metadata),
+    File(Box<fs::Metadata>),
     Link,
 }
 
@@ -210,7 +210,7 @@ impl Plan {
 fn present(path: &Path) -> Result<Present> {
     match path.symlink_metadata() {
         Ok(meta) if meta.is_symlink() => Ok(Present::Link),
-        Ok(meta) if meta.is_file() => Ok(Present::File(meta)),
+        Ok(meta) if meta.is_file() => Ok(Present::File(Box::new(meta))),
         Ok(_) => Err(Reason::Occupied(path.to_owned()).into()),
         Err(e) if matches!(e.kind(), io::ErrorKind::NotFound | io::ErrorKind::NotADirectory) => {
             Ok(Present::Nothing)

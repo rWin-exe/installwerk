@@ -13,8 +13,12 @@ struct Project(tempfile::TempDir);
 impl Project {
     fn new(settings: &str) -> Project {
         let project = Project(tempfile::tempdir().unwrap());
-        // A real program, so that there is something to find out about it.
-        let program = fs::read(env::current_exe().unwrap()).unwrap();
+        // A real program, so that there is something to find out about it. Only those for the right processor count,
+        // so it always claims to be for the one that most packages are built for here.
+        let mut program = fs::read(env::current_exe().unwrap()).unwrap();
+        if program.starts_with(b"\x7fELF") {
+            program[18..20].copy_from_slice(&62u16.to_le_bytes());
+        }
         project.write("app/notes", &program);
         project.write("app/settings.ini", b"[a]\n");
         project.write(&format!("app/{LONG}"), b"long");
@@ -109,7 +113,10 @@ fn portable_archives_contain_the_program_in_a_folder() {
 const SETTINGS: &str = "[environment]\ncommands = [\"notes\"]\nvariables = { ACME = \"it's {app}\" }\n\n\
     [[file_types]]\nextension = \"note\"\nname = \"Note\"\n\n\
     [[services]]\nname = \"acme-sync\"\nprogram = \"notes\"\n\n\
-    [requirements]\nglibc = \"2.28\"\ndeb = [\"ffmpeg\"]\nrpm = [\"ffmpeg >= 6\"]\n";
+    [[commands]]\nrun = \"notes\"\nargs = [\"--set-up\"]\n\
+    undo = { run = \"notes\", args = [\"--delete-data={delete_settings}\"] }\n\n\
+    [requirements]\nglibc = \"2.28\"\nfreebsd = \"14.3\"\ndeb = [\"ffmpeg\"]\nrpm = [\"ffmpeg >= 6\"]\n\
+    pacman = [\"ffmpeg>=6\"]\nxbps = [\"ffmpeg\"]\neopkg = [\"ffmpeg >= 6\"]\napk = [\"ffmpeg\"]\npkg = [\"ffmpeg\"]\n";
 
 #[test]
 fn debian_packages_are_complete() {
@@ -139,6 +146,7 @@ fn debian_packages_are_complete() {
     assert_eq!(text("DEBIAN/conffiles"), "/opt/acme-notes/settings.ini\n");
     assert!(text("DEBIAN/postinst").contains("systemctl enable 'acme-sync.service'"));
     assert!(text("DEBIAN/prerm").contains("systemctl disable --now 'acme-sync.service'"));
+    assert!(text("DEBIAN/prerm").contains("'--delete-data=false'"), "settings stay");
     assert!(text("usr/share/applications/acme.notes.desktop").contains("Exec=\"/opt/acme-notes/notes\" %U"));
     for script in ["postinst", "prerm"] {
         run("sh", &["-n", &format!("DEBIAN/{script}")], &content);
@@ -191,6 +199,193 @@ fn rpm_packages_are_complete() {
     assert!(install.status.success(), "{message}");
     assert_eq!(fs::read(Path::new(root).join("opt/acme-notes").join(LONG)).unwrap(), b"long");
     run("rpm", &[&own[..], &["-V", "--nodeps", "--noscripts", "acme-notes"]].concat(), project.0.path());
+}
+
+/// Builds a package, checks its name and unpacks it with the programs of this computer. The package managers
+/// themselves only exist on their own systems; `.github/packages.sh` tries them.
+fn unpacked(project: &Project, target: &str, format: &str, expected: &str) -> Option<PathBuf> {
+    let package = project.build(target, format);
+    assert_eq!(name(&package), expected);
+    if !cfg!(target_os = "linux") || !has("tar") || !has("zstd") {
+        return None;
+    }
+    let folder = project.path("content");
+    fs::create_dir_all(&folder).unwrap();
+    let file = package.to_str().unwrap();
+    match format {
+        "eopkg" => {
+            run("python3", &["-m", "zipfile", "-e", file, "."], &folder);
+            run("tar", &["-xJf", "install.tar.xz"], &folder);
+        }
+        "pacman" => drop(run("tar", &["--zstd", "-xf", file], &folder)),
+        "apk" => drop(run("tar", &["-xzf", file], &folder)),
+        _ => drop(run("tar", &["-xJf", file], &folder)),
+    }
+    let app = if format == "pkg" { "usr/local/lib/acme-notes" } else { "opt/acme-notes" };
+    assert_eq!(fs::read(folder.join(app).join(LONG)).unwrap(), b"long");
+    assert_eq!(
+        fs::read(folder.join(app).join("notes")).unwrap(),
+        fs::read(project.path("app/notes")).unwrap()
+    );
+    Some(folder)
+}
+
+/// Every part has to be somewhere in the text.
+fn check_text(text: &str, parts: &[&str]) {
+    for part in parts {
+        assert!(text.contains(part), "{part:?} is missing in\n{text}");
+    }
+}
+
+#[test]
+fn arch_packages_are_complete() {
+    let project = Project::new(SETTINGS);
+    let name = "acme-notes-2.0.0beta1-1-x86_64.pkg.tar.zst";
+    let Some(folder) = unpacked(&project, "linux-x64", "pacman", name) else { return };
+    let text = |path: &str| fs::read_to_string(folder.join(path)).unwrap();
+    check_text(
+        &text(".PKGINFO"),
+        &[
+            "pkgname = acme-notes\n",
+            "pkgver = 2.0.0beta1-1\n",
+            "pkgdesc = Writes notes\n",
+            "backup = opt/acme-notes/settings.ini\n",
+            "depend = ffmpeg>=6\n",
+            "depend = glibc>=2.28\n",
+            // Found in the program itself.
+            "depend = libgcc\n",
+        ],
+    );
+    check_text(
+        &text(".INSTALL"),
+        &["post_upgrade() {", "systemctl enable 'acme-sync.service'", "pre_remove() {"],
+    );
+    run("bash", &["-n", ".INSTALL"], &folder);
+    let list = run("sh", &["-c", "gzip -dc < .MTREE"], &folder);
+    check_text(
+        &list,
+        &[
+            "./usr/bin/notes time=1767225600.0 mode=777 type=link link=/opt/acme-notes/notes\n",
+            "/\\303\\274bersicht\\040f\\303\\274r\\040alle.txt time=1767225600.0 size=4 sha256digest=",
+        ],
+    );
+}
+
+#[test]
+fn void_packages_are_complete() {
+    let project = Project::new(SETTINGS);
+    let name = "acme-notes-2.0.0beta1_1.x86_64.xbps";
+    let Some(folder) = unpacked(&project, "linux-x64", "xbps", name) else { return };
+    let text = |path: &str| fs::read_to_string(folder.join(path)).unwrap();
+    check_text(
+        &text("props.plist"),
+        &[
+            "<key>pkgver</key>\n\t<string>acme-notes-2.0.0beta1_1</string>",
+            "<string>ffmpeg&gt;=0</string>",
+            "<string>glibc&gt;=2.28_1</string>",
+            "<string>libgcc&gt;=0</string>",
+        ],
+    );
+    let files = text("files.plist");
+    let settings = files.split("<key>conf_files</key>").nth(1).unwrap().split("</array>").next().unwrap();
+    check_text(settings, &["<string>/opt/acme-notes/settings.ini</string>"]);
+    check_text(&files, &["<key>target</key>\n\t\t\t<string>/opt/acme-notes/notes</string>"]);
+    assert_eq!(text("etc/sv/acme-sync/run"), "#!/bin/sh\nexec 2>&1\nexec /opt/acme-notes/notes\n");
+    check_text(&text("INSTALL"), &["ln -sfn /etc/sv/acme-sync ", "'--set-up'", "update-desktopdb"]);
+    check_text(
+        &text("REMOVE"),
+        &["if [ \"$4\" != yes ]; then\n'/opt/acme-notes/notes' '--delete-data=false'"],
+    );
+    for script in ["INSTALL", "REMOVE", "etc/sv/acme-sync/run"] {
+        run("sh", &["-n", script], &folder);
+    }
+}
+
+#[test]
+fn solus_packages_are_complete() {
+    let project = Project::new(SETTINGS);
+    let name = "acme-notes-2.0.0_beta1-1999999-1-x86_64.eopkg";
+    let Some(folder) = unpacked(&project, "linux-x64", "eopkg", name) else { return };
+    let text = |path: &str| fs::read_to_string(folder.join(path)).unwrap();
+    check_text(
+        &text("metadata.xml"),
+        &[
+            "<Update release=\"1999999\"><Date>2026-01-01</Date><Version>2.0.0_beta1</Version>",
+            "<Dependency versionFrom=\"2.28\">glibc</Dependency><Dependency>libgcc</Dependency>",
+            "<Dependency versionFrom=\"6\">ffmpeg</Dependency>",
+        ],
+    );
+    check_text(
+        &text("files.xml"),
+        &["<Path>opt/acme-notes/settings.ini</Path><Type>config</Type><Size>4</Size>"],
+    );
+    let link = folder.join("usr/lib/systemd/system/multi-user.target.wants/acme-sync.service");
+    assert_eq!(fs::read_link(link).unwrap(), Path::new("../acme-sync.service"));
+}
+
+#[test]
+fn alpine_packages_are_complete() {
+    let project = Project::new(SETTINGS);
+    let name = "acme-notes-2.0.0_beta1-r0.x86_64.apk";
+    let Some(folder) = unpacked(&project, "linux-x64", "apk", name) else { return };
+    let text = |path: &str| fs::read_to_string(folder.join(path)).unwrap();
+    check_text(
+        &text(".PKGINFO"),
+        &["pkgver = 2.0.0_beta1-r0\n", "arch = x86_64\n", "depend = ffmpeg\n", "depend = so:libgcc_s.so.1\n"],
+    );
+    // This program was built for other distributions.
+    check_text(&text(".PKGINFO"), &["depend = gcompat\n"]);
+    assert_eq!(text("etc/apk/protected_paths.d/acme-notes.list"), "+opt/acme-notes\n");
+    check_text(
+        &text("etc/init.d/acme-sync"),
+        &["#!/sbin/openrc-run\n", "\ncommand='/opt/acme-notes/notes'\n"],
+    );
+    check_text(&text(".post-upgrade"), &["rc-update -q add acme-sync default", "'--set-up'"]);
+    for script in [".post-install", ".pre-deinstall", "etc/init.d/acme-sync"] {
+        run("sh", &["-n", script], &folder);
+    }
+}
+
+#[test]
+fn freebsd_packages_are_complete() {
+    let project = Project::new(SETTINGS);
+    let name = "acme-notes-2.0.0.beta1-freebsd-arm64.pkg";
+    let Some(folder) = unpacked(&project, "freebsd-arm64", "pkg", name) else { return };
+    let text = |path: &str| fs::read_to_string(folder.join(path)).unwrap();
+    let about: serde_json::Value = serde_json::from_str(&text("+MANIFEST")).unwrap();
+    for (key, value) in [
+        ("version", "2.0.0.beta1"),
+        ("abi", "FreeBSD:*:aarch64"),
+        // Without this one, the package manager crashes.
+        ("arch", "freebsd:*:aarch64:64"),
+        ("comment", "Writes notes"),
+    ] {
+        assert_eq!(about[key], value);
+    }
+    assert_eq!(about["annotations"]["FreeBSD_version"], "1403000");
+    assert_eq!(about["deps"]["ffmpeg"]["origin"], "ffmpeg");
+    let file = about["files"][format!("/usr/local/lib/acme-notes/{LONG}")].as_str().unwrap();
+    assert!(file.starts_with("1$") && file.len() == 66, "{file}");
+    let link = fs::read_link(folder.join("usr/local/bin/notes")).unwrap();
+    assert_eq!(link, Path::new("../lib/acme-notes/notes"));
+    assert!(folder.join("usr/local/share/applications/acme.notes.desktop").is_file());
+
+    // Changed settings stay when the package is removed, because it only contains a sample of them.
+    assert!(!folder.join("usr/local/lib/acme-notes/settings.ini").exists());
+    assert_eq!(text("usr/local/lib/acme-notes/settings.ini.sample"), "[a]\n");
+    let scripts = &about["scripts"];
+    check_text(
+        scripts["post-install"].as_str().unwrap(),
+        &["|| cp -p '/usr/local/lib/acme-notes/settings.ini.sample'", "sysrc -q acme_sync_enable=YES"],
+    );
+    let removing = scripts["pre-deinstall"].as_str().unwrap();
+    check_text(removing, &["if [ -z \"$PKG_UPGRADE\" ]; then", "service acme-sync onestop", "if cmp -s "]);
+    check_text(about["messages"][0]["message"].as_str().unwrap(), &["\nservice acme-sync restart\n"]);
+    check_text(&text("usr/local/etc/rc.d/acme-sync"), &["\nrcvar=acme_sync_enable\n"]);
+    run("sh", &["-n", "usr/local/etc/rc.d/acme-sync"], &folder);
+    for (_, script) in scripts.as_object().unwrap() {
+        run("sh", &["-n", "-c", script.as_str().unwrap()], &folder);
+    }
 }
 
 /// An application for the Mac, with everything that is easily lost on the way.
@@ -268,9 +463,10 @@ fn disk_images_contain_the_application() {
 #[test]
 fn the_same_files_give_the_same_packages() {
     let project = Project::new(SETTINGS);
-    for format in ["portable", "deb", "rpm"] {
-        let first = fs::read(project.build("linux-arm64", format)).unwrap();
-        assert!(first == fs::read(project.build("linux-arm64", format)).unwrap(), "{format} changed");
+    let all = ["portable", "deb", "rpm", "pacman", "xbps", "apk"].map(|format| ("linux-arm64", format));
+    for (target, format) in all.into_iter().chain([("linux-x64", "eopkg"), ("freebsd-x64", "pkg")]) {
+        let first = fs::read(project.build(target, format)).unwrap();
+        assert!(first == fs::read(project.build(target, format)).unwrap(), "{format} changed");
     }
     let project = application();
     let first = fs::read(project.build("macos", "dmg")).unwrap();
