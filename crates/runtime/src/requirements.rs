@@ -268,7 +268,8 @@ mod tests {
 
     #[test]
     fn a_private_folder_disappears() {
-        let folder = PrivateFolder::new().unwrap();
+        // Other tests run at the same time and would take over the name as soon as it is free.
+        let folder = PrivateFolder::named("disappearing").unwrap();
         let path = folder.0.clone();
         fs::write(path.join("x"), "x").unwrap();
         #[cfg(unix)]
