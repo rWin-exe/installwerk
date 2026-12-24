@@ -13,6 +13,7 @@ All notable changes are listed here. The project follows [Semantic Versioning](h
   file `/run/reboot-required`.
 - When a command fails, the window shows what it has written to its error output, without the path of the program.
   The log still contains both.
+- The three choices about programs that are still open no longer overlap in languages with long words.
 - Uninstalling on Windows waits until the program of a service has really ended. Its folder no longer stays.
 - When an upgrade fails, the commands of the installed version run again as soon as its files are back. Before, their
   effect was gone, for example a service that a program sets up itself.

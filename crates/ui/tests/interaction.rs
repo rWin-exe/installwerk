@@ -3,7 +3,7 @@
 
 use installwerk_core::{
     Manifest, Text,
-    lang::Language,
+    lang::{self, Language, Msg},
     manifest::{Choice, Component, Form, Kind, Question, Scope, Style},
     record::Choices,
 };
@@ -103,10 +103,14 @@ fn manifest() -> Manifest {
 }
 
 fn person(manifest: Manifest, purpose: Purpose) -> Person<Wizard<Fake>> {
+    person_with(manifest, purpose, "en")
+}
+
+fn person_with(manifest: Manifest, purpose: Purpose, language: &str) -> Person<Wizard<Fake>> {
     let screen = Offscreen::new(window_size(&manifest, &purpose), 1.0, Theme::Light);
     let mut choices = Choices::suggested(&manifest, None);
     choices.folder = "/home/notes".into();
-    choices.language = "en".into();
+    choices.language = language.into();
     let (manifest, pictures) = (Arc::new(manifest), Pictures::default());
     let wizard = Wizard::new(&screen.ctx, manifest, pictures, purpose, choices, Fake::default());
     Person::new(screen, wizard)
@@ -217,6 +221,35 @@ fn open_programs_are_closed_only_after_asking() {
     p.click("Update");
     p.click("Cancel");
     assert!(p.sees("Update Notes") && p.view.host.jobs.is_empty());
+}
+
+/// The window of the uninstaller is small, and some languages need many letters.
+#[test]
+fn the_choices_about_open_programs_fit_in_every_language() {
+    for (code, _) in lang::LANGUAGES {
+        let mut manifest = manifest();
+        manifest.languages = vec![code.to_string()];
+        let language = Language::new(code, &manifest.texts);
+        let mut p = person_with(manifest, Purpose::Remove, code);
+        p.view.host.open = vec!["notes".into()];
+        p.click(language.get(Msg::Remove));
+        let mut places = Vec::new();
+        for (msg, role) in
+            [(Msg::Retry, Role::Button), (Msg::RunningClose, Role::Button), (Msg::Cancel, Role::Link)]
+        {
+            let text = language.get(msg);
+            let node = p.nodes.iter().find(|n| n.role() == role && n.label() == Some(text));
+            let bounds = node.and_then(|n| n.bounds()).unwrap_or_else(|| panic!("{code}: no {text}"));
+            assert!(bounds.x0 >= 0.0 && bounds.x1 <= 540.0, "{code}: {text} is cut off");
+            places.push((text, bounds));
+        }
+        for (i, (one, a)) in places.iter().enumerate() {
+            for (other, b) in &places[i + 1..] {
+                let apart = a.x1 <= b.x0 || b.x1 <= a.x0 || a.y1 <= b.y0 || b.y1 <= a.y0;
+                assert!(apart, "{code}: {one} and {other} overlap");
+            }
+        }
+    }
 }
 
 #[test]

@@ -101,6 +101,10 @@ pub fn button_width(ui: &Ui, kind: Kind, text: &str) -> f32 {
     (galley.size().x + 36.0).max(100.0)
 }
 
+pub fn link_width(ui: &Ui, text: &str) -> f32 {
+    ui.painter().layout_no_wrap(text.to_owned(), regular(14.0), Color32::PLACEHOLDER).size().x
+}
+
 /// Text that reacts to clicks, for things that are rarely needed.
 pub fn link(ui: &mut Ui, text: &str) -> Response {
     let p = palette(ui.ctx());

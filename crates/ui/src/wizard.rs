@@ -605,17 +605,27 @@ impl<H: Host> Wizard<H> {
                 widgets::progress(ui, None, self.text(Msg::RunningClose));
                 return (false, false, false);
             }
-            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                let retry = widgets::button(ui, Kind::Primary, self.text(Msg::Retry)).clicked();
-                let close = widgets::button(ui, Kind::Secondary, self.text(Msg::RunningClose)).clicked();
-                let cancel = ui
-                    .with_layout(Layout::left_to_right(Align::Center), |ui| {
-                        widgets::link(ui, self.text(Msg::Cancel)).clicked()
-                    })
-                    .inner;
-                (close, retry, cancel)
-            })
-            .inner
+            let texts = [Msg::Retry, Msg::RunningClose, Msg::Cancel].map(|m| self.text(m));
+            let gap = ui.spacing().item_spacing.x;
+            let needed = widgets::button_width(ui, Kind::Primary, texts[0])
+                + widgets::button_width(ui, Kind::Secondary, texts[1])
+                + widgets::link_width(ui, texts[2])
+                + 3.0 * gap;
+            // In some languages the words are so long that the third choice needs a row of its own.
+            let one_row = needed <= ui.available_width();
+            let (close, retry, mut cancel) = ui
+                .with_layout(Layout::right_to_left(Align::Center), |ui| {
+                    let retry = widgets::button(ui, Kind::Primary, texts[0]).clicked();
+                    let close = widgets::button(ui, Kind::Secondary, texts[1]).clicked();
+                    let link = |ui: &mut Ui| one_row && widgets::link(ui, texts[2]).clicked();
+                    let cancel = ui.with_layout(Layout::left_to_right(Align::Center), link).inner;
+                    (close, retry, cancel)
+                })
+                .inner;
+            if !one_row {
+                cancel = widgets::link(ui, texts[2]).clicked();
+            }
+            (close, retry, cancel)
         });
         if close {
             self.host.close_programs(ctx);
