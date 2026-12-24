@@ -611,6 +611,7 @@ fn message(reason: &Reason, manifest: &Manifest, language: &Language) -> String 
         Reason::System(needed, found) => {
             language.fill(Msg::ErrorSystem, &[("needed", needed), ("found", found)])
         }
+        Reason::Command(text) => text.clone(),
         Reason::Software(name, trouble) => {
             let reason = match trouble {
                 Trouble::Download => language.get(Msg::ErrorDownload).to_owned(),
@@ -619,5 +620,27 @@ fn message(reason: &Reason, manifest: &Manifest, language: &Language) -> String 
             };
             language.fill(Msg::ErrorSoftware, &[("name", name), ("reason", &reason)])
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::engine::action::run_and_wait;
+    use installwerk_core::manifest::Run;
+
+    /// The log also tells which command it was, but that does not help the people in front of the window.
+    #[test]
+    fn commands_explain_failures_in_their_own_words() {
+        let (program, args) = if cfg!(windows) {
+            ("cmd", ["/c", "echo The port is taken.>&2& exit 3"])
+        } else {
+            ("sh", ["-c", "echo 'The port is taken.' >&2; exit 3"])
+        };
+        let run = Run { program: program.into(), args: args.map(str::to_owned).into() };
+        let error = run_and_wait(&run, Path::new("")).unwrap_err();
+        assert!(format!("{error:#}").starts_with(&format!("{program} failed (exit ")));
+        let manifest = Manifest::default();
+        assert_eq!(describe(&error, &manifest, &Language::new("en", &manifest.texts)), "The port is taken.");
     }
 }

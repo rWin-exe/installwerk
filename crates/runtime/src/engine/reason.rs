@@ -31,6 +31,8 @@ pub enum Reason {
     System(String, String),
     /// Software of others could not be installed: its name and what went wrong.
     Software(String, Trouble),
+    /// A command of the project has explained in its own words why it failed.
+    Command(String),
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -61,6 +63,7 @@ impl fmt::Display for Reason {
                 write!(f, "please close first: {}", names.join(", "))
             }
             Reason::System(needed, found) => write!(f, "{needed} is needed, but this is {found}"),
+            Reason::Command(text) => f.write_str(text),
             Reason::Software(name, trouble) => {
                 write!(f, "cannot install {name}: ")?;
                 match trouble {

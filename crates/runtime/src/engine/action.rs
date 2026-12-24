@@ -5,10 +5,10 @@
 
 use super::{
     journal::{Change, Journal, remove_file, retry},
-    reason::explain,
+    reason::{Reason, explain},
 };
 use crate::{folders::Folders, log::Log, sys};
-use anyhow::{Context, Result, ensure};
+use anyhow::{Context, Error, Result, ensure};
 use installwerk_core::{
     Manifest, Os, Platform,
     manifest::{Run, When},
@@ -254,7 +254,8 @@ fn make_room(journal: &mut Journal, path: &Path) -> Result<()> {
 }
 
 /// Runs a program without a window. A result other than zero is a failure, except for the two with which programs
-/// on Windows ask for a restart of the computer. Returns whether that has happened.
+/// on Windows ask for a restart of the computer. Returns whether that has happened. What the program writes to its
+/// error output explains a failure.
 pub fn run_and_wait(run: &Run, folder: &Path) -> Result<bool> {
     let mut command = Command::new(&run.program);
     command.args(&run.args).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::piped());
@@ -264,10 +265,13 @@ pub fn run_and_wait(run: &Run, folder: &Path) -> Result<bool> {
     sys::hide_window(&mut command);
     let output = command.output().with_context(|| format!("cannot start {}", run.program))?;
     let restart = cfg!(windows) && matches!(output.status.code(), Some(3010 | 1641));
-    let message = String::from_utf8_lossy(&output.stderr);
-    let success = output.status.success() || restart;
-    ensure!(success, "{} failed ({}) {}", run.program, output.status, message.trim());
-    Ok(restart)
+    if output.status.success() || restart {
+        return Ok(restart);
+    }
+    let failure = format!("{} failed ({})", run.program, output.status);
+    let explanation = String::from_utf8_lossy(&output.stderr).trim().to_owned();
+    ensure!(!explanation.is_empty(), failure);
+    Err(Error::new(Reason::Command(explanation)).context(failure))
 }
 
 /// Removes one item of the record from the computer. Commands are told whether settings are deleted as well.

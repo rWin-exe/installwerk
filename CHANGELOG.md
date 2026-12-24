@@ -11,6 +11,8 @@ All notable changes are listed here. The project follows [Semantic Versioning](h
   about them.
 - Commands can ask for a restart of the computer: on Windows with the result 3010, on Debian and Ubuntu with the
   file `/run/reboot-required`.
+- When a command fails, the window shows what it has written to its error output, without the path of the program.
+  The log still contains both.
 - Uninstalling on Windows waits until the program of a service has really ended. Its folder no longer stays.
 - When an upgrade fails, the commands of the installed version run again as soon as its files are back. Before, their
   effect was gone, for example a service that a program sets up itself.
