@@ -6,6 +6,8 @@ on:
   push:
     branches: [main]
     paths:
+      - .github/freebsd.sh
+      - .github/packages.sh
       - Cargo.lock
       - .github/workflows/published.yml
       - .github/workflows/release.yml
@@ -42,6 +44,10 @@ jobs:
           - { system: windows-arm64, os: windows-latest, targets: aarch64-pc-windows-msvc }
           - { system: linux-x64, os: ubuntu-latest, targets: x86_64-unknown-linux-gnu }
           - { system: linux-arm64, os: ubuntu-latest, targets: aarch64-unknown-linux-gnu }
+          - { system: alpine-x64, os: ubuntu-latest, targets: x86_64-unknown-linux-musl }
+          - { system: alpine-arm64, os: ubuntu-latest, targets: aarch64-unknown-linux-musl }
+          - { system: freebsd-x64, os: ubuntu-latest, targets: x86_64-unknown-freebsd }
+          - { system: freebsd-arm64, os: ubuntu-latest, targets: aarch64-unknown-freebsd }
           - { system: macos, os: macos-latest, targets: x86_64-apple-darwin aarch64-apple-darwin }
     runs-on: ${{ matrix.os }}
     defaults:
@@ -49,6 +55,9 @@ jobs:
         shell: bash
     env:
       TARGETS: ${{ matrix.targets }}
+      # A program without any libraries of the system could not open a window.
+      CARGO_TARGET_X86_64_UNKNOWN_LINUX_MUSL_RUSTFLAGS: -C target-feature=-crt-static -C link-arg=-dynamic
+      CARGO_TARGET_AARCH64_UNKNOWN_LINUX_MUSL_RUSTFLAGS: -C target-feature=-crt-static -C link-arg=-dynamic
     steps:
       - uses: actions/checkout@v7
       - run: rustup toolchain install stable --profile minimal --target "${TARGETS// /,}" && rustup default stable
@@ -68,7 +77,7 @@ jobs:
       - if: runner.os == 'Linux'
         run: |
           pip install --break-system-packages cargo-zigbuild ziglang
-          cargo zigbuild --release -p installwerk -p installwerk-studio --target "$TARGETS.2.28"
+          cargo zigbuild --release -p installwerk -p installwerk-studio --target "${TARGETS/%gnu/gnu.2.28}"
       - run: |
           mkdir out
           for program in installwerk installwerk-studio; do
@@ -106,6 +115,13 @@ jobs:
           echo "INSTALLWERK_VERSION=$version" >> "$GITHUB_ENV"
       - run: cargo run -q -p installwerk-builder --example prepare -- programs runtimes "$INSTALLWERK_VERSION"
       - run: cargo run -q --release -p installwerk -- build setup
+      # Alpine Linux has a C library of its own, so its packages contain programs that were built for it.
+      - run: |
+          for processor in x64 arm64; do
+            rm -r "setup/dist/linux-$processor"
+            mv "setup/dist/alpine-$processor" "setup/dist/linux-$processor"
+          done
+          cargo run -q --release -p installwerk -- build setup --target linux-x64 --target linux-arm64 --format apk
       - uses: actions/upload-artifact@v7
         with:
           name: installwerk
@@ -151,9 +167,70 @@ jobs:
           "$setup" --uninstall --silent
           test ! -e "$RUNNER_TEMP/Installwerk"
 
+  # The package managers of the distributions do the same with the packages.
+  packages:
+    needs: package
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: ubuntu-latest, files: files/*_amd64.deb files/*x86_64.* }
+          # Solus does not know these processors, and there is no image of Arch Linux for them.
+          - { os: ubuntu-24.04-arm, files: files/*_arm64.deb files/*aarch64.rpm files/*aarch64.xbps files/*aarch64.apk }
+    runs-on: ${{ matrix.os }}
+    env:
+      # Without a screen, the Studio cannot do more than that.
+      COMMAND: |
+        installwerk --version
+        cp -r /source/examples/notes /tmp/notes
+        installwerk build /tmp/notes
+        /opt/installwerk/installwerk-studio 2>&1 | grep "there is no screen"
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with:
+          name: installwerk
+          path: files
+      - run: for file in ${{ matrix.files }}; do sh .github/packages.sh "$file" installwerk "$COMMAND"; done
+
+  # GitHub has no computers with FreeBSD, so this happens in a virtual machine.
+  freebsd:
+    needs: package
+    strategy:
+      fail-fast: false
+      matrix:
+        version: [14, 15]
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with:
+          name: installwerk
+          path: files
+      - run: sudo apt-get update -qq && sudo apt-get install -qq -y qemu-system-x86
+      - run: sh .github/freebsd.sh start ${{ matrix.version }}
+      - run: sh .github/freebsd.sh copy examples files/*-freebsd-x64.*
+      - run: |
+          sh .github/freebsd.sh sh '
+            set -ex
+            env ASSUME_ALWAYS_YES=yes pkg install ./files/installwerk-*-freebsd-x64.pkg
+            installwerk --version
+            installwerk build examples/notes
+            /usr/local/lib/installwerk/installwerk-studio 2>&1 | grep "there is no screen"
+            pkg delete -y installwerk
+            test ! -e /usr/local/lib/installwerk
+
+            setup=$(ls files/Installwerk-Setup-*.run)
+            chmod +x "$setup"
+            "$setup" --silent --scope user --folder /tmp/Installwerk
+            /tmp/Installwerk/installwerk build examples/notes --target freebsd-x64
+            "$setup" --uninstall --silent
+            test ! -e /tmp/Installwerk'
+
   draft:
     if: github.ref == 'refs/heads/main'
-    needs: try
+    needs: [try, packages, freebsd]
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -183,6 +260,8 @@ jobs:
           sha256sum -- * > ../checksums.txt
           cd ..
           sh setup/release-notes.sh "$VERSION" "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" > notes.md
+          # Every link has to lead to one of the files.
+          for link in $(grep -o '/releases/download/[^)]*' notes.md); do test -f "files/${link##*/}"; done
           # GitHub sets the tag at this commit as soon as somebody publishes the draft.
           about=(--target "$GITHUB_SHA" --title "Installwerk $VERSION" --notes-file notes.md)
           if [ "$DRAFT" = new ]; then

@@ -8,23 +8,26 @@ publisher = "Installwerk"
 website = "https://github.com/rWin-exe/installwerk"
 license = "../LICENSE"
 icon = "../crates/studio/assets/icon.png"
-main = { windows = "installwerk-studio.exe", macos = "Installwerk.app", linux = "installwerk-studio" }
+main = { windows = "installwerk-studio.exe", macos = "Installwerk.app", linux = "installwerk-studio", freebsd = "installwerk-studio" }
 
 [app.description]
-en = "Builds modern installers for Windows, macOS and Linux."
-de = "Erstellt moderne Installer für Windows, macOS und Linux."
+en = "Builds modern installers for Windows, macOS, Linux and FreeBSD."
+de = "Erstellt moderne Installer für Windows, macOS, Linux und FreeBSD."
 
 [[files]]
 from = "dist/{target}"
 
 [environment]
 commands = [
-  { windows = "installwerk.exe", macos = "Installwerk.app/Contents/MacOS/installwerk", linux = "installwerk" },
+  { windows = "installwerk.exe", macos = "Installwerk.app/Contents/MacOS/installwerk", linux = "installwerk", freebsd = "installwerk" },
 ]
 
 [build]
-targets = ["windows-x64", "windows-arm64", "macos", "linux-x64", "linux-arm64"]
-formats = ["installer", "portable", "dmg", "deb", "rpm"]
+targets = [
+  "windows-x64", "windows-arm64", "macos", "linux-x64", "linux-arm64", "freebsd-x64", "freebsd-arm64",
+]
+# Packages for Alpine contain other programs, so the workflow for releases builds them in a second step.
+formats = ["installer", "portable", "dmg", "deb", "rpm", "pacman", "xbps", "eopkg", "pkg"]
 
 [publish]
 url = "https://github.com/rWin-exe/installwerk/releases/download/v{version}"
