@@ -62,6 +62,7 @@ Jedes System braucht eigene Programme, aber ein Projekt genügt. Lege sie in ein
 dist/windows/notes.exe
 dist/macos/Notes.app
 dist/linux/notes
+dist/freebsd/notes
 ```
 
 ```toml
@@ -74,11 +75,12 @@ main = "notes"
 from = "dist/{os}"
 
 [build]
-targets = ["windows-x64", "macos", "linux-x64"]
+targets = ["windows-x64", "macos", "linux-x64", "freebsd-x64"]
 ```
 
 Alle Installer lassen sich auf demselben Computer bauen. In `main` fehlt die Endung; jedes System findet seine
-eigene.
+eigene. Systeme, für die du kein Programm hast, lässt du weg. Was unter FreeBSD anders ist, steht
+[auf einer eigenen Seite](freebsd.md).
 
 ## Die nächste Version
 
@@ -91,8 +93,9 @@ Dateien, die es nicht mehr gibt, und behält die Einstellungen der Benutzer. Än
 - Normalerweise keine Frage nach Administratorrechten: Installiert wird für die Person, die den Installer
   startet. Mit `scope` lässt sich das ändern.
 - Geht etwas schief oder bricht jemand ab, ist danach alles wieder wie vorher.
-- Unter Linux dürfen heruntergeladene Dateien zunächst nicht ausgeführt werden. Erlaubt wird es in den
-  Eigenschaften der `.run`-Datei oder mit `chmod +x`. Die Pakete `.deb` und `.rpm` brauchen das nicht.
+- Unter Linux und FreeBSD dürfen heruntergeladene Dateien zunächst nicht ausgeführt werden. Erlaubt wird es in den
+  Eigenschaften der `.run`-Datei oder mit `chmod +x`. [Pakete](../publishing.md#packages) wie `.deb` und `.rpm`
+  brauchen das nicht.
 
 Windows und macOS warnen vor Programmen ohne Signatur. Wie du signierst und alles Weitere rund ums
 Veröffentlichen steht unter [Publishing](../publishing.md) (englisch).

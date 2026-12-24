@@ -2,7 +2,7 @@
 
 # Installwerk
 
-**Installer für Windows, macOS und Linux aus einer einzigen, einfachen Datei, gebaut auf jedem der drei
+**Installer für Windows, macOS, Linux und FreeBSD aus einer einzigen, einfachen Datei, gebaut auf jedem der vier
 Systeme.**
 
 *[English](README.md)*
@@ -20,12 +20,26 @@ Systeme.**
 |---|---|
 | Windows ab Version 10 | `Installwerk-Setup-…-windows-x64.exe`, für Geräte mit ARM-Prozessor `arm64` |
 | macOS ab Version 11 | `Installwerk-Setup-…-macos.dmg` |
-| Linux seit 2018 | `Installwerk-Setup-…-linux-x64.run` (oder `arm64`), oder das Paket `.deb` oder `.rpm` |
+| Linux seit 2018 | `Installwerk-Setup-…-linux-x64.run` (oder `arm64`), oder eines der Pakete weiter unten |
+| FreeBSD ab Version 14 | `Installwerk-Setup-…-freebsd-x64.run` (oder `arm64`), oder das Paket weiter unten |
 
 Die Dateien sind noch nicht signiert, deshalb fragen die Systeme vor dem ersten Öffnen nach. Unter Windows
 hilft *Weitere Informationen* und *Trotzdem ausführen*, unter macOS *Systemeinstellungen → Datenschutz &
-Sicherheit → Dennoch öffnen*. Unter Linux muss die `.run`-Datei erst ausgeführt werden dürfen, das geht in
-ihren Eigenschaften oder mit `chmod +x`.
+Sicherheit → Dennoch öffnen*. Unter Linux und FreeBSD muss die `.run`-Datei erst ausgeführt werden dürfen, das
+geht in ihren Eigenschaften oder mit `chmod +x`.
+
+Auch für die Paketverwaltung deines Systems gibt es ein Paket:
+
+| System | Datei | Installieren im Ordner mit den Downloads |
+|---|---|---|
+| Debian, Ubuntu, Linux Mint | `.deb` | `sudo apt install ./installwerk_*.deb` |
+| Fedora, Red Hat | `.rpm` | `sudo dnf install ./installwerk-*.rpm` |
+| openSUSE | `.rpm` | `sudo zypper install --allow-unsigned-rpm ./installwerk-*.rpm` |
+| Arch Linux, Manjaro | `.pkg.tar.zst` | `sudo pacman -U installwerk-*.pkg.tar.zst` |
+| Void Linux | `.xbps` | `xbps-rindex -a installwerk-*.xbps`, danach `sudo xbps-install -R . installwerk` |
+| Solus | `.eopkg` | `sudo eopkg install installwerk-*.eopkg` |
+| Alpine Linux | `.apk` | `sudo apk add --allow-untrusted ./installwerk-*.apk` |
+| FreeBSD | `.pkg` | als `root`: `pkg install ./installwerk-*.pkg` |
 
 ## So funktioniert es
 
@@ -56,7 +70,8 @@ installwerk build
 Heraus kommt ein fertiger Installer für jedes System: ein moderner Assistent in Hell und Dunkel, eine
 saubere Deinstallation, Aktualisierung über die alte Version, ein stiller Modus für die Automatisierung
 und ein Textmodus für Server. Aus demselben Projekt entstehen auch ein portables Archiv, ein Disk-Image
-für macOS und Pakete im Format `.deb` oder `.rpm`.
+für macOS und Pakete für Debian, Fedora, Arch Linux, Void Linux, Solus, Alpine Linux und
+[FreeBSD](docs/de/freebsd.md).
 
 <p align="center">
   <img src="docs/images/wizard-light-de.png" width="49%" alt="Auswahl des Installationsordners, helle Darstellung">
@@ -67,7 +82,7 @@ für macOS und Pakete im Format `.deb` oder `.rpm`.
 
 - **Für Einsteiger gemacht.** Programmordner auswählen, fertig. Fehler werden erklärt, und die meisten
   sind mit einem Klick behoben.
-- **Ein Projekt, drei Systeme.** Alles auf dem Rechner bauen, den du ohnehin hast.
+- **Ein Projekt, vier Systeme.** Alles auf dem Rechner bauen, den du ohnehin hast.
 - **Überall zu Hause.** Der Assistent spricht 23 Sprachen und nimmt von selbst die des Computers.
 - **Bis zum fertigen Download.** Signaturen mit jedem Zertifikat, Beschreibungen für Paketverwaltungen und
   Updates, die installierte Programme selbst laden, alles mit gewöhnlichem Webspace.
@@ -80,6 +95,7 @@ für macOS und Pakete im Format `.deb` oder `.rpm`.
 
 - [Dein erster Installer](docs/de/anleitung.md) – Schritt für Schritt
 - [Rezepte](docs/de/rezepte.md) – Lösungen für häufige Aufgaben, fertig zum Kopieren
+- [FreeBSD](docs/de/freebsd.md) – was dort anders ist
 - [Referenz der Projektdatei](docs/reference.md) (englisch) – jede Einstellung
 - [Veröffentlichen](docs/publishing.md) (englisch) – Formen, Signaturen, Paketverwaltungen und Updates
 - [Befehlszeile fertiger Installer](docs/command-line.md) (englisch) – stille Installation und Rückgabewerte

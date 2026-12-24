@@ -82,6 +82,9 @@ program = "sync"
 args = ["--quiet"]
 ```
 
+Jedes System hat eigene Dienste, und daraus wird einer davon.
+[Mehr über die von FreeBSD](freebsd.md#hintergrunddienste).
+
 **Nach dem Kopieren einen Befehl ausführen**
 
 ```toml
@@ -125,6 +128,16 @@ name = "Acme-Treiber"
 from = "drivers/setup.exe"
 args = ["/quiet"]
 found = { registry = 'HKLM\Software\Acme\Driver\Version', version = "2.1" }
+```
+
+**Pakete nennen, die eine Paketverwaltung mitinstallieren soll.** Die Bibliotheken deiner Programme werden von selbst
+gefunden.
+
+```toml
+[requirements]
+deb = ["ffmpeg"]
+pacman = ["ffmpeg"]
+pkg = ["ffmpeg"]    # FreeBSD
 ```
 
 ## Eigene Fragen
@@ -189,6 +202,16 @@ welcome_text = "Schön, dass du da bist. {name} {version} ist in einer Minute in
 name = "Acme Notes"
 version = "{env:VERSION}"
 ```
+
+**Auch Pakete für Paketverwaltungen bauen**
+
+```toml
+[build]
+targets = ["linux-x64", "freebsd-x64"]
+formats = ["installer", "deb", "rpm", "pacman", "xbps", "eopkg", "pkg"]
+```
+
+[Welches Paket für wen ist](../publishing.md#packages) (englisch) und wie man es installiert.
 
 **Bei jedem Hochladen auf GitHub bauen**
 

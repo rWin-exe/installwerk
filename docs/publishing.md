@@ -8,8 +8,8 @@ area *Build*.
 
 ```toml
 [build]
-targets = ["windows-x64", "macos", "linux-x64"]
-formats = ["installer", "portable", "dmg", "deb", "rpm"]
+targets = ["windows-x64", "macos", "linux-x64", "freebsd-x64"]
+formats = ["installer", "portable", "dmg", "deb", "rpm", "pacman", "pkg"]
 ```
 
 | Form | For | What it is |
@@ -17,18 +17,63 @@ formats = ["installer", "portable", "dmg", "deb", "rpm"]
 | `installer` | all | The installer with its wizard: `.exe`, `.zip` with an application for macOS, `.run` |
 | `portable` | all | An archive that only has to be unpacked |
 | `dmg` | macOS | A disk image. An application is dragged into the folder of all applications; if there is more to set up, the image contains the installer |
-| `deb` | Linux | A package for Debian, Ubuntu and their relatives |
-| `rpm` | Linux | A package for Fedora, openSUSE, Red Hat and their relatives |
+| `deb`, `rpm`, `pacman`, `xbps`, `eopkg`, `apk` | Linux | Packages for the package managers of the distributions, see below |
+| `pkg` | FreeBSD | A package for the package manager of [FreeBSD](freebsd.md) |
 
-Every form can be built on every system. In packages, nobody can be asked anything, so your suggestions
-apply. The libraries that your programs need are found automatically; name further packages in
-`[requirements]`:
+Every form can be built on every system. Forms that a system does not have are left out for it.
+
+### Packages
+
+A package lets the package manager of the system install, upgrade and remove your program. Nobody can be asked anything
+then, so your suggestions apply: the selected components, the ticked options and the default answers.
+
+| Form | Package for | How people install it |
+|---|---|---|
+| `deb` | Debian, Ubuntu, Linux Mint | `sudo apt install ./FILE` |
+| `rpm` | Fedora, Red Hat | `sudo dnf install ./FILE` |
+| | openSUSE | `sudo zypper install --allow-unsigned-rpm ./FILE` |
+| `pacman` | Arch Linux, Manjaro | `sudo pacman -U FILE` |
+| `xbps` | Void Linux | `xbps-rindex -a FILE`, then `sudo xbps-install -R . NAME` |
+| `eopkg` | Solus | `sudo eopkg install FILE` |
+| `apk` | Alpine Linux | `sudo apk add --allow-untrusted ./FILE` |
+| `pkg` | FreeBSD | as `root`: `pkg install ./FILE` |
+
+Void Linux only installs from collections of packages; its first command turns the folder with the file into one.
+
+**Libraries.** The packages that contain the libraries of your programs are found automatically. For Debian, Arch
+Linux, Void Linux and Solus, Installwerk has to know the name of each package. `installwerk check` tells if one is
+missing. Name it in the project then, together with everything else that your program needs:
 
 ```toml
 [requirements]
 deb = ["ffmpeg"]
 rpm = ["ffmpeg >= 6"]
+pacman = ["ffmpeg"]
 ```
+
+**Versions.** `2.0.0-beta.1` is older than `2.0.0` for every package manager. Some of them do not allow such a name, so
+it is written differently in their packages, for example `2.0.0_beta1`.
+
+**Alpine Linux** has another C library than all other distributions. Programs that were built elsewhere do not start
+there, and neither does the installer. Whether that concerns you depends on your program:
+
+- A single file without any libraries runs everywhere. Go creates one with `CGO_ENABLED=0`, Rust with the target
+  `x86_64-unknown-linux-musl`. Just add `apk` to the forms.
+- Everything else has to be built on Alpine Linux as well. These programs get a folder of their own, and the packages
+  a second step:
+
+  ```toml
+  [[files]]
+  from = "dist/{env:SYSTEM}"
+  ```
+
+  ```sh
+  SYSTEM=linux installwerk build --target linux-x64 --format installer --format deb --format rpm
+  SYSTEM=alpine installwerk build --target linux-x64 --format apk
+  ```
+
+**Solus** only exists for Intel and AMD processors. Its packages cannot run any `[[commands]]`, and services start
+together with the computer, not right after installing.
 
 ## Signatures
 
