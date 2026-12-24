@@ -499,7 +499,7 @@ pub struct Command {
     /// Continue even if the command fails. Otherwise a failure undoes the installation.
     #[serde(default)]
     pub optional: bool,
-    /// Takes the effect back when uninstalling.
+    /// Takes the effect back when uninstalling, or when the component is deselected later.
     ///
     /// For example `{ run = "notes", args = ["--cleanup"] }`.
     pub undo: Option<Undo>,

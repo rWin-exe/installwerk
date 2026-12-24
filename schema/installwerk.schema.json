@@ -896,7 +896,7 @@
           "default": false
         },
         "undo": {
-          "description": "Takes the effect back when uninstalling.\n\nFor example `{ run = \"notes\", args = [\"--cleanup\"] }`.",
+          "description": "Takes the effect back when uninstalling, or when the component is deselected later.\n\nFor example `{ run = \"notes\", args = [\"--cleanup\"] }`.",
           "anyOf": [
             {
               "$ref": "#/$defs/Undo"

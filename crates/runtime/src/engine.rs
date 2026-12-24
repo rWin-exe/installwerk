@@ -15,7 +15,7 @@ use anyhow::{Context, Error, Result, ensure};
 use installwerk_core::{
     Manifest,
     container::{Damaged, Package, signed_fields},
-    manifest::{Kind, Scope},
+    manifest::{Command, Kind, Scope},
     placeholder,
     record::{Choices, Item, RECORD_FILE, Record, Stage},
     version,
@@ -112,7 +112,16 @@ impl Installer<'_> {
 
     /// Commands that run before any file is copied.
     fn first_actions(&self, choices: &Choices, state: &Path) -> Result<Vec<Action>> {
-        commands(&self.setting(choices, state), true)
+        let setting = self.setting(choices, state);
+        commands(&setting, |c| c.before && setting.allows(&c.when))
+    }
+
+    /// Commands of parts that have been deselected. Their effect is still there and has to go with the files.
+    fn dropped(&self, choices: &Choices, state: &Path, owned: &[Item]) -> Result<Vec<Action>> {
+        let setting = self.setting(choices, state);
+        let mut actions = commands(&setting, |c| c.undo.is_some() && !setting.allows(&c.when))?;
+        actions.retain(|a| a.item().is_some_and(|i| owned.contains(&i)));
+        Ok(actions)
     }
 
     /// Everything besides the files of the package, in the order in which it is done.
@@ -120,7 +129,7 @@ impl Installer<'_> {
         let setting = self.setting(choices, state);
         let mut actions = self.filled_files(&setting)?;
         actions.extend(crate::sys::integrate(&setting, &mut |data| self.package.read(data))?);
-        actions.extend(commands(&setting, false)?);
+        actions.extend(commands(&setting, |c| !c.before && setting.allows(&c.when))?);
         Ok(actions)
     }
 
@@ -219,7 +228,8 @@ impl Installer<'_> {
 
         // Changes are undone in reverse order. What is announced before the files happens when they are back.
         let owned = previous.as_ref().map_or(&[][..], |r| &r.items);
-        journal.announce(actions.iter().filter_map(|a| a.again(owned)))?;
+        let dropped = self.dropped(choices, state, owned)?;
+        journal.announce(actions.iter().chain(&dropped).filter_map(|a| a.again(owned)))?;
         let changes = plan.changes();
         journal.announce(changes.iter().cloned())?;
         self.checkpoint()?;
@@ -235,6 +245,11 @@ impl Installer<'_> {
         }
         for action in self.first_actions(choices, state)? {
             restart |= action.apply(journal, &mut plan.items, owned, self.log)?;
+            self.checkpoint()?;
+        }
+
+        for action in dropped.iter().rev() {
+            action.take_back(self.log)?;
             self.checkpoint()?;
         }
 
@@ -280,7 +295,7 @@ impl Installer<'_> {
     /// problems are only noted.
     fn remove_old_items(&self, plan: &Plan, old: &[Item], folder: &Path) {
         for item in old.iter().rev().filter(|i| i.path().is_none() && !plan.items.contains(i)) {
-            // The new version has replaced the commands, so there is nothing to take back.
+            // The new version has replaced the commands, and those of deselected parts are taken back already.
             if matches!(item, Item::Undo(_)) {
                 continue;
             }
@@ -404,8 +419,8 @@ struct Finished {
     restart: bool,
 }
 
-fn commands(setting: &Setting, before: bool) -> Result<Vec<Action>> {
-    let mine = setting.manifest.commands.iter().filter(|c| c.before == before && setting.allows(&c.when));
+fn commands(setting: &Setting, wanted: impl Fn(&Command) -> bool) -> Result<Vec<Action>> {
+    let mine = setting.manifest.commands.iter().filter(|c| wanted(c));
     let passwords = setting.manifest.questions().filter(|q| q.kind == Kind::Password);
     let passwords: Vec<String> = passwords.map(|q| format!("{{answer:{}}}", q.id)).collect();
     mine.map(|command| {

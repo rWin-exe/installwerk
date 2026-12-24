@@ -15,6 +15,8 @@ All notable changes are listed here. The project follows [Semantic Versioning](h
   The log still contains both.
 - The three choices about programs that are still open no longer overlap in languages with long words.
 - Uninstalling on Windows waits until the program of a service has really ended. Its folder no longer stays.
+- Deselecting a component later also takes back what its commands have done, as long as its files are still there.
+  Before, for example a service that a program sets up itself stayed behind without its program.
 - When an upgrade fails, the commands of the installed version run again as soon as its files are back. Before, their
   effect was gone, for example a service that a program sets up itself.
 

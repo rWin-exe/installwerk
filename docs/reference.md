@@ -172,7 +172,7 @@ Programs that run as part of the installation, for everything that has no sectio
 | `args` | Arguments passed to the program. |  |
 | `moment` | Before or after the files are copied.<br>`before`: Before anything is copied. Only programs of the system can be used then.<br>`after`: When all files are in place. | `"after"` |
 | `optional` | Continue even if the command fails. Otherwise a failure undoes the installation. | `false` |
-| `undo` | Takes the effect back when uninstalling. For example `{ run = "notes", args = ["--cleanup"] }`. |  |
+| `undo` | Takes the effect back when uninstalling, or when the component is deselected later. For example `{ run = "notes", args = ["--cleanup"] }`. |  |
 | `undo.run` | One of your programs, or a program of the system. | **required** |
 | `undo.args` | Arguments passed to the program. `{delete_settings}` becomes `true` or `false`, depending on whether people want to get rid of their settings as well. |  |
 | `only` | The systems this is meant for. For example `"windows"` or `["macos", "linux-x64"]`. Default: all. |  |

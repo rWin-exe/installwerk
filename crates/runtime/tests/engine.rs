@@ -379,6 +379,52 @@ fn deselected_components_are_removed_again() {
     assert_eq!(f.snapshot(), BTreeMap::new());
 }
 
+/// A part may have set something up with a command, for example a service of its own.
+#[cfg(unix)]
+#[test]
+fn commands_of_deselected_components_are_taken_back() {
+    use installwerk_core::manifest::{Command, Run};
+    let f = Fixture::new("dropped");
+    let mark = f.dir.path().join("mark");
+    let shell = |text: &str| Run { program: "sh".into(), args: vec!["-c".into(), text.into()] };
+    let package = |version: &str, works: bool| {
+        let mut package = f.package(version, ONE);
+        // The undo only works as long as the files of its component are there.
+        let manual = f.app.join("docs/manual.txt");
+        let undo = format!("test -f '{}' && rm '{}'", manual.display(), mark.display());
+        let docs = |run, undo: Option<Run>| Command {
+            run,
+            before: false,
+            optional: false,
+            undo,
+            when: When { component: Some("docs".into()), ..Default::default() },
+        };
+        package.manifest.commands =
+            vec![docs(shell(&format!("touch '{}'", mark.display())), Some(shell(&undo)))];
+        if !works {
+            package.manifest.commands.push(Command { run: shell("exit 1"), ..docs(shell(""), None) });
+            package.manifest.commands[1].when = When::default();
+        }
+        package
+    };
+    let good = package("1.0", true);
+    let mut choices = f.choices(&good);
+    f.install_with(&good, &choices, &Quiet).unwrap();
+    assert!(mark.exists());
+
+    // If anything fails afterwards, the command runs once more.
+    choices.components.clear();
+    let before = f.snapshot();
+    f.install_with(&package("1.1", false), &choices, &Quiet).unwrap_err();
+    assert_eq!((mark.exists(), f.snapshot()), (true, before));
+
+    f.install_with(&good, &choices, &Quiet).unwrap();
+    assert_eq!((mark.exists(), f.app.join("docs").exists()), (false, false));
+    f.install_with(&good, &choices, &Quiet).unwrap();
+    f.uninstall(true);
+    assert_eq!(f.snapshot(), BTreeMap::new());
+}
+
 #[test]
 fn a_foreign_folder_in_the_way_stops_everything() {
     let f = Fixture::new("occupied");

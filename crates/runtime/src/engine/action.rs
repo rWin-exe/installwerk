@@ -233,6 +233,16 @@ impl Action {
         owned.contains(&Item::Undo(undo.clone())).then(|| Change::Again(run.clone()))
     }
 
+    /// Takes the effect of a command back while its files are still there. Settings stay.
+    pub fn take_back(&self, log: &Log) -> Result<()> {
+        let (Action::Run { optional, folder, .. }, Some(undo)) = (self, self.item()) else { return Ok(()) };
+        match remove(&undo, folder, false, log) {
+            Err(e) if *optional => log.write(format!("ignored: {e:#}")),
+            result => return result,
+        }
+        Ok(())
+    }
+
     fn is_present(&self) -> bool {
         match self {
             Action::File { path, keep: true, .. } => path.symlink_metadata().is_ok(),

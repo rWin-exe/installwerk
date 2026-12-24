@@ -407,7 +407,7 @@
  "System of the preview": "System der Vorschau",
  "Systems": "Systeme",
  "Systems to build for. Without a choice, it is the system you are using.": "Systeme, für die gebaut wird. Ohne Auswahl ist es das System, das du gerade benutzt.",
- "Takes the effect back when uninstalling.": "Nimmt die Wirkung beim Deinstallieren zurück.",
+ "Takes the effect back when uninstalling, or when the component is deselected later.": "Nimmt die Wirkung zurück, beim Deinstallieren oder wenn die Komponente später abgewählt wird.",
  "Target folder": "Zielordner",
  "Technical name": "Technischer Name",
  "Technical name of the type, for example `application/x-acme-note`. Only needed if there is an official one.": "Technischer Name des Typs, zum Beispiel `application/x-acme-note`. Nur nötig, wenn es einen offiziellen gibt.",
