@@ -100,7 +100,8 @@ fn openrc(services: &[&Service], layout: &Layout, tree: &mut Tree, scripts: &mut
             start += &format!("  if [ -e /run/openrc/softlevel ]; then rc-service -q {name} restart; fi\n");
         }
         stop += &format!("  rc-service -q --ifstarted {name} stop || true\n");
-        stop += &format!("  rc-update -q -a del {name} || true\n");
+        // It complains about every group of services that does not contain this one.
+        stop += &format!("  rc-update -q -a del {name} 2>/dev/null || true\n");
     }
     // Containers usually do without it.
     let guard = |body: &str| format!("if command -v rc-update >/dev/null; then\n{body}fi\n");

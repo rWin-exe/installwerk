@@ -72,8 +72,8 @@ there, and neither does the installer. Whether that concerns you depends on your
   SYSTEM=alpine installwerk build --target linux-x64 --format apk
   ```
 
-**Solus** only exists for Intel and AMD processors. Its packages cannot run any `[[commands]]`, and services start
-together with the computer, not right after installing.
+**Solus** only exists for Intel and AMD processors. Its packages cannot run any `[[commands]]`. For the same reason,
+services start and end together with the computer, not right after installing or removing the package.
 
 ## Signatures
 
