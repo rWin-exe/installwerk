@@ -108,6 +108,8 @@ pub enum Action {
         folder: PathBuf,
         /// The command as the project describes it. Unlike the real one it cannot contain passwords.
         shown: String,
+        /// The real one does contain a password.
+        secret: bool,
     },
 }
 
@@ -201,7 +203,7 @@ impl Action {
                 }])?;
                 service.install().with_context(|| format!("cannot set up the service {}", service.name))?;
             }
-            Action::Run { run, undo, optional, folder, shown } => {
+            Action::Run { run, undo, optional, folder, shown, .. } => {
                 if let Some(undo) = undo {
                     journal.announce([Change::Ran(undo.clone())])?;
                 }
@@ -225,9 +227,9 @@ impl Action {
 
 impl Action {
     /// Commands whose effect the installed version relies on. Undoing an upgrade takes it back, so they are needed
-    /// once more, this time with the old files.
+    /// once more, this time with the old files. Those with passwords are not among them, because the journal is a file.
     pub fn again(&self, owned: &[Item]) -> Option<Change> {
-        let Action::Run { run, undo: Some(undo), .. } = self else { return None };
+        let Action::Run { run, undo: Some(undo), secret: false, .. } = self else { return None };
         owned.contains(&Item::Undo(undo.clone())).then(|| Change::Again(run.clone()))
     }
 

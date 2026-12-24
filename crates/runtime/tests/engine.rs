@@ -505,6 +505,48 @@ fn answers_end_up_in_files_but_passwords_nowhere_else() {
     assert!(!f.app.exists());
 }
 
+/// Reads along in the journal, which is a file until everything is done.
+#[cfg(unix)]
+struct Spy {
+    journal: PathBuf,
+    seen: std::sync::Mutex<String>,
+}
+
+#[cfg(unix)]
+impl Observer for Spy {
+    fn cancelled(&self) -> bool {
+        *self.seen.lock().unwrap() += &fs::read_to_string(&self.journal).unwrap_or_default();
+        false
+    }
+}
+
+#[cfg(unix)]
+#[test]
+fn passwords_for_commands_are_never_written_down() {
+    use installwerk_core::manifest::{Command, Run};
+    let f = Fixture::new("typed-command");
+    let question = Question { id: "key".into(), kind: Kind::Password, ..Default::default() };
+    let command = |word: &str| Command {
+        run: Run { program: "echo".into(), args: vec![word.into()] },
+        before: false,
+        optional: false,
+        undo: Some(Run { program: "echo".into(), args: vec!["undo".into()] }),
+        when: When::default(),
+    };
+    let spy = Spy { journal: f.state().join("journal"), seen: Default::default() };
+    for version in ["1.0", "2.0"] {
+        let mut package = f.package_with(version, ONE, None, vec![question.clone()]);
+        package.manifest.commands = vec![command("{answer:key}"), command("harmless")];
+        let mut choices = f.choices(&package);
+        choices.answers.insert("key".into(), "very secret".into());
+        f.install_with(&package, &choices, &spy).unwrap();
+    }
+    let seen = spy.seen.into_inner().unwrap();
+    assert!(seen.contains("harmless"), "an upgrade remembers commands in case that it fails");
+    assert!(!seen.contains("secret"));
+    assert!(!fs::read_to_string(f.log.path()).unwrap().contains("secret"));
+}
+
 /// Not a test, but the program that stays open in the next one.
 #[test]
 #[ignore = "started by another test"]

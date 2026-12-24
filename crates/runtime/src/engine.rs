@@ -406,8 +406,11 @@ struct Finished {
 
 fn commands(setting: &Setting, before: bool) -> Result<Vec<Action>> {
     let mine = setting.manifest.commands.iter().filter(|c| c.before == before && setting.allows(&c.when));
+    let passwords = setting.manifest.questions().filter(|q| q.kind == Kind::Password);
+    let passwords: Vec<String> = passwords.map(|q| format!("{{answer:{}}}", q.id)).collect();
     mine.map(|command| {
         Ok(Action::Run {
+            secret: command.run.args.iter().any(|arg| passwords.iter().any(|p| arg.contains(p))),
             run: setting.run(&command.run)?,
             undo: command.undo.as_ref().map(|u| setting.run(u)).transpose()?,
             optional: command.optional,
