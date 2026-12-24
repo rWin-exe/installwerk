@@ -20,7 +20,7 @@ pub enum Kind {
     Danger,
 }
 
-const HEIGHT: f32 = 36.0;
+pub const BUTTON_HEIGHT: f32 = 36.0;
 
 /// The focus frame helps when working with the keyboard and disturbs when working with the mouse.
 fn keyboard_in_use(ctx: &Context) -> bool {
@@ -63,7 +63,7 @@ pub fn button(ui: &mut Ui, kind: Kind, text: &str) -> Response {
     let enabled = ui.is_enabled();
     let font = if kind == Kind::Secondary { regular(14.0) } else { bold(14.0) };
     let galley = ui.painter().layout_no_wrap(text.to_owned(), font, Color32::PLACEHOLDER);
-    let size = vec2(button_width(ui, kind, text), HEIGHT);
+    let size = vec2(button_width(ui, kind, text), BUTTON_HEIGHT);
     let (rect, response) = ui.allocate_exact_size(size, Sense::click());
     response.widget_info(|| WidgetInfo::labeled(Role::Button, enabled, text));
 

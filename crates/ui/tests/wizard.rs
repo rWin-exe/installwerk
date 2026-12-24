@@ -266,6 +266,10 @@ fn questions_in_between() {
     let mut scene = Scene::new(manifest(), installed("1.3.2"), Theme::Light, 1.0, "en");
     scene.wizard.ask_about(vec!["notes".into()]);
     scene.compare("running-light-en");
+    // The small window of the uninstaller, in a language that needs more space.
+    let mut scene = Scene::new(manifest(), Purpose::Remove, Theme::Light, 1.0, "de");
+    scene.wizard.ask_about(vec!["notes".into()]);
+    scene.compare("running-small-light-de");
     let mut scene = Scene::new(manifest(), fresh(), Theme::Dark, 1.0, "de");
     scene.wizard.host.work = Work { stage: Stage::Files, fraction: 0.3, ..Default::default() };
     scene.wizard.show(Page::Progress);

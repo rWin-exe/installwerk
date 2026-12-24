@@ -613,12 +613,18 @@ impl<H: Host> Wizard<H> {
                 + 3.0 * gap;
             // In some languages the words are so long that the third choice needs a row of its own.
             let one_row = needed <= ui.available_width();
+            // The row takes no more height than its buttons. Otherwise the dialog would grow with every frame.
+            let row = vec2(ui.available_width(), widgets::BUTTON_HEIGHT);
             let (close, retry, mut cancel) = ui
-                .with_layout(Layout::right_to_left(Align::Center), |ui| {
+                .allocate_ui_with_layout(row, Layout::right_to_left(Align::Center), |ui| {
                     let retry = widgets::button(ui, Kind::Primary, texts[0]).clicked();
                     let close = widgets::button(ui, Kind::Secondary, texts[1]).clicked();
-                    let link = |ui: &mut Ui| one_row && widgets::link(ui, texts[2]).clicked();
-                    let cancel = ui.with_layout(Layout::left_to_right(Align::Center), link).inner;
+                    let mut cancel = false;
+                    if one_row {
+                        ui.with_layout(Layout::left_to_right(Align::Center), |ui| {
+                            cancel = widgets::link(ui, texts[2]).clicked();
+                        });
+                    }
                     (close, retry, cancel)
                 })
                 .inner;

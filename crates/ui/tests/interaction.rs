@@ -233,14 +233,22 @@ fn the_choices_about_open_programs_fit_in_every_language() {
         let mut p = person_with(manifest, Purpose::Remove, code);
         p.view.host.open = vec!["notes".into()];
         p.click(language.get(Msg::Remove));
+        // Mistakes in the layout let a dialog grow from frame to frame.
+        for _ in 0..20 {
+            p.look();
+        }
+        let title = language.fill(Msg::RunningTitle, &[("name", "Notes")]);
         let mut places = Vec::new();
-        for (msg, role) in
-            [(Msg::Retry, Role::Button), (Msg::RunningClose, Role::Button), (Msg::Cancel, Role::Link)]
-        {
-            let text = language.get(msg);
+        for (text, role) in [
+            (title.as_str(), Role::Heading),
+            (language.get(Msg::Retry), Role::Button),
+            (language.get(Msg::RunningClose), Role::Button),
+            (language.get(Msg::Cancel), Role::Link),
+        ] {
             let node = p.nodes.iter().find(|n| n.role() == role && n.label() == Some(text));
             let bounds = node.and_then(|n| n.bounds()).unwrap_or_else(|| panic!("{code}: no {text}"));
-            assert!(bounds.x0 >= 0.0 && bounds.x1 <= 540.0, "{code}: {text} is cut off");
+            let inside = bounds.x0 >= 0.0 && bounds.x1 <= 540.0 && bounds.y0 >= 0.0 && bounds.y1 <= 400.0;
+            assert!(inside, "{code}: {text} is cut off");
             places.push((text, bounds));
         }
         for (i, (one, a)) in places.iter().enumerate() {
