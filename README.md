@@ -1,6 +1,6 @@
 <p align="center"><img src="assets/logo.svg" width="112" alt=""></p>
 
-# Installwerk
+<h1 align="center">Installwerk</h1>
 
 <p align="center">
   <img alt="Windows" src="https://img.shields.io/badge/Windows-6A8B16" />
@@ -14,7 +14,7 @@
   <img alt="License: MIT" src="https://img.shields.io/badge/License-MIT-2A5EA7" />
 </p>
 
-**Build installers for Windows, macOS, Linux and FreeBSD from one simple file, on any of the four systems.**
+<h4 align="center">Build installers for Windows, macOS, Linux and FreeBSD from one simple file, on any of the four systems.</h4>
 
 *[Deutsch](README.de.md)*
 
