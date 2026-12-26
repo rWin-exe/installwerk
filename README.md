@@ -16,7 +16,9 @@
 
 <h4 align="center">Build installers for Windows, macOS, Linux and FreeBSD from one simple file, on any of the four systems.</h4>
 
-*[Deutsch](README.de.md)*
+<p align="center">
+  <strong>English</strong> · <a href="README.de.md">Deutsch</a>
+</p>
 
 <p align="center">
   <picture>
