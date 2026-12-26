@@ -1,11 +1,24 @@
 <p align="center"><img src="assets/logo.svg" width="112" alt=""></p>
 
-# Installwerk
+<h1 align="center">Installwerk</h1>
 
-**Installer für Windows, macOS, Linux und FreeBSD aus einer einzigen, einfachen Datei, gebaut auf jedem der vier
-Systeme.**
+<p align="center">
+  <img alt="Windows" src="https://img.shields.io/badge/Windows-6A8B16" />
+  &nbsp;
+  <img alt="macOS" src="https://img.shields.io/badge/macOS-8C64A1" />
+  &nbsp;
+  <img alt="Linux" src="https://img.shields.io/badge/Linux-F34B2A" />
+  &nbsp;
+  <img alt="FreeBSD" src="https://img.shields.io/badge/FreeBSD-C4824A" />
+  &nbsp;˙&nbsp;
+  <img alt="License: MIT" src="https://img.shields.io/badge/License-MIT-2A5EA7" />
+</p>
 
-*[English](README.md)*
+<h4 align="center">Baue Installer für Windows, macOS, Linux und FreeBSD aus einer einzigen, einfachen Datei, auf jedem der vier Systeme.</h4>
+
+<p align="center">
+  <a href="README.md">English</a> · <strong>Deutsch</strong>
+</p>
 
 <p align="center">
   <picture>
