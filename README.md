@@ -2,6 +2,18 @@
 
 # Installwerk
 
+<p align="center">
+  <img alt="Windows" src="https://img.shields.io/badge/Windows-6A8B16" />
+  &nbsp;
+  <img alt="macOS" src="https://img.shields.io/badge/macOS-8C64A1" />
+  &nbsp;
+  <img alt="Linux" src="https://img.shields.io/badge/Linux-F34B2A" />
+  &nbsp;
+  <img alt="FreeBSD" src="https://img.shields.io/badge/FreeBSD-C4824A" />
+  &nbsp;˙&nbsp;
+  <img alt="License: MIT" src="https://img.shields.io/badge/License-MIT-2A5EA7" />
+</p>
+
 **Build installers for Windows, macOS, Linux and FreeBSD from one simple file, on any of the four systems.**
 
 *[Deutsch](README.de.md)*
