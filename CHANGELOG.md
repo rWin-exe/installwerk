@@ -17,6 +17,8 @@ All notable changes are listed here. The project follows [Semantic Versioning](h
   and switches updates on when the `INSTALLWERK_KEY` secret is set.
 - German documentation is complete, GitHub Actions are pinned to commit checksums, Dependabot is configured and
   `cargo deny` checks advisories, licences and sources in CI.
+- Dependencies updated, including `skrifa` 0.50, `windows` and `windows-sys` 0.101, `walkdir` 3,
+  `getrandom` 0.4, `miniz_oxide` 0.9 and `clap_mangen` 0.3.
 
 ## 1.2.0 – 24 December 2026
 

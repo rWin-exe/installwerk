@@ -11,7 +11,7 @@ repository.workspace = true
 anyhow.workspace = true
 clap = { version = "4", features = ["derive"] }
 clap_complete = "4"
-clap_mangen = "0.2"
+clap_mangen = "0.3"
 installwerk-builder.workspace = true
 installwerk-core.workspace = true
 serde_json.workspace = true
@@ -20,7 +20,7 @@ serde_json.workspace = true
 tempfile.workspace = true
 
 [target.'cfg(windows)'.dev-dependencies]
-windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_System_Services"] }
+windows-sys = { version = "0.101", features = ["Win32_Foundation", "Win32_System_Services"] }
 
 [lints]
 workspace = true
