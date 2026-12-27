@@ -4,8 +4,11 @@ use installwerk_builder::{Loaded, Severity, compile, project::settings};
 use std::{fs, path::Path};
 
 /// One file for each version that has brought new settings.
-const PROJECTS: [&str; 2] =
-    [include_str!("compatibility/version-1.toml"), include_str!("compatibility/version-1.2.toml")];
+const PROJECTS: [&str; 3] = [
+    include_str!("compatibility/version-1.toml"),
+    include_str!("compatibility/version-1.2.toml"),
+    include_str!("compatibility/version-1.3.toml"),
+];
 
 #[test]
 fn projects_for_earlier_versions_keep_working() {

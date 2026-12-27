@@ -1,34 +1,59 @@
-//! Texts of the Studio. The English ones are in the source code, `lang/de.json` contains the German ones.
+//! Texts of the Studio. The English ones are in the source code, the other languages are files in `lang`.
+//! A text that is missing in one of them is shown in English.
 
 use installwerk_builder::diagnostic::{self, Phrase};
 use std::{cell::Cell, collections::HashMap, sync::OnceLock};
 
 thread_local! {
     /// Only the thread of the window shows texts.
-    static GERMAN: Cell<bool> = const { Cell::new(false) };
+    static CODE: Cell<&'static str> = const { Cell::new("en") };
 }
 
-pub const LANGUAGES: [(&str, &str); 2] = [("en", "English"), ("de", "Deutsch")];
+macro_rules! languages {
+    ($($code:literal $name:literal $file:literal),* $(,)?) => {
+        /// Code and own name of every language of the Studio.
+        pub const LANGUAGES: &[(&str, &str)] = &[("en", "English"), $(($code, $name)),*];
 
-fn german() -> &'static HashMap<String, String> {
-    static TABLE: OnceLock<HashMap<String, String>> = OnceLock::new();
-    TABLE.get_or_init(|| serde_json::from_str(include_str!("../lang/de.json")).expect("tested"))
+        fn table(code: &str) -> Option<&'static HashMap<String, String>> {
+            match code {
+                $(
+                    $code => {
+                        static TABLE: OnceLock<HashMap<String, String>> = OnceLock::new();
+                        Some(TABLE.get_or_init(|| {
+                            serde_json::from_str(include_str!($file)).expect("language files are tested")
+                        }))
+                    }
+                )*
+                _ => None,
+            }
+        }
+    };
 }
 
-pub fn set(code: &str) {
-    GERMAN.set(code.starts_with("de"));
+languages! {
+    "de" "Deutsch" "../lang/de.json",
+    "es" "Español" "../lang/es.json",
+}
+
+pub fn set(text: &str) {
+    let lower = text.to_ascii_lowercase();
+    let base = lower.split(['-', '_', '.', '@']).next().unwrap_or("en");
+    let chosen =
+        LANGUAGES.iter().find(|(code, _)| *code == lower || *code == base).map_or("en", |(code, _)| *code);
+    CODE.set(chosen);
 }
 
 pub fn code() -> &'static str {
-    if GERMAN.get() { "de" } else { "en" }
+    CODE.get()
 }
 
-/// The text in the language of the user.
+/// The text in the language of the user, or English when this language does not have it yet.
 pub fn t(english: &str) -> &str {
-    if !GERMAN.get() {
+    let code = code();
+    if code == "en" {
         return english;
     }
-    german().get(english).map_or(english, String::as_str)
+    table(code).and_then(|table| table.get(english)).map_or(english, String::as_str)
 }
 
 /// Fills `{0}`, `{1}` and so on.
@@ -116,22 +141,41 @@ mod tests {
     #[test]
     fn every_text_has_a_translation() {
         let used = used();
-        let known: BTreeSet<String> = german().keys().cloned().collect();
-        let missing: Vec<_> = used.difference(&known).collect();
-        let unused: Vec<_> = known.difference(&used).collect();
-        if std::env::var_os("LIST_TEXTS").is_some() {
-            println!("{}", serde_json::to_string_pretty(&missing).unwrap());
+        for (code, _) in LANGUAGES {
+            if *code == "en" {
+                continue;
+            }
+            let table = table(code).expect("language has a table");
+            let known: BTreeSet<String> = table.keys().cloned().collect();
+            let missing: Vec<_> = used.difference(&known).collect();
+            let unused: Vec<_> = known.difference(&used).collect();
+            if std::env::var_os("LIST_TEXTS").is_some() {
+                println!("{code}: {}", serde_json::to_string_pretty(&missing).unwrap());
+            }
+            assert!(unused.is_empty(), "no longer needed in {code}.json: {unused:#?}");
+            for (english, text) in table {
+                assert!(!text.trim().is_empty(), "{code}.json: \"{english}\" is empty");
+            }
+            if *code == "de" {
+                assert!(missing.is_empty(), "missing in de.json: {missing:#?}");
+            } else {
+                // Other languages may grow one text at a time; the important ones are there already.
+                assert!(known.len() >= 300, "{code}.json has only {} texts", known.len());
+            }
         }
-        assert!(missing.is_empty(), "missing in de.json: {missing:#?}");
-        assert!(unused.is_empty(), "no longer needed in de.json: {unused:#?}");
         assert!(used.len() > 200, "the search for texts works");
     }
 
     #[test]
     fn translations_keep_all_gaps() {
-        for (english, german) in german() {
-            let count = |t: &str| t.matches('{').count();
-            assert_eq!(count(english), count(german), "{english} / {german}");
+        for (code, _) in LANGUAGES {
+            if *code == "en" {
+                continue;
+            }
+            for (english, translated) in table(code).expect("language has a table") {
+                let count = |t: &str| t.matches('{').count();
+                assert_eq!(count(english), count(translated), "{code}: {english} / {translated}");
+            }
         }
     }
 }

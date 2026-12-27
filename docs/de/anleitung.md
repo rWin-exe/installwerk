@@ -54,6 +54,13 @@ zeigen Vorschläge und Erklärungen, wenn die erste Zeile der Datei so lautet:
 #:schema https://raw.githubusercontent.com/rWin-exe/installwerk/main/schema/installwerk.schema.json
 ```
 
+Vervollständigung für die Shell und eine Handbuchseite für `installwerk` selbst sind einen Befehl entfernt:
+
+```sh
+installwerk completions bash
+installwerk man > installwerk.1
+```
+
 ## Für mehrere Systeme
 
 Jedes System braucht eigene Programme, aber ein Projekt genügt. Lege sie in einen Ordner je System:
@@ -94,8 +101,8 @@ Dateien, die es nicht mehr gibt, und behält die Einstellungen der Benutzer. Än
   startet. Mit `scope` lässt sich das ändern.
 - Geht etwas schief oder bricht jemand ab, ist danach alles wieder wie vorher.
 - Unter Linux und FreeBSD dürfen heruntergeladene Dateien zunächst nicht ausgeführt werden. Erlaubt wird es in den
-  Eigenschaften der `.run`-Datei oder mit `chmod +x`. [Pakete](../publishing.md#packages) wie `.deb` und `.rpm`
+  Eigenschaften der `.run`-Datei oder mit `chmod +x`. [Pakete](veroeffentlichen.md#pakete) wie `.deb` und `.rpm`
   brauchen das nicht.
 
 Windows und macOS warnen vor Programmen ohne Signatur. Wie du signierst und alles Weitere rund ums
-Veröffentlichen steht unter [Publishing](../publishing.md) (englisch).
+Veröffentlichen steht unter [Veröffentlichen](veroeffentlichen.md).

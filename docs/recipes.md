@@ -104,6 +104,19 @@ args = ["--set-up"]
 undo = { run = "{app}/notes", args = ["--clean-up", "--delete-data={delete_settings}"] }
 ```
 
+**Run a command only for a new installation or only for an upgrade.** Without `on`, it runs in both cases.
+
+```toml
+[[commands]]
+run = "{app}/notes"
+args = ["--first-run"]
+on = "install"
+```
+
+**Open your file types and links on macOS as well.** Nothing extra is needed in the project: Installwerk adds
+`file_types` and `links` to the `Info.plist` of the application bundle. A bundle that is already signed keeps
+its signature and is not changed; add the entries before signing it then.
+
 **Tell people why a command has failed.** The installer shows what the command writes to its error output, as
 UTF-8, and undoes everything.
 

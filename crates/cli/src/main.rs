@@ -1,7 +1,7 @@
 //! The `installwerk` command.
 
 use anyhow::{Context, Result, bail};
-use clap::{Parser, Subcommand};
+use clap::{CommandFactory, Parser, Subcommand};
 use installwerk_builder::{
     Diagnostic, Loaded, Severity,
     build::{self, Runtimes},
@@ -92,6 +92,13 @@ enum Command {
         #[arg(default_value = "en")]
         language: String,
     },
+    /// Print a completion script for your shell
+    Completions {
+        /// Shell, for example bash, zsh, fish, powershell or elvish
+        shell: clap_complete::Shell,
+    },
+    /// Print a manual page in the roff format
+    Man,
 }
 
 fn main() -> ExitCode {
@@ -128,6 +135,17 @@ fn run(args: Args) -> Result<bool> {
             let lines = Msg::ALL.iter().map(|m| format!("{} = {:?}\n", m.key(), texts.get(*m)));
             let all = format!("[texts.{language}]\n{}", lines.collect::<String>());
             let _ = std::io::stdout().write_all(all.as_bytes());
+            Ok(true)
+        }
+        Command::Completions { shell } => {
+            let mut command = Args::command();
+            let name = command.get_name().to_owned();
+            clap_complete::generate(shell, &mut command, name, &mut std::io::stdout());
+            Ok(true)
+        }
+        Command::Man => {
+            let mut out = std::io::stdout();
+            clap_mangen::Man::new(Args::command()).render(&mut out)?;
             Ok(true)
         }
     }

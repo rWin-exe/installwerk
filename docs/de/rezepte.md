@@ -1,7 +1,7 @@
 # Rezepte
 
 Kurze Antworten auf häufige Fragen, fertig zum Kopieren in `installwerk.toml`. Alles lässt sich auch im Studio
-einstellen. Sämtliche Einstellungen beschreibt die [Referenz](../reference.md) (englisch).
+einstellen. Sämtliche Einstellungen beschreibt die [Referenz](referenz.md).
 
 ## Dateien
 
@@ -103,6 +103,20 @@ run = "{app}/notes"
 args = ["--set-up"]
 undo = { run = "{app}/notes", args = ["--clean-up", "--delete-data={delete_settings}"] }
 ```
+
+**Einen Befehl nur bei einer neuen Installation oder nur bei einer Aktualisierung ausführen.** Ohne `on` läuft
+er in beiden Fällen.
+
+```toml
+[[commands]]
+run = "{app}/notes"
+args = ["--first-run"]
+on = "install"
+```
+
+**Dateitypen und Links auch unter macOS öffnen.** Im Projekt ist nichts weiter nötig: Installwerk trägt
+`file_types` und `links` in die `Info.plist` des Anwendungs-Bundles ein. Ein bereits signiertes Bundle behält
+seine Signatur und wird nicht verändert; trage die Einträge dann vor dem Signieren ein.
 
 **Sagen, warum ein Befehl fehlgeschlagen ist.** Der Installer zeigt an, was der Befehl als UTF-8 in seine
 Fehlerausgabe schreibt, und nimmt alles zurück.
@@ -211,7 +225,7 @@ targets = ["linux-x64", "freebsd-x64"]
 formats = ["installer", "deb", "rpm", "pacman", "xbps", "eopkg", "pkg"]
 ```
 
-[Welches Paket für wen ist](../publishing.md#packages) (englisch) und wie man es installiert.
+[Welches Paket für wen ist](veroeffentlichen.md#pakete) und wie man es installiert.
 
 **Bei jedem Hochladen auf GitHub bauen**
 
@@ -229,4 +243,4 @@ formats = ["installer", "deb", "rpm", "pacman", "xbps", "eopkg", "pkg"]
 Acme-Notes-Setup-1.4.0-windows-x64.exe --silent --scope machine --components "+manual"
 ```
 
-[Mehr dazu](../command-line.md) (englisch), auch über Dateien mit vorbereiteten Antworten.
+[Mehr dazu](befehlszeile.md), auch über Dateien mit vorbereiteten Antworten.

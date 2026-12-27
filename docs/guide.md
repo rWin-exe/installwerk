@@ -54,6 +54,13 @@ suggestions and explanations if the first line of the file is
 #:schema https://raw.githubusercontent.com/rWin-exe/installwerk/main/schema/installwerk.schema.json
 ```
 
+Shell completion and a manual page for `installwerk` itself are one command away:
+
+```sh
+installwerk completions bash
+installwerk man > installwerk.1
+```
+
 ## For several systems
 
 Every system needs programs of its own, but one project is enough. Put them into a folder for each system:

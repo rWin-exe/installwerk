@@ -381,6 +381,40 @@ fn deselected_components_are_removed_again() {
 
 /// A part may have set something up with a command, for example a service of its own.
 #[cfg(unix)]
+#[cfg(unix)]
+#[test]
+fn commands_can_run_only_on_install_or_only_on_upgrade() {
+    use installwerk_core::manifest::{Command, Occasion, Run};
+    let f = Fixture::new("occasion");
+    let touched = |name: &str| f.dir.path().join(name);
+    let touch = |name: &str| Run {
+        program: "sh".into(),
+        args: vec!["-c".into(), format!("touch '{}'", touched(name).display())],
+    };
+    let command = |name: &str, on| Command {
+        run: touch(name),
+        on,
+        before: false,
+        optional: false,
+        undo: None,
+        when: When::default(),
+    };
+    let package = |version: &str| {
+        let mut package = f.package(version, ONE);
+        package.manifest.commands =
+            vec![command("on-install", Occasion::Install), command("on-upgrade", Occasion::Upgrade)];
+        package
+    };
+    f.install(&package("1.0"), &Quiet).unwrap();
+    assert!(touched("on-install").exists());
+    assert!(!touched("on-upgrade").exists());
+    fs::remove_file(touched("on-install")).unwrap();
+    f.install(&package("2.0"), &Quiet).unwrap();
+    assert!(!touched("on-install").exists(), "install-only command ran again on upgrade");
+    assert!(touched("on-upgrade").exists());
+    f.uninstall(true);
+}
+
 #[test]
 fn commands_of_deselected_components_are_taken_back() {
     use installwerk_core::manifest::{Command, Run};
@@ -394,6 +428,7 @@ fn commands_of_deselected_components_are_taken_back() {
         let undo = format!("test -f '{}' && rm '{}'", manual.display(), mark.display());
         let docs = |run, undo: Option<Run>| Command {
             run,
+            on: Default::default(),
             before: false,
             optional: false,
             undo,
@@ -574,6 +609,7 @@ fn passwords_for_commands_are_never_written_down() {
     let question = Question { id: "key".into(), kind: Kind::Password, ..Default::default() };
     let command = |word: &str| Command {
         run: Run { program: "echo".into(), args: vec![word.into()] },
+        on: Default::default(),
         before: false,
         optional: false,
         undo: Some(Run { program: "echo".into(), args: vec!["undo".into()] }),

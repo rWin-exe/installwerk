@@ -230,8 +230,9 @@ pub fn remove_caches(items: &[Item]) {
 }
 
 /// Files that the programs in [`refresh`] create.
-const CACHES: [&str; 14] = [
+const CACHES: [&str; 15] = [
     "mimeinfo.cache",
+    "intent.cache",
     "icon-theme.cache",
     "aliases",
     "generic-icons",
@@ -270,4 +271,21 @@ pub fn run_as_admin(exe: &Path, address: &str, _: &str) -> Result<Elevated> {
         .stderr(Stdio::null());
     let child = command.spawn().map_err(|_| crate::engine::reason::Reason::NeedsAdmin)?;
     Ok(Elevated(child))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn caches_of_the_desktop_are_removed_when_nothing_else_is_left() {
+        let dir = tempfile::tempdir().unwrap();
+        let applications = dir.path().join("applications");
+        std::fs::create_dir(&applications).unwrap();
+        for cache in ["mimeinfo.cache", "intent.cache"] {
+            std::fs::write(applications.join(cache), "").unwrap();
+        }
+        remove_caches(&[Item::Folder(applications.clone())]);
+        assert_eq!(std::fs::read_dir(&applications).unwrap().count(), 0);
+    }
 }

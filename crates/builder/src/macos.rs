@@ -4,12 +4,18 @@ use crate::{
     packages::{Node, Tree},
     windows::png,
 };
-use anyhow::Result;
+use anyhow::{Context, Result};
 use image::{
     RgbaImage,
     imageops::{FilterType, resize},
 };
-use installwerk_core::{container::Content, manifest::App, text::escape_xml};
+use installwerk_core::{
+    container::Content,
+    manifest::{App, FileType, UrlScheme},
+    text::escape_xml,
+};
+use plist::{Dictionary, Value};
+use std::{collections::BTreeSet, io::Cursor};
 
 /// The application `Install <name>.app` with its name. `package` is a separate file, because nothing may be
 /// attached to a signed program on macOS.
@@ -66,6 +72,81 @@ fn info(app: &App, name: &str, icon: bool) -> String {
     )
 }
 
+/// Adds file types and link schemes to an application's Info.plist. Existing entries stay.
+pub fn add_metadata(
+    original: &[u8],
+    app: &App,
+    types: &[&FileType],
+    schemes: &[&UrlScheme],
+) -> Result<Vec<u8>> {
+    let mut value = Value::from_reader(Cursor::new(original)).context("the Info.plist cannot be read")?;
+    let dict = value.as_dictionary_mut().context("the Info.plist has no dictionary")?;
+    if !types.is_empty() {
+        let entries = array(dict, "CFBundleDocumentTypes")?;
+        for file_type in types {
+            if entries.iter().any(|entry| {
+                entry
+                    .as_dictionary()
+                    .and_then(|d| d.get("CFBundleTypeExtensions"))
+                    .and_then(Value::as_array)
+                    .is_some_and(|extensions| {
+                        extensions.iter().any(|e| e.as_string() == Some(file_type.extension.as_str()))
+                    })
+            }) {
+                continue;
+            }
+            let mut entry = Dictionary::new();
+            entry.insert("CFBundleTypeName".into(), Value::String(file_type.name.get("en").to_owned()));
+            entry.insert(
+                "CFBundleTypeExtensions".into(),
+                Value::Array(vec![Value::String(file_type.extension.clone())]),
+            );
+            entry.insert("CFBundleTypeRole".into(), Value::String("Editor".into()));
+            entry.insert("LSHandlerRank".into(), Value::String("Default".into()));
+            entries.push(Value::Dictionary(entry));
+        }
+    }
+    let wanted: Vec<&str> = schemes.iter().map(|s| s.scheme.as_str()).collect();
+    if !wanted.is_empty() {
+        let types = array(dict, "CFBundleURLTypes")?;
+        let mut seen = BTreeSet::new();
+        for value in types.iter_mut() {
+            let Some(d) = value.as_dictionary_mut() else { continue };
+            let Some(Value::Array(existing)) = d.get_mut("CFBundleURLSchemes") else { continue };
+            for scheme in &wanted {
+                let known = existing.iter().any(|s| s.as_string() == Some(*scheme));
+                if known {
+                    seen.insert(*scheme);
+                } else if seen.insert(*scheme) {
+                    existing.push(Value::String((*scheme).to_owned()));
+                }
+            }
+        }
+        let missing: Vec<&str> = wanted.iter().copied().filter(|s| !seen.contains(s)).collect();
+        if !missing.is_empty() {
+            let mut entry = Dictionary::new();
+            entry.insert("CFBundleURLName".into(), Value::String(app.id.clone()));
+            entry.insert(
+                "CFBundleURLSchemes".into(),
+                Value::Array(missing.into_iter().map(|s| Value::String(s.to_owned())).collect()),
+            );
+            types.push(Value::Dictionary(entry));
+        }
+    }
+    let mut out = Vec::new();
+    value.to_writer_xml(&mut out).context("the Info.plist cannot be written")?;
+    Ok(out)
+}
+
+fn array<'a>(dict: &'a mut Dictionary, key: &str) -> Result<&'a mut Vec<Value>> {
+    if !dict.contains_key(key) {
+        dict.insert(key.to_owned(), Value::Array(Vec::new()));
+    }
+    dict.get_mut(key)
+        .and_then(Value::as_array_mut)
+        .with_context(|| format!("{key} in the Info.plist is not a list"))
+}
+
 /// The icon in all sizes that macOS asks for, each as PNG with a four-letter name.
 pub fn icns(icon: &RgbaImage) -> Result<Vec<u8>> {
     let kinds: [(&[u8; 4], u32); 8] = [
@@ -106,6 +187,78 @@ mod tests {
         let text = info(&app, &app.name, true);
         assert!(text.contains("<string>Cut &amp; &lt;Paste&gt;</string>"));
         assert!(text.contains("<key>CFBundleShortVersionString</key>\n\t<string>2.1</string>"));
+    }
+
+    #[test]
+    fn file_types_and_links_are_added_without_losing_existing_ones() {
+        let app = App { id: "com.example.notes".into(), name: "Notes".into(), ..Default::default() };
+        let type_of = |extension: &str, name: &str| FileType {
+            extension: extension.into(),
+            name: name.into(),
+            mime: String::new(),
+            target: "{app}/Notes.app".into(),
+            when: Default::default(),
+        };
+        let link = |scheme: &str| UrlScheme {
+            scheme: scheme.into(),
+            target: "{app}/Notes.app".into(),
+            when: Default::default(),
+        };
+        let original = br#"<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>CFBundleName</key>
+	<string>Notes</string>
+	<key>CFBundleDocumentTypes</key>
+	<array>
+		<dict>
+			<key>CFBundleTypeName</key>
+			<string>Text</string>
+			<key>CFBundleTypeExtensions</key>
+			<array>
+				<string>txt</string>
+			</array>
+		</dict>
+	</array>
+	<key>CFBundleURLTypes</key>
+	<array>
+		<dict>
+			<key>CFBundleURLName</key>
+			<string>com.example.notes</string>
+			<key>CFBundleURLSchemes</key>
+			<array>
+				<string>existing</string>
+			</array>
+		</dict>
+	</array>
+</dict>
+</plist>
+"#;
+        let types = [type_of("note", "Note"), type_of("txt", "Text")];
+        let links = [link("acme-notes"), link("existing")];
+        let once = add_metadata(original, &app, &[&types[0], &types[1]], &[&links[0], &links[1]]).unwrap();
+        let value = Value::from_reader(Cursor::new(&once)).unwrap();
+        let dict = value.as_dictionary().unwrap();
+        assert_eq!(dict.get("CFBundleName").and_then(Value::as_string), Some("Notes"));
+        let documents = dict.get("CFBundleDocumentTypes").and_then(Value::as_array).unwrap();
+        assert_eq!(documents.len(), 2, "txt was already there");
+        assert!(documents.iter().any(|d| {
+            d.as_dictionary()
+                .and_then(|d| d.get("CFBundleTypeExtensions"))
+                .and_then(Value::as_array)
+                .is_some_and(|a| a.iter().any(|e| e.as_string() == Some("note")))
+        }));
+        let urls = dict.get("CFBundleURLTypes").and_then(Value::as_array).unwrap();
+        assert_eq!(urls.len(), 1, "existing dictionary was extended");
+        let schemes =
+            urls[0].as_dictionary().unwrap().get("CFBundleURLSchemes").and_then(Value::as_array).unwrap();
+        let names: Vec<_> = schemes.iter().filter_map(Value::as_string).collect();
+        assert_eq!(names, ["existing", "acme-notes"]);
+
+        // Running again changes nothing.
+        let twice = add_metadata(&once, &app, &[&types[0], &types[1]], &[&links[0], &links[1]]).unwrap();
+        assert_eq!(twice, once);
     }
 
     #[test]

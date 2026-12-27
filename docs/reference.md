@@ -101,7 +101,7 @@ Further shortcuts, for example to a manual or a second program.
 
 ## `[[file_types]]`
 
-Files that are opened with your program.
+Files that are opened with your program. On macOS they are written into the Info.plist of the application bundle.
 
 | Setting | Meaning | Default |
 |---|---|---|
@@ -115,7 +115,7 @@ Files that are opened with your program.
 
 ## `[[links]]`
 
-Links that open your program, for example `acme-notes://…`.
+Links that open your program, for example `acme-notes://…`. On macOS they are written into the Info.plist of the application bundle.
 
 | Setting | Meaning | Default |
 |---|---|---|
@@ -170,6 +170,7 @@ Programs that run as part of the installation, for everything that has no sectio
 |---|---|---|
 | `run` | One of your programs, or a program of the system such as `systemctl`. | **required** |
 | `args` | Arguments passed to the program. |  |
+| `on` | When the command runs.<br>`both`: For a new installation and when replacing an older version.<br>`install`: Only when the program is not installed yet.<br>`upgrade`: Only when an installed version is replaced. | `"both"` |
 | `moment` | Before or after the files are copied.<br>`before`: Before anything is copied. Only programs of the system can be used then.<br>`after`: When all files are in place. | `"after"` |
 | `optional` | Continue even if the command fails. Otherwise a failure undoes the installation. | `false` |
 | `undo` | Takes the effect back when uninstalling, or when the component is deselected later. For example `{ run = "notes", args = ["--cleanup"] }`. |  |
@@ -261,7 +262,7 @@ What to build.
 | Setting | Meaning | Default |
 |---|---|---|
 | `output` | Folder for the finished installers. | `"out"` |
-| `name` | File name without ending. | `"{name}-Setup-{version}-{target}"` |
+| `name` | File name without ending. Packages get the name that their package manager expects instead. | `"{name}-Setup-{version}-{target}"` |
 | `formats` | What to build for each system. For example `["installer", "portable", "deb"]`. Default: `["installer"]`.<br>`installer`: The installer with its wizard.<br>`portable`: An archive that only has to be unpacked. Nothing gets installed.<br>`dmg`: A disk image for macOS. An application is dragged into the folder of all applications; if there is more to set up, the image contains the installer.<br>`deb`: A package for Debian, Ubuntu and their relatives.<br>`rpm`: A package for Fedora, openSUSE, Red Hat and their relatives.<br>`pacman`: A package for Arch Linux, Manjaro and their relatives.<br>`xbps`: A package for Void Linux.<br>`eopkg`: A package for Solus, which only exists for Intel and AMD processors.<br>`apk`: A package for Alpine Linux. Its C library differs from that of the others, so it needs programs that were built for it.<br>`pkg`: A package for FreeBSD. |  |
 | `targets` | Systems to build for. Without a choice, it is the system you are using. For example `["windows-x64", "macos", "linux-x64"]`. |  |
 | `compression` | How thoroughly the files are compressed.<br>`small`: Small files for publishing. Takes a little longer.<br>`fast`: Larger files, but finished sooner. Good for trying things out. | `"small"` |

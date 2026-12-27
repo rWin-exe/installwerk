@@ -3,7 +3,7 @@
 mod needs;
 
 use crate::{
-    diagnostic::{Diagnostic, Phrase, Severity, mistake, say, similar},
+    diagnostic::{Diagnostic, Severity, mistake, say, similar},
     files::{self, Kind},
     load::Loaded,
     picture,
@@ -113,7 +113,40 @@ pub fn check(loaded: &Loaded) -> Vec<Diagnostic> {
     let mut list: Vec<Diagnostic> = all.into_iter().map(fix).collect();
     list.extend(crate::publish::check(loaded));
     list.extend(crate::signing::check(loaded));
+    list.extend(build_name_check(loaded));
     tidy(loaded, list)
+}
+
+/// Files with the same name for different systems would overwrite each other.
+fn build_name_check(loaded: &Loaded) -> Vec<Diagnostic> {
+    let targets = targets(loaded);
+    let formats = &loaded.project.build.formats;
+    let uses_name = |target: Platform| {
+        formats.is_empty()
+            || formats.iter().any(|f| {
+                matches!(f, project::Format::Installer | project::Format::Portable | project::Format::Dmg)
+                    && f.fits(target)
+            })
+    };
+    let relevant: Vec<Platform> = targets.into_iter().filter(|t| uses_name(*t)).collect();
+    if relevant.len() < 2 {
+        return Vec::new();
+    }
+    let name = &loaded.project.build.name;
+    if name.contains("{target}") {
+        return Vec::new();
+    }
+    let several_os = relevant.iter().map(|t| t.os).collect::<BTreeSet<_>>().len() > 1;
+    let arch_clash = relevant.iter().any(|a| relevant.iter().any(|b| a.os == b.os && a.arch != b.arch));
+    let unique = (!several_os || name.contains("{os}")) && (!arch_clash || name.contains("{arch}"));
+    if unique {
+        return Vec::new();
+    }
+    vec![
+        Diagnostic::warning("build.name", say!("the same file name is used for several systems"))
+            .help(say!("they would overwrite each other; include {target} in the name"))
+            .notation(say!("for example name = \"{name}-Setup-{version}-{target}\"")),
+    ]
 }
 
 fn tidy(loaded: &Loaded, mut list: Vec<Diagnostic>) -> Vec<Diagnostic> {
@@ -152,7 +185,7 @@ impl Compiler<'_> {
         self.app(&mut m);
         self.design(&mut m);
         self.parts(&mut m);
-        let groups = self.files(&mut m);
+        let mut groups = self.files(&mut m);
 
         if let Some(main) = &project.app.main {
             m.app.main = self.program(&m, main, "app.main");
@@ -162,6 +195,9 @@ impl Compiler<'_> {
         self.integration(&mut m);
         self.pages(&mut m);
         let software = self.requirements(&mut m, &groups);
+        if self.target.os == Os::Macos {
+            self.macos_metadata(&m, &mut groups);
+        }
         self.unused_parts(&mut m);
         let icon = project.app.icon.as_ref().and_then(|name| self.picture(name, "app.icon", 1024, 1024));
         let banner =
@@ -567,9 +603,12 @@ impl Compiler<'_> {
         if self.target.os != Os::Windows {
             return;
         }
-        const RESERVED: [&str; 6] = ["con", "prn", "aux", "nul", "com1", "lpt1"];
+        const RESERVED: [&str; 22] = [
+            "con", "prn", "aux", "nul", "com1", "com2", "com3", "com4", "com5", "com6", "com7", "com8",
+            "com9", "lpt1", "lpt2", "lpt3", "lpt4", "lpt5", "lpt6", "lpt7", "lpt8", "lpt9",
+        ];
         for part in path.split('/').skip(1) {
-            let stem = part.split('.').next().unwrap_or_default().to_lowercase();
+            let stem = part.split('.').next().unwrap_or_default().trim_end_matches(' ').to_lowercase();
             if part.contains(['<', '>', ':', '"', '|', '?', '*', '\\'])
                 || part.ends_with(['.', ' '])
                 || RESERVED.contains(&stem.as_str())
@@ -851,7 +890,6 @@ impl Compiler<'_> {
     fn integration(&mut self, m: &mut Manifest) {
         let project = &self.loaded.project;
         let main = m.app.main.clone();
-        let bundle = main.as_ref().is_some_and(|p| p.ends_with(".app"));
         for (i, t) in project.file_types.iter().enumerate() {
             let field = format!("file_types[{i}]");
             let Some(when) = self.applies(&field, &t.only, &t.component, &t.option) else { continue };
@@ -870,12 +908,17 @@ impl Compiler<'_> {
             let mime = t.mime.clone().unwrap_or_else(|| {
                 format!("application/x-{}-{extension}", some(slug(&project.app.name), "file"))
             });
-            if self.target.os == Os::Macos {
-                let message = say!("on macOS file types are described inside of the application");
-                self.described_in_bundle(&field, bundle, message);
+            let Some(target) = self.opener(m, &t.open_with, &main, &field) else { continue };
+            if self.target.os == Os::Macos && application_bundle(&target).is_none() {
+                self.messages.push(
+                    Diagnostic::hint(&field, say!("on macOS this needs an application bundle"))
+                        .help(say!("set the main program or open_with to the .app bundle"))
+                        .notation(say!(
+                            "write main = \"Notes.app\" in [app] or open_with = \"Notes.app\" here"
+                        )),
+                );
                 continue;
             }
-            let Some(target) = self.opener(m, &t.open_with, &main, &field) else { continue };
             m.file_types.push(manifest::FileType { extension, name: t.name.clone(), mime, target, when });
         }
         for (i, l) in project.links.iter().enumerate() {
@@ -903,12 +946,17 @@ impl Compiler<'_> {
                     .help(say!("choose a name of your own, for example \"acme-notes\"")),
                 );
             }
-            if self.target.os == Os::Macos {
-                let message = say!("on macOS links are described inside of the application");
-                self.described_in_bundle(&field, bundle, message);
+            let Some(target) = self.opener(m, &l.open_with, &main, &field) else { continue };
+            if self.target.os == Os::Macos && application_bundle(&target).is_none() {
+                self.messages.push(
+                    Diagnostic::hint(&field, say!("on macOS this needs an application bundle"))
+                        .help(say!("set the main program or open_with to the .app bundle"))
+                        .notation(say!(
+                            "write main = \"Notes.app\" in [app] or open_with = \"Notes.app\" here"
+                        )),
+                );
                 continue;
             }
-            let Some(target) = self.opener(m, &l.open_with, &main, &field) else { continue };
             m.url_schemes.push(manifest::UrlScheme { scheme, target, when });
         }
         for (i, command) in project.environment.commands.iter().enumerate() {
@@ -1060,7 +1108,12 @@ impl Compiler<'_> {
             }
             let undo =
                 c.undo.as_ref().and_then(|u| self.command(m, &u.run, &u.args, &format!("{field}.undo")));
-            m.commands.push(manifest::Command { run, before, optional: c.optional, undo, when });
+            let on = match c.on {
+                project::Occasion::Both => manifest::Occasion::Both,
+                project::Occasion::Install => manifest::Occasion::Install,
+                project::Occasion::Upgrade => manifest::Occasion::Upgrade,
+            };
+            m.commands.push(manifest::Command { run, on, before, optional: c.optional, undo, when });
         }
     }
 
@@ -1078,14 +1131,81 @@ impl Compiler<'_> {
         fits.then(|| self.narrow(&when))
     }
 
-    fn described_in_bundle(&mut self, field: &str, bundle: bool, message: Phrase) {
-        let help = if bundle {
-            say!("make sure that the Info.plist of your application contains them")
-        } else {
-            say!("only application bundles (.app) can have them there")
-        };
-        let notation = say!("add only = [\"windows\", \"linux\"] if they are not meant for macOS");
-        self.messages.push(Diagnostic::hint(field, message).help(help).notation(notation));
+    /// Writes file types and link schemes into the Info.plist of the application bundle on macOS.
+    fn macos_metadata(&mut self, m: &Manifest, groups: &mut [Vec<(usize, Source)>]) {
+        if m.file_types.is_empty() && m.url_schemes.is_empty() {
+            return;
+        }
+        let mut bundles: BTreeMap<String, (Vec<manifest::FileType>, Vec<manifest::UrlScheme>)> =
+            BTreeMap::new();
+        for file_type in &m.file_types {
+            if let Some(bundle) = application_bundle(&file_type.target) {
+                bundles.entry(bundle).or_default().0.push(file_type.clone());
+            }
+        }
+        for scheme in &m.url_schemes {
+            if let Some(bundle) = application_bundle(&scheme.target) {
+                bundles.entry(bundle).or_default().1.push(scheme.clone());
+            }
+        }
+        for (bundle, (types, schemes)) in bundles {
+            let field = if types.is_empty() { "links" } else { "file_types" };
+            let lower = bundle.to_ascii_lowercase();
+            let signature = format!("{lower}/contents/_codesignature");
+            let signed = m.entries.iter().any(|e| {
+                let path = e.path.to_ascii_lowercase();
+                path == signature || path.starts_with(&format!("{signature}/"))
+            });
+            if signed {
+                self.messages.push(
+                    Diagnostic::warning(
+                        field,
+                        say!("the application bundle is signed, so its Info.plist was not changed"),
+                    )
+                    .help(say!(
+                        "add the file types and links to the application before signing it, or sign the application again after building"
+                    )),
+                );
+                continue;
+            }
+            let wanted = format!("{lower}/contents/info.plist");
+            let mut changed = false;
+            let mut failure = None;
+            for group in groups.iter_mut() {
+                for source in group.iter_mut().map(|(_, source)| source) {
+                    if source.name.to_ascii_lowercase() != wanted {
+                        continue;
+                    }
+                    let original = match &source.content {
+                        Content::File(path) => std::fs::read(path).map_err(anyhow::Error::from),
+                        Content::Bytes(bytes) => Ok(bytes.clone()),
+                    };
+                    let result = original.and_then(|bytes| {
+                        let types: Vec<&manifest::FileType> = types.iter().collect();
+                        let schemes: Vec<&manifest::UrlScheme> = schemes.iter().collect();
+                        crate::macos::add_metadata(&bytes, &m.app, &types, &schemes)
+                    });
+                    match result {
+                        Ok(bytes) => {
+                            source.content = Content::Bytes(bytes);
+                            changed = true;
+                        }
+                        Err(e) => failure = Some(format!("{e:#}")),
+                    }
+                }
+            }
+            if let Some(e) = failure {
+                self.messages.push(
+                    Diagnostic::error(field, say!("the Info.plist of the application cannot be changed"))
+                        .help(say!("{}", e)),
+                );
+            } else if !changed {
+                self.messages.push(
+                    Diagnostic::error(field, say!("the application bundle has no Contents/Info.plist"))
+                        .help(say!("build the application as a complete .app bundle")),
+                );
+            }
+        }
     }
 
     /// The program for file types and links.
@@ -1215,15 +1335,16 @@ impl Compiler<'_> {
         let components: BTreeSet<String> = whens().filter_map(|w| w.component.clone()).collect();
         let options: BTreeSet<String> = whens().filter_map(|w| w.option.clone()).collect();
         for (i, c) in self.loaded.project.components.iter().enumerate() {
-            let used = self.loaded.project.files.iter().any(|f| f.component.as_ref() == Some(&c.id));
-            if !used && !c.id.is_empty() {
+            // A files section may still be wrong or meant for another system; it still names the component.
+            let named = self.loaded.project.files.iter().any(|f| f.component.as_ref() == Some(&c.id));
+            if !components.contains(&c.id) && !named && !c.id.is_empty() {
                 self.messages.push(
                     Diagnostic::warning(
                         format!("components[{i}]"),
-                        say!("the component \"{}\" has no files", c.id),
+                        say!("the component \"{}\" is not used anywhere", c.id),
                     )
-                    .help(say!("choose the component at the files that belong to it"))
-                    .notation(say!("add component = \"{}\" to a [[files]] section", c.id)),
+                    .help(say!("choose it at the files, shortcuts, commands or other entries it belongs to"))
+                    .notation(say!("add component = \"{}\" to an entry", c.id)),
                 );
             }
         }
@@ -1275,6 +1396,16 @@ pub fn programs(m: &Manifest) -> Vec<String> {
         .collect();
     programs.dedup();
     programs
+}
+
+/// The `.app` folder that an entry belongs to, if it is inside an application bundle.
+fn application_bundle(target: &str) -> Option<String> {
+    let lower = target.to_ascii_lowercase();
+    if lower.ends_with(".app") {
+        return Some(target.to_owned());
+    }
+    let end = lower.find(".app/")? + 4;
+    Some(target[..end].to_owned())
 }
 
 /// The name of a program without its ending, which is found automatically.
@@ -1449,8 +1580,32 @@ mod tests {
     #[cfg(unix)]
     #[test]
     fn names_that_windows_does_not_know_are_reported() {
-        let names = errors(&["dist/a:b.txt"], &format!("{APP}[[files]]\nfrom = \"dist\"\n"), "windows");
-        assert!(names.contains("Windows does not allow"), "{names}");
+        let toml = format!("{APP}[[files]]\nfrom = \"dist\"\n");
+        let names = errors(&["dist/a:b.txt", "dist/COM2.txt", "dist/lpt9.log"], &toml, "windows");
+        for part in ["a:b.txt", "COM2.txt", "lpt9.log"] {
+            assert!(names.contains(&format!("Windows does not allow the name \"{part}\"")), "{names}");
+        }
+        assert!(run(&["dist/com10.txt"], &toml, "windows").0.is_some(), "only COM1 to COM9 are reserved");
+    }
+
+    #[test]
+    fn components_may_gate_entries_without_files() {
+        let toml = format!(
+            "{APP}main = \"notes\"\n[[files]]\nfrom = \"dist\"\n[[components]]\nid = \"service\"\nname = \"Service\"\n\
+             [[services]]\nname = \"sync\"\nprogram = \"notes\"\ncomponent = \"service\"\n"
+        );
+        let (compiled, messages) = run(&["dist/notes"], &toml, "linux");
+        let compiled = compiled.unwrap_or_else(|| panic!("{messages:?}"));
+        assert!(messages.iter().all(|m| m.severity != Severity::Warning), "{messages:?}");
+        assert!(compiled.manifest.components.iter().any(|c| c.id == "service"));
+        let unused = format!(
+            "{APP}main = \"notes\"\n[[files]]\nfrom = \"dist\"\n[[components]]\nid = \"unused\"\nname = \"Unused\"\n"
+        );
+        let messages = run(&["dist/notes"], &unused, "linux").1;
+        assert!(
+            messages.iter().any(|m| m.message.to_string().contains("is not used anywhere")),
+            "{messages:?}"
+        );
     }
 
     #[test]
@@ -1494,12 +1649,6 @@ mod tests {
             assert_eq!(m.commands[0].run.program, program);
             assert_eq!(m.commands[0].undo.as_ref().unwrap().program, "cleanup-tool");
         }
-        let (_, hints) = run(&files, &good, "macos");
-        assert!(
-            hints.iter().any(|h| h.message.to_string().contains("on macOS file types are described")),
-            "{hints:?}"
-        );
-
         for (extra, expected) in [
             ("[[file_types]]\nextension = \"my file\"\nname = \"x\"\n", "not a file ending"),
             (
@@ -1525,6 +1674,118 @@ mod tests {
         let package = format!("{service}[build]\nformats = [\"pkg\"]\n");
         assert!(run(&files, &package, "freebsd").0.is_some(), "packages are for everyone");
         assert!(run(&files, &service, "linux").0.is_some());
+    }
+
+    #[test]
+    fn warns_when_several_systems_share_one_file_name() {
+        let messages = |name: &str, targets: &str| {
+            let toml = format!(
+                "{APP}main = \"tool\"\n[[files]]\nfrom = \"dist\"\n[build]\ntargets = {targets}\nname = \"{name}\"\n"
+            );
+            let dir = tempfile::tempdir().unwrap();
+            let path = dir.path().join("dist/tool");
+            fs::create_dir_all(path.parent().unwrap()).unwrap();
+            fs::write(path, "x").unwrap();
+            let loaded = Loaded::from_text(&dir.path().join("installwerk.toml"), toml).unwrap();
+            check(&loaded)
+        };
+        let warning = messages("Acme-{version}", "[\"windows-x64\", \"linux-x64\"]");
+        assert!(warning.iter().any(|m| m.message.to_string().contains("same file name")), "{warning:?}");
+        assert!(
+            messages("Acme-{version}-{target}", "[\"windows-x64\", \"linux-x64\"]").is_empty(),
+            "target makes names unique"
+        );
+        assert!(
+            messages("Acme-{version}-{os}-{arch}", "[\"windows-x64\", \"windows-arm64\"]").is_empty(),
+            "os and arch make names unique"
+        );
+        assert!(
+            messages("Acme-{version}-{os}", "[\"windows-x64\", \"windows-arm64\"]")
+                .iter()
+                .any(|m| m.message.to_string().contains("same file name")),
+            "os alone is not enough for two architectures"
+        );
+        assert!(messages("Acme-{version}", "[\"windows-x64\"]").is_empty(), "one system can use any name");
+    }
+
+    #[test]
+    fn macos_bundles_get_file_types_and_links() {
+        let project = format!(
+            "{APP}main = \"Notes.app\"\n[[files]]\nfrom = \"dist\"\n\
+             [[file_types]]\nextension = \"note\"\nname = {{ en = \"Acme note\", de = \"Acme-Notiz\" }}\n\
+             [[links]]\nscheme = \"acme-notes\"\n"
+        );
+        let plist = |extra: &str| {
+            format!(
+                "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n\
+                 <!DOCTYPE plist PUBLIC \"-//Apple//DTD PLIST 1.0//EN\" \"http://www.apple.com/DTDs/PropertyList-1.0.dtd\">\n\
+                 <plist version=\"1.0\">\n<dict>\n\t<key>CFBundleName</key>\n\t<string>Notes</string>\n{extra}</dict>\n</plist>\n"
+            )
+        };
+        let dir = tempfile::tempdir().unwrap();
+        for (name, data) in [
+            ("dist/Notes.app/Contents/Info.plist", plist("")),
+            ("dist/Notes.app/Contents/MacOS/Notes", "MZ".into()),
+        ] {
+            let path = dir.path().join(name);
+            fs::create_dir_all(path.parent().unwrap()).unwrap();
+            fs::write(path, data).unwrap();
+        }
+        let loaded = Loaded::from_text(&dir.path().join("installwerk.toml"), project.clone()).unwrap();
+        let (compiled, messages) = compile(&loaded, "macos".parse().unwrap());
+        let compiled = compiled.unwrap_or_else(|| panic!("{messages:?}"));
+        assert_eq!(messages, []);
+        let m = &compiled.manifest;
+        assert_eq!(
+            (m.file_types[0].extension.as_str(), m.file_types[0].target.as_str()),
+            ("note", "{app}/Notes.app")
+        );
+        assert_eq!(
+            (m.url_schemes[0].scheme.as_str(), m.url_schemes[0].target.as_str()),
+            ("acme-notes", "{app}/Notes.app")
+        );
+        let source =
+            compiled.groups.iter().flatten().find(|(_, s)| s.name.ends_with("Contents/Info.plist")).unwrap();
+        let Content::Bytes(bytes) = &source.1.content else { panic!("Info.plist was not changed") };
+        let value = plist::Value::from_reader(std::io::Cursor::new(bytes)).unwrap();
+        let dict = value.as_dictionary().unwrap();
+        assert_eq!(dict.get("CFBundleName").and_then(plist::Value::as_string), Some("Notes"));
+        let types = dict.get("CFBundleDocumentTypes").and_then(plist::Value::as_array).unwrap();
+        assert_eq!(types.len(), 1);
+        let doc = types[0].as_dictionary().unwrap();
+        assert_eq!(doc.get("CFBundleTypeName").and_then(plist::Value::as_string), Some("Acme note"));
+        assert!(
+            doc.get("CFBundleTypeExtensions")
+                .and_then(plist::Value::as_array)
+                .unwrap()
+                .iter()
+                .any(|v| v.as_string() == Some("note"))
+        );
+        let urls = dict.get("CFBundleURLTypes").and_then(plist::Value::as_array).unwrap();
+        assert!(urls.iter().any(|v| {
+            v.as_dictionary()
+                .and_then(|d| d.get("CFBundleURLSchemes"))
+                .and_then(plist::Value::as_array)
+                .is_some_and(|a| a.iter().any(|s| s.as_string() == Some("acme-notes")))
+        }));
+
+        // A signed application bundle is left untouched, with a warning.
+        let signed = dir.path().join("dist/Notes.app/Contents/_CodeSignature/CodeResources");
+        fs::create_dir_all(signed.parent().unwrap()).unwrap();
+        fs::write(signed, "signature").unwrap();
+        let (compiled, messages) = compile(&loaded, "macos".parse().unwrap());
+        assert!(compiled.is_some());
+        assert!(messages.iter().any(|m| m.message.to_string().contains("signed")), "{messages:?}");
+        let source = compiled
+            .unwrap()
+            .groups
+            .iter()
+            .flatten()
+            .map(|(_, s)| s)
+            .find(|s| s.name.ends_with("Contents/Info.plist"))
+            .unwrap()
+            .clone();
+        assert!(matches!(source.content, Content::File(_)), "signed Info.plist must not be changed");
     }
 
     #[test]

@@ -103,7 +103,12 @@ impl Installer<'_> {
         if let Some(record) = &previous {
             self.check_version(record)?;
         }
-        Plan::new(self.manifest(), choices, previous.as_ref(), &self.actions(choices, &state)?)
+        Plan::new(
+            self.manifest(),
+            choices,
+            previous.as_ref(),
+            &self.actions(choices, &state, previous.is_some())?,
+        )
     }
 
     fn setting<'a>(&'a self, choices: &'a Choices, state: &Path) -> Setting<'a> {
@@ -111,9 +116,9 @@ impl Installer<'_> {
     }
 
     /// Commands that run before any file is copied.
-    fn first_actions(&self, choices: &Choices, state: &Path) -> Result<Vec<Action>> {
+    fn first_actions(&self, choices: &Choices, state: &Path, upgrading: bool) -> Result<Vec<Action>> {
         let setting = self.setting(choices, state);
-        commands(&setting, |c| c.before && setting.allows(&c.when))
+        commands(&setting, |c| c.before && c.on.matches(upgrading) && setting.allows(&c.when))
     }
 
     /// Commands of parts that have been deselected. Their effect is still there and has to go with the files.
@@ -125,11 +130,12 @@ impl Installer<'_> {
     }
 
     /// Everything besides the files of the package, in the order in which it is done.
-    pub fn actions(&self, choices: &Choices, state: &Path) -> Result<Vec<Action>> {
+    pub fn actions(&self, choices: &Choices, state: &Path, upgrading: bool) -> Result<Vec<Action>> {
         let setting = self.setting(choices, state);
         let mut actions = self.filled_files(&setting)?;
         actions.extend(crate::sys::integrate(&setting, &mut |data| self.package.read(data))?);
-        actions.extend(commands(&setting, |c| !c.before && setting.allows(&c.when))?);
+        actions
+            .extend(commands(&setting, |c| !c.before && c.on.matches(upgrading) && setting.allows(&c.when))?);
         Ok(actions)
     }
 
@@ -211,7 +217,8 @@ impl Installer<'_> {
             self.check_version(record)?;
             self.log.write(format!("version {} is installed", record.app.version));
         }
-        let actions = self.actions(choices, state)?;
+        let upgrading = previous.is_some();
+        let actions = self.actions(choices, state, upgrading)?;
         let mut plan = Plan::new(self.manifest(), choices, previous.as_ref(), &actions)?;
         plan.check_space(&choices.folder)?;
         self.log.write(format!(
@@ -243,7 +250,7 @@ impl Installer<'_> {
                 crate::sys::stop_service(name, *everyone).with_context(|| format!("cannot stop {name}"))?;
             }
         }
-        for action in self.first_actions(choices, state)? {
+        for action in self.first_actions(choices, state, upgrading)? {
             restart |= action.apply(journal, &mut plan.items, owned, self.log)?;
             self.checkpoint()?;
         }

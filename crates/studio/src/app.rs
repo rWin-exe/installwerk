@@ -326,7 +326,7 @@ impl Studio {
             widgets::title(ui, t("Preferences"), 18.0);
             ui.add_space(4.0);
             ui.add(Label::new(rich(t("Language"), bold(14.0), p.text)));
-            if let Some(code) = crate::controls::segmented(ui, &LANGUAGES, lang::code()) {
+            if let Some(code) = crate::controls::segmented(ui, LANGUAGES, lang::code()) {
                 self.preferences.language = Some(code.to_owned());
             }
             ui.add_space(6.0);

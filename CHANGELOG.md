@@ -2,6 +2,22 @@
 
 All notable changes are listed here. The project follows [Semantic Versioning](https://semver.org).
 
+## Unreleased
+
+- File types and link schemes are written into the Info.plist of macOS application bundles. Signed bundles keep
+  their signature and get a warning instead.
+- Commands can run only for a new installation or only for an upgrade with `on = "install"` or `on = "upgrade"`.
+- The Studio speaks Spanish as well, and adding further languages is one file in `crates/studio/lang`.
+- The command line prints shell completions (`installwerk completions`) and a manual page (`installwerk man`).
+- The project warns when several systems share one file name and would overwrite each other.
+- Software detection resolves paths with the scope and answers of the installation, also for user installations.
+- Desktop cache files such as `intent.cache` are removed together with the folder, and Windows reserved names are
+  checked completely.
+- The release workflow also starts when `Cargo.toml`, `CHANGELOG.md`, the builder, core, CLI or examples change,
+  and switches updates on when the `INSTALLWERK_KEY` secret is set.
+- German documentation is complete, GitHub Actions are pinned to commit checksums, Dependabot is configured and
+  `cargo deny` checks advisories, licences and sources in CI.
+
 ## 1.2.0 – 24 December 2026
 
 - **FreeBSD** is the fourth system, for version 14 and later on Intel, AMD and ARM processors. It gets the same

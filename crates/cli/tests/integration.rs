@@ -28,7 +28,12 @@ impl Computer {
         let mut command = Command::new(program);
         command.args(args).current_dir(self.dir.path());
         if cfg!(unix) {
-            command.env("HOME", self.path("home")).env_remove("XDG_DATA_HOME").env_remove("XDG_CONFIG_HOME");
+            command
+                .env("HOME", self.path("home"))
+                .env_remove("XDG_DATA_HOME")
+                .env_remove("XDG_CONFIG_HOME")
+                // Do not write into the metadata store of the desktop session of the developer.
+                .env("GIO_USE_VFS", "local");
         }
         let out = command.output().unwrap_or_else(|e| panic!("{}: {e}", program.display()));
         let text = [out.stdout, out.stderr].map(|b| String::from_utf8_lossy(&b).into_owned()).concat();

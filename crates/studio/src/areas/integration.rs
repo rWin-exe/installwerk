@@ -177,6 +177,12 @@ fn commands(form: &mut Form, ui: &mut Ui) {
     entries(form, ui, "commands", Icon::Code, "run", |form, ui, path| {
         form.per_system(ui, &format!("{path}.run"), true);
         form.arguments(ui, &format!("{path}.args"));
+        let occasions = [
+            ("both", t("Always")),
+            ("install", t("Only for a new installation")),
+            ("upgrade", t("Only when replacing a version")),
+        ];
+        form.choice(ui, &format!("{path}.on"), &occasions, "both");
         let moments = [("before", t("Before")), ("after", t("After"))];
         form.choice(ui, &format!("{path}.moment"), &moments, "after");
         form.flag(ui, &format!("{path}.optional"), false);

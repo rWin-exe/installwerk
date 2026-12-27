@@ -8,4 +8,12 @@
 - **[Command line of finished installers](command-line.md)** – silent installation, answers and exit codes
 - **[Design decisions](decisions.md)** – why things are the way they are
 
-Auf Deutsch: **[Dein erster Installer](de/anleitung.md)** · **[Rezepte](de/rezepte.md)** · **[FreeBSD](de/freebsd.md)**
+## Deutsch
+
+- **[Dein erster Installer](de/anleitung.md)** – Schritt für Schritt, mit dem Studio oder einem Texteditor
+- **[Rezepte](de/rezepte.md)** – häufige Aufgaben, fertig zum Kopieren
+- **[Veröffentlichen](de/veroeffentlichen.md)** – Formen, Signaturen, Paketverwaltungen und Updates
+- **[FreeBSD](de/freebsd.md)** – was dort anders ist
+- **[Referenz der Projektdatei](de/referenz.md)** – jede Einstellung
+- **[Befehlszeile fertiger Installer](de/befehlszeile.md)** – stille Installation, Antworten und Rückgabewerte
+- **[Entwurfsentscheidungen](de/entscheidungen.md)** – warum die Dinge so sind, wie sie sind

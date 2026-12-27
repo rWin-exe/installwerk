@@ -52,7 +52,7 @@
       }
     },
     "file_types": {
-      "description": "Files that are opened with your program.",
+      "description": "Files that are opened with your program. On macOS they are written into the Info.plist of the\napplication bundle.",
       "type": "array",
       "items": {
         "$ref": "#/$defs/FileType"
@@ -60,7 +60,7 @@
       "default": []
     },
     "links": {
-      "description": "Links that open your program, for example `acme-notes://…`.",
+      "description": "Links that open your program, for example `acme-notes://…`. On macOS they are written into the\nInfo.plist of the application bundle.",
       "type": "array",
       "items": {
         "$ref": "#/$defs/Link"
@@ -896,6 +896,11 @@
             "type": "string"
           }
         },
+        "on": {
+          "description": "When the command runs.",
+          "$ref": "#/$defs/Occasion",
+          "default": "both"
+        },
         "moment": {
           "description": "Before or after the files are copied.",
           "$ref": "#/$defs/Moment",
@@ -939,6 +944,26 @@
       "additionalProperties": false,
       "required": [
         "run"
+      ]
+    },
+    "Occasion": {
+      "description": "When a command runs.",
+      "oneOf": [
+        {
+          "description": "For a new installation and when replacing an older version.",
+          "type": "string",
+          "const": "both"
+        },
+        {
+          "description": "Only when the program is not installed yet.",
+          "type": "string",
+          "const": "install"
+        },
+        {
+          "description": "Only when an installed version is replaced.",
+          "type": "string",
+          "const": "upgrade"
+        }
       ]
     },
     "Moment": {
@@ -1466,7 +1491,7 @@
           "default": "out"
         },
         "name": {
-          "description": "File name without ending.",
+          "description": "File name without ending. Packages get the name that their package manager expects instead.",
           "type": "string",
           "default": "{name}-Setup-{version}-{target}"
         },

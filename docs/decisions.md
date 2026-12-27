@@ -6,7 +6,7 @@ entries are added at the end; a decision that no longer holds is replaced by a n
 ## 1. Rust for everything
 
 One language for the runtime, the builder, the command line and the visual editor. It produces small
-programs that need nothing on the target computer, builds for all three systems, and rules out whole
+programs that need nothing on the target computer, builds for all four systems, and rules out whole
 classes of memory errors, which matters for a program that often runs with administrator rights.
 
 ## 2. One prebuilt runtime, the project is data
@@ -25,7 +25,7 @@ removes a whole class of start-up failures and keeps the program small.
 
 The widgets come from `egui`, which brings keyboard handling, text input and screen reader support.
 Web views were ruled out because they are not present everywhere; system toolkits because the wizard
-would have to be written three times.
+would have to be written once for every system.
 
 ## 4. A single compression method
 

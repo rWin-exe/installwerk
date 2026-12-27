@@ -103,6 +103,7 @@ fn pictures_for_the_documentation() {
 fn the_start_page() {
     check(&mut studio(Theme::Light, "en", None), "start-light-en");
     check(&mut studio(Theme::Dark, "de", None), "start-dark-de");
+    check(&mut studio(Theme::Light, "es", None), "start-light-es");
 }
 
 /// The example with some typical mistakes.

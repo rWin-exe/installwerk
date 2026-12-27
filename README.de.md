@@ -10,7 +10,7 @@
   <img alt="Linux" src="https://img.shields.io/badge/Linux-F34B2A" />
   &nbsp;
   <img alt="FreeBSD" src="https://img.shields.io/badge/FreeBSD-C4824A" />
-  &nbsp;˙&nbsp;
+  &nbsp;
   <img alt="License: MIT" src="https://img.shields.io/badge/License-MIT-2A5EA7" />
 </p>
 
@@ -109,10 +109,10 @@ für macOS und Pakete für Debian, Fedora, Arch Linux, Void Linux, Solus, Alpine
 - [Dein erster Installer](docs/de/anleitung.md) – Schritt für Schritt
 - [Rezepte](docs/de/rezepte.md) – Lösungen für häufige Aufgaben, fertig zum Kopieren
 - [FreeBSD](docs/de/freebsd.md) – was dort anders ist
-- [Referenz der Projektdatei](docs/reference.md) (englisch) – jede Einstellung
-- [Veröffentlichen](docs/publishing.md) (englisch) – Formen, Signaturen, Paketverwaltungen und Updates
-- [Befehlszeile fertiger Installer](docs/command-line.md) (englisch) – stille Installation und Rückgabewerte
-- [Entwurfsentscheidungen](docs/decisions.md) (englisch) – warum die Dinge so sind, wie sie sind
+- [Referenz der Projektdatei](docs/de/referenz.md) – jede Einstellung
+- [Veröffentlichen](docs/de/veroeffentlichen.md) – Formen, Signaturen, Paketverwaltungen und Updates
+- [Befehlszeile fertiger Installer](docs/de/befehlszeile.md) – stille Installation und Rückgabewerte
+- [Entwurfsentscheidungen](docs/de/entscheidungen.md) – warum die Dinge so sind, wie sie sind
 - [Umsetzungsplan](ROADMAP.de.md) – Ziele, Aufbau und Meilensteine
 - [Mitmachen](CONTRIBUTING.md) · [Sicherheit](SECURITY.md) · [Änderungen](CHANGELOG.md) (englisch)
 

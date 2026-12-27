@@ -10,7 +10,7 @@
   <img alt="Linux" src="https://img.shields.io/badge/Linux-F34B2A" />
   &nbsp;
   <img alt="FreeBSD" src="https://img.shields.io/badge/FreeBSD-C4824A" />
-  &nbsp;˙&nbsp;
+  &nbsp;
   <img alt="License: MIT" src="https://img.shields.io/badge/License-MIT-2A5EA7" />
 </p>
 

@@ -1,0 +1,33 @@
+# Checks that run in continuous integration: advisories, licences, duplicate crates and sources.
+[graph]
+all-features = true
+
+[advisories]
+ignore = [
+    # zbus is pulled in by egui/accesskit on Linux. AccessKit currently requires zbus 5.19, while the fix
+    # is only in zbus 6. The installer and Studio only use it for the accessibility bus.
+    { id = "RUSTSEC-2026-0724", reason = "accesskit_unix does not allow zbus 6 yet" },
+]
+
+[licenses]
+allow = [
+    "0BSD",
+    "Apache-2.0",
+    "BSD-2-Clause",
+    "BSD-3-Clause",
+    "BSL-1.0",
+    "ISC",
+    "MIT",
+    "Unicode-3.0",
+    "Unlicense",
+    "Zlib",
+]
+confidence-threshold = 0.8
+
+[bans]
+multiple-versions = "allow"
+
+[sources]
+unknown-registry = "deny"
+unknown-git = "deny"
+allow-registry = ["https://github.com/rust-lang/crates.io-index"]

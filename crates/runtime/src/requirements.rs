@@ -56,14 +56,15 @@ pub fn ensure_system(requirements: &Requirements) -> Result<()> {
 /// Software that is needed for these choices and not there yet.
 pub fn missing<'a>(setting: &Setting<'a>) -> Vec<&'a Software> {
     let needed = setting.manifest.requirements.software.iter().filter(|s| setting.allows(&s.when));
-    needed.filter(|s| !s.found.iter().any(is_there)).collect()
+    needed.filter(|s| !s.found.iter().any(|sign| is_there(sign, &setting.folders))).collect()
 }
 
-fn is_there(sign: &Sign) -> bool {
+fn is_there(sign: &Sign, folders: &Folders) -> bool {
     match sign {
         Sign::Path(template) => {
-            let folders = Folders::new(Scope::Machine, PathBuf::new());
-            folders.fill(template).is_ok_and(|p| path_exists(Path::new(&p)))
+            let found = |folders: &Folders| folders.fill(template).is_ok_and(|p| path_exists(Path::new(&p)));
+            // Something installed for everybody counts for one person as well.
+            found(folders) || (folders.scope == Scope::User && found(&folders.with_scope(Scope::Machine)))
         }
         Sign::Command(name) => {
             let names =
@@ -194,18 +195,37 @@ impl Drop for PrivateFolder {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use installwerk_core::record::Choices;
+
+    fn machine() -> Folders {
+        Folders::new(Scope::Machine, PathBuf::new())
+    }
 
     #[test]
     fn software_is_recognised_by_its_traces() {
         let dir = tempfile::tempdir().unwrap();
         fs::create_dir(dir.path().join("8.0.11")).unwrap();
+        let folders = machine();
         let path = |name: &str| Sign::Path(dir.path().join(name).to_string_lossy().replace('\\', "/"));
-        assert!(is_there(&path("8.0.11")) && is_there(&path("8.*")));
-        assert!(!is_there(&path("9.*")) && !is_there(&path("8")));
-        assert!(!is_there(&Sign::Command("no-such-program".into())));
-        assert!(is_there(&Sign::Command(if cfg!(windows) { "cmd" } else { "sh" }.into())));
+        assert!(is_there(&path("8.0.11"), &folders) && is_there(&path("8.*"), &folders));
+        assert!(!is_there(&path("9.*"), &folders) && !is_there(&path("8"), &folders));
+        assert!(!is_there(&Sign::Command("no-such-program".into()), &folders));
+        assert!(is_there(&Sign::Command(if cfg!(windows) { "cmd" } else { "sh" }.into()), &folders));
         let value = |key: &str| Sign::Registry { key: key.into(), name: "x".into(), version: String::new() };
-        assert!(!is_there(&value("HKLM\\Software\\Installwerk\\does not exist")));
+        assert!(!is_there(&value("HKLM\\Software\\Installwerk\\does not exist"), &folders));
+    }
+
+    #[test]
+    fn paths_of_software_use_the_choices_and_answers_of_this_installation() {
+        let dir = tempfile::tempdir().unwrap();
+        fs::write(dir.path().join("marker"), "x").unwrap();
+        let mut choices = Choices::default();
+        choices.answers.insert("place".into(), dir.path().to_string_lossy().into_owned());
+        let folders = Folders::of(&choices);
+        assert!(is_there(&Sign::Path("{answer:place}/marker".into()), &folders));
+        assert!(is_there(&Sign::Path("{answer:place}/mark*".into()), &folders));
+        assert!(!is_there(&Sign::Path("{answer:place}/missing".into()), &folders));
+        assert!(!is_there(&Sign::Path("{answer:place}/marker".into()), &machine()));
     }
 
     #[test]

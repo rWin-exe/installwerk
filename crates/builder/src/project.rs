@@ -34,10 +34,12 @@ pub struct Project {
     /// Where the main program can be started from.
     #[serde(default)]
     pub shortcuts: Shortcuts,
-    /// Files that are opened with your program.
+    /// Files that are opened with your program. On macOS they are written into the Info.plist of the
+    /// application bundle.
     #[serde(default)]
     pub file_types: Vec<FileType>,
-    /// Links that open your program, for example `acme-notes://…`.
+    /// Links that open your program, for example `acme-notes://…`. On macOS they are written into the
+    /// Info.plist of the application bundle.
     #[serde(default)]
     pub links: Vec<Link>,
     /// Terminal commands and environment variables.
@@ -495,6 +497,9 @@ pub struct Command {
     /// Arguments passed to the program.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub args: Vec<String>,
+    /// When the command runs.
+    #[serde(default)]
+    pub on: Occasion,
     /// Before or after the files are copied.
     #[serde(default)]
     pub moment: Moment,
@@ -514,6 +519,19 @@ pub struct Command {
     pub component: Option<String>,
     /// Only if this option is ticked.
     pub option: Option<String>,
+}
+
+/// When a command runs.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "lowercase")]
+pub enum Occasion {
+    /// For a new installation and when replacing an older version.
+    #[default]
+    Both,
+    /// Only when the program is not installed yet.
+    Install,
+    /// Only when an installed version is replaced.
+    Upgrade,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
@@ -790,7 +808,7 @@ pub struct Design {
 pub struct Build {
     /// Folder for the finished installers.
     pub output: String,
-    /// File name without ending.
+    /// File name without ending. Packages get the name that their package manager expects instead.
     pub name: String,
     /// What to build for each system.
     ///

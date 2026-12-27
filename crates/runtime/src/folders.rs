@@ -30,6 +30,11 @@ impl Folders {
         Folders { answers: choices.answers.clone(), ..Folders::new(choices.scope, choices.folder.clone()) }
     }
 
+    /// The same answers and folders, but for another scope.
+    pub fn with_scope(&self, scope: Scope) -> Self {
+        Folders { scope, ..self.clone() }
+    }
+
     /// The value of a single placeholder.
     pub fn value(&self, name: &str) -> Option<String> {
         if let Some(id) = name.strip_prefix("answer:") {

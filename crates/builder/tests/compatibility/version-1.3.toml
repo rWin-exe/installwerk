@@ -1,0 +1,16 @@
+# A project from the time of version 1.3 that uses every setting that was new then. It must keep working, so this file
+# is never changed; settings of later versions belong into a file of their own.
+
+[app]
+id = "acme.commands"
+name = "Commands"
+version = "1.3.0"
+publisher = "Acme"
+main = "tool"
+
+[[files]]
+from = "dist"
+
+[[commands]]
+run = "tool"
+on = "upgrade"

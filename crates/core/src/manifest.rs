@@ -472,10 +472,40 @@ pub struct Service {
     pub when: When,
 }
 
+/// When a command runs.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Occasion {
+    /// For a new installation and when replacing an older version.
+    #[default]
+    Both,
+    /// Only when the program is not installed yet.
+    Install,
+    /// Only when an installed version is replaced.
+    Upgrade,
+}
+
+impl Occasion {
+    pub fn is_both(&self) -> bool {
+        matches!(self, Occasion::Both)
+    }
+
+    pub fn matches(self, upgrading: bool) -> bool {
+        match self {
+            Occasion::Both => true,
+            Occasion::Install => !upgrading,
+            Occasion::Upgrade => upgrading,
+        }
+    }
+}
+
 /// A program that runs as part of the installation.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Command {
     pub run: Run,
+    /// When it runs.
+    #[serde(default, skip_serializing_if = "Occasion::is_both")]
+    pub on: Occasion,
     /// Run before any file is copied instead of afterwards.
     #[serde(default, skip_serializing_if = "is_false")]
     pub before: bool,

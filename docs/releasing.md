@@ -29,10 +29,10 @@ builds these programs as well and exchanges the ones for Linux for them, after e
 
 ## Signatures and updates
 
-Both are prepared but switched off, because they need secrets that only the owner has.
+Updates switch on as soon as the key exists; signatures still need the certificate secrets of the owner.
 
 - **Signatures:** add `[signing]` to `setup/installwerk.toml` and store the certificate as secret of the
   repository. The packages are put together on Linux, so the program for signing has to run there.
-- **Updates:** `installwerk key setup` creates the key. Add `updates = "manual"` to `[publish]`, store the
-  contents of the key file as the secret `INSTALLWERK_KEY`, and pass it on to the step that runs
-  `installwerk build setup`.
+- **Updates:** `installwerk key setup` creates the key. Store the contents of the key file as the secret
+  `INSTALLWERK_KEY`. The release workflow imports it, switches updates to `"manual"` and uploads the
+  `.update.json` feed together with the installers. Without the secret, updates stay off.

@@ -10,6 +10,8 @@ repository.workspace = true
 [dependencies]
 anyhow.workspace = true
 clap = { version = "4", features = ["derive"] }
+clap_complete = "4"
+clap_mangen = "0.2"
 installwerk-builder.workspace = true
 installwerk-core.workspace = true
 serde_json.workspace = true

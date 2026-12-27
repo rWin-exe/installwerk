@@ -224,6 +224,7 @@ pub fn label(path: &str) -> &'static str {
             "value" => t("Value"),
             "program" => t("Program"),
             "run" => t("Program"),
+            "on" => t("When"),
             "moment" => t("Moment"),
             "optional" => t("May fail"),
             "theme" => t("Light or dark"),

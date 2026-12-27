@@ -8,7 +8,7 @@ repository page. The report is then visible only to the maintainers.
 Helpful details are the version, the operating system, the steps to reproduce the problem and what an
 attacker could achieve with it.
 
-Until version 1.0 only the latest release receives security fixes.
+Only the latest release receives security fixes.
 
 ## What Installwerk takes care of
 

@@ -115,7 +115,7 @@ steht in `/var/log/daemon.log` oder `/var/log/messages`.
   pkg = ["ffmpeg"]
   ```
 
-- **Updates:** Installierte Programme können sich [selbst aktualisieren](../publishing.md#updates) (englisch), wenn sie
+- **Updates:** Installierte Programme können sich [selbst aktualisieren](veroeffentlichen.md#aktualisierungen), wenn sie
   mit dem Installer installiert wurden. Pakete ersetzt man mit `pkg`.
 
 ## Älteste Version
