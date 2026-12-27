@@ -2,7 +2,7 @@
 
 All notable changes are listed here. The project follows [Semantic Versioning](https://semver.org).
 
-## Unreleased
+## 1.3.0 – 27 December 2026
 
 - File types and link schemes are written into the Info.plist of macOS application bundles. Signed bundles keep
   their signature and get a warning instead.
