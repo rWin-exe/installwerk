@@ -10,6 +10,8 @@ All notable changes are listed here. The project follows [Semantic Versioning](h
 - Packages for Slackware name everything that the program needs and that is not installed, because its package manager
   does not know any dependencies.
 - Installwerk itself is available as a package for these systems as well.
+- Requirements of RPM packages can name alternatives, such as `(python3-pillow or python3-Pillow)`, because Fedora and
+  openSUSE do not always agree on a name.
 
 ## 1.3.1 – 28 December 2026
 

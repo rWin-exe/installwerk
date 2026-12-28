@@ -339,9 +339,15 @@ fn header(
     if let Some(glibc) = &m.requirements.glibc {
         needs.push((format!("libc.so.6(GLIBC_{glibc})(64bit)"), "", 0));
     }
+    // `(a or b)`: distributions do not always have the same name for a package.
+    let (several, wanted): (Vec<&String>, _) = wanted.iter().partition(|text| text.starts_with('('));
+    if !several.is_empty() {
+        needs.push(("rpmlib(RichDependencies)".into(), "4.12.0-1", FEATURE));
+    }
+    needs.extend(several.into_iter().map(|text| (text.clone(), "", 0)));
     // Every package of this kind tells which libraries it contains.
     needs.extend(package.needs.libraries.iter().map(|library| (format!("{library}()(64bit)"), "", 0)));
-    for wanted in wanted.iter().map(|text| super::wanted(text)) {
+    for wanted in wanted.into_iter().map(|text| super::wanted(text)) {
         let (relation, version) = wanted.relation.unwrap_or_default();
         let relation = match relation {
             ">=" => 4 | 8,

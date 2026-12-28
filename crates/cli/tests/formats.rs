@@ -115,7 +115,7 @@ const SETTINGS: &str = "[environment]\ncommands = [\"notes\"]\nvariables = { ACM
     [[services]]\nname = \"acme-sync\"\nprogram = \"notes\"\n\n\
     [[commands]]\nrun = \"notes\"\nargs = [\"--set-up\"]\n\
     undo = { run = \"notes\", args = [\"--delete-data={delete_settings}\"] }\n\n\
-    [requirements]\nglibc = \"2.28\"\nfreebsd = \"14.3\"\ndeb = [\"ffmpeg\"]\nrpm = [\"ffmpeg >= 6\"]\n\
+    [requirements]\nglibc = \"2.28\"\nfreebsd = \"14.3\"\ndeb = [\"ffmpeg\"]\nrpm = [\"ffmpeg >= 6\", \"(a >= 1 or b)\"]\n\
     pacman = [\"ffmpeg>=6\"]\nxbps = [\"ffmpeg\"]\neopkg = [\"ffmpeg >= 6\"]\npisi = [\"ffmpeg >= 6\"]\n\
     gpkg = [\"media-video/ffmpeg >= 6\"]\nslackware = [\"ffmpeg\"]\napk = [\"ffmpeg\"]\npkg = [\"ffmpeg\"]\n";
 
@@ -171,7 +171,7 @@ fn rpm_packages_are_complete() {
         "acme-notes Acme x86_64 Writes notes"
     );
     let needs = query(&["--requires"]);
-    assert!(needs.contains("ffmpeg >= 6") && needs.contains("libc.so.6(GLIBC_2.28)(64bit)"), "{needs}");
+    check_text(&needs, &["ffmpeg >= 6\n", "libc.so.6(GLIBC_2.28)(64bit)\n", "\n(a >= 1 or b)\n"]);
     if cfg!(target_os = "linux") {
         assert!(needs.contains("libgcc_s.so.1()(64bit)"), "{needs}");
     }

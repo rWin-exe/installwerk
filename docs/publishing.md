@@ -54,6 +54,9 @@ rpm = ["ffmpeg >= 6"]
 pacman = ["ffmpeg"]
 ```
 
+Fedora and openSUSE get the same file, but some packages have different names there. Such a choice is written in
+brackets: `rpm = ["(python3-pillow or python3-Pillow)"]`. For Debian, it is `deb = ["pkexec | policykit-1"]`.
+
 **Versions.** `2.0.0-beta.1` is older than `2.0.0` for every package manager. Some of them do not allow such a name, so
 it is written differently in their packages, for example `2.0.0_beta1`.
 
