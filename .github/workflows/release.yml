@@ -119,6 +119,8 @@ jobs:
           version=$(grep -m1 '^version' Cargo.toml | cut -d'"' -f2)
           echo "INSTALLWERK_VERSION=$version" >> "$GITHUB_ENV"
       - run: cargo run -q -p installwerk-builder --example prepare -- programs runtimes "$INSTALLWERK_VERSION"
+      # This has to be finished before the key is there: every dependency can run code while it is being compiled.
+      - run: cargo build -q --release -p installwerk
       # Signing still needs the certificate secrets of the owner; updates work as soon as the key secret is there.
       - name: Build Installwerk
         env:
@@ -126,18 +128,18 @@ jobs:
         run: |
           if [ -n "$INSTALLWERK_KEY" ]; then
             printf '%s\n' "$INSTALLWERK_KEY" > "$RUNNER_TEMP/installwerk-key.txt"
-            cargo run -q --release -p installwerk -- key setup --import "$RUNNER_TEMP/installwerk-key.txt"
+            target/release/installwerk key setup --import "$RUNNER_TEMP/installwerk-key.txt"
             rm -f "$RUNNER_TEMP/installwerk-key.txt"
             sed -i '/^\[publish\]/a updates = "manual"' setup/installwerk.toml
           fi
-          cargo run -q --release -p installwerk -- build setup
+          target/release/installwerk build setup
       # Alpine Linux has a C library of its own, so its packages contain programs that were built for it.
       - run: |
           for processor in x64 arm64; do
             rm -r "setup/dist/linux-$processor"
             mv "setup/dist/alpine-$processor" "setup/dist/linux-$processor"
           done
-          cargo run -q --release -p installwerk -- build setup --target linux-x64 --target linux-arm64 --format apk
+          target/release/installwerk build setup --target linux-x64 --target linux-arm64 --format apk
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: installwerk

@@ -26,6 +26,8 @@ All notable changes are listed here. The project follows [Semantic Versioning](h
   `installwerk completions`, it no longer fails if only the beginning of the output is read.
 - `zbus`, which the Studio and the installers for Linux use for screen readers, is updated to 5.19.1 because of
   [RUSTSEC-2026-0724](https://rustsec.org/advisories/RUSTSEC-2026-0724). They no longer contain `skrifa` twice.
+- The release workflow only has the secret `INSTALLWERK_KEY` after everything is compiled, so no dependency can read it
+  at that point.
 
 ## 1.3.0 – 27 December 2026
 
