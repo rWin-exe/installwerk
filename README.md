@@ -50,6 +50,9 @@ There is a package for the package manager of your system as well:
 | Arch Linux, Manjaro | `.pkg.tar.zst` | `sudo pacman -U installwerk-*.pkg.tar.zst` |
 | Void Linux | `.xbps` | `xbps-rindex -a installwerk-*.xbps`, then `sudo xbps-install -R . installwerk` |
 | Solus | `.eopkg` | `sudo eopkg install installwerk-*.eopkg` |
+| PisiLinux | `.pisi` | `sudo pisi install installwerk-*.pisi` |
+| Gentoo | `.gpkg.tar` | [three commands](docs/publishing.md#gentoo) |
+| Slackware | `.txz` | as `root`: `upgradepkg --install-new installwerk-*.txz` |
 | Alpine Linux | `.apk` | `sudo apk add --allow-untrusted ./installwerk-*.apk` |
 | FreeBSD | `.pkg` | as `root`: `pkg install ./installwerk-*.pkg` |
 
@@ -82,7 +85,7 @@ installwerk build
 The result is a finished installer for every system: a modern wizard in light and dark, a clean
 uninstaller, upgrades in place, a silent mode for automation, and a text mode for servers. The same
 project also becomes a portable archive, a disk image for macOS, and packages for Debian, Fedora, Arch Linux, Void
-Linux, Solus, Alpine Linux and [FreeBSD](docs/freebsd.md).
+Linux, Solus, PisiLinux, Gentoo, Slackware, Alpine Linux and [FreeBSD](docs/freebsd.md).
 
 <p align="center">
   <img src="docs/images/wizard-light-en.png" width="49%" alt="Choosing the installation folder, light theme">

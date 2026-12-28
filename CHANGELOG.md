@@ -2,6 +2,15 @@
 
 All notable changes are listed here. The project follows [Semantic Versioning](https://semver.org).
 
+## 1.4.0 – 28 December 2026
+
+- **Packages for three more distributions:** PisiLinux (`pisi`), Gentoo (`gpkg`) and Slackware (`slackware`). Like all
+  others, they are written without any tools of these systems, bring services along, keep changed settings and tell
+  new installations from upgrades. [What is different there](docs/publishing.md#packages).
+- Packages for Slackware name everything that the program needs and that is not installed, because its package manager
+  does not know any dependencies.
+- Installwerk itself is available as a package for these systems as well.
+
 ## 1.3.1 – 28 December 2026
 
 - Installwerk looks for new versions of itself once a day and offers them in a window. Nothing is installed without

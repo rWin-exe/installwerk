@@ -131,6 +131,15 @@ fn german_notation(text: &str) -> &str {
         "Only for `pacman`. The common libraries that your programs use are found automatically." => {
             "Nur für `pacman`. Die üblichen Bibliotheken, die deine Programme benutzen, werden automatisch gefunden."
         }
+        "Only for `gpkg`. The common libraries that your programs use are found automatically." => {
+            "Nur für `gpkg`. Die üblichen Bibliotheken, die deine Programme benutzen, werden automatisch gefunden."
+        }
+        "Only for `pisi`. The common libraries that your programs use are found automatically." => {
+            "Nur für `pisi`. Die üblichen Bibliotheken, die deine Programme benutzen, werden automatisch gefunden."
+        }
+        "Only for `slackware`, which installs nothing by itself. The package names those that are missing, and also the libraries that your programs use." => {
+            "Nur für `slackware`, das nichts von selbst mitinstalliert. Das Paket nennt die fehlenden, ebenso Bibliotheken, die deine Programme benutzen."
+        }
         "Only for `pkg`. The libraries that your programs use are found automatically." => {
             "Nur für `pkg`. Die Bibliotheken, die deine Programme benutzen, werden automatisch gefunden."
         }

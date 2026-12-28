@@ -27,7 +27,7 @@ package() {
   echo "| $1 | [Package]($folder/$2)$arm | $4 |"
 }
 name=installwerk-$version
-# Solus counts releases besides the version: 1.4.0 is number 1004000.
+# Solus and PisiLinux count releases besides the version: 1.4.0 is number 1004000.
 number=$(echo "$version" | awk -F. '{ print $1 * 1000000 + $2 * 1000 + $3 }')
 package "Debian, Ubuntu, Linux Mint" "installwerk_${version}_amd64.deb" "installwerk_${version}_arm64.deb" \
   '`sudo apt install ./installwerk_*.deb`'
@@ -39,6 +39,10 @@ package "Arch Linux, Manjaro" "$name-1-x86_64.pkg.tar.zst" "$name-1-aarch64.pkg.
 package "Void Linux" "${name}_1.x86_64.xbps" "${name}_1.aarch64.xbps" \
   '`xbps-rindex -a installwerk-*.xbps`, then `sudo xbps-install -R . installwerk`'
 package "Solus" "$name-$number-1-x86_64.eopkg" "" '`sudo eopkg install installwerk-*.eopkg`'
+package "PisiLinux" "$name-$number-p2-x86_64.pisi" "" '`sudo pisi install installwerk-*.pisi`'
+package "Gentoo" "$name-1.gpkg.tar" "$name-2.gpkg.tar" "[three commands]($2/blob/v$version/docs/publishing.md#gentoo)"
+package "Slackware" "$name-x86_64-1.txz" "$name-aarch64-1.txz" \
+  'as `root`: `upgradepkg --install-new installwerk-*.txz`'
 package "Alpine Linux" "$name-r0.x86_64.apk" "$name-r0.aarch64.apk" \
   '`sudo apk add --allow-untrusted ./installwerk-*.apk`'
 package "FreeBSD" "$name-freebsd-x64.pkg" "$name-freebsd-arm64.pkg" 'as `root`: `pkg install ./installwerk-*.pkg`'

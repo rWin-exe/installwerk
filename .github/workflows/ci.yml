@@ -93,7 +93,8 @@ jobs:
           cargo run -q -p installwerk -- build examples/notes
           --target windows-x64 --target windows-arm64 --target macos --target linux-x64 --target linux-arm64
           --target freebsd-x64 --target freebsd-arm64 --format installer --format portable --format dmg
-          --format deb --format rpm --format pacman --format xbps --format eopkg --format apk --format pkg
+          --format deb --format rpm --format pacman --format xbps --format eopkg --format pisi --format gpkg
+          --format slackware --format apk --format pkg
       # How the disk image looks can only be seen on a Mac.
       - if: matrix.os == 'macos-latest'
         continue-on-error: true
@@ -136,7 +137,7 @@ jobs:
           name: installers-ubuntu-latest
           path: packages
       - run: |
-          for file in packages/*_amd64.deb packages/*x86_64.*; do
+          for file in packages/*_amd64.deb packages/*x86_64.* packages/*-1.gpkg.tar packages/*x86_64-1.txz; do
             sh .github/packages.sh "$file" acme-notes /opt/acme-notes/notes
           done
 

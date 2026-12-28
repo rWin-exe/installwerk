@@ -1,8 +1,8 @@
-//! Packages for Solus.
+//! Packages for PisiLinux, and for Solus, whose package manager was once made from the other one.
 
 use super::{
-    Node, Package, arch, checksum, libraries, license, publisher, size_of_node, tar::Tar, text_file, version,
-    wanted, xz,
+    Node, Package, Scripts, arch, checksum, libraries, license, predecessor, publisher, size_of_node,
+    tar::Tar, text_file, version, wanted, xz,
 };
 use crate::{compile::Compiled, project::Format, zip::Zip};
 use anyhow::Result;
@@ -14,11 +14,12 @@ pub fn write(
     path: &Path,
     compiled: &Compiled,
     target: Platform,
+    format: Format,
     wanted: &[String],
     small: bool,
     progress: &mut dyn FnMut(u64, u64),
 ) -> Result<()> {
-    let mut package = Package::new(compiled, Format::Eopkg)?;
+    let mut package = Package::new(compiled, format)?;
     // Folders only exist together with files, so one without contents gets a file that says so.
     for folder in package.tree.empty_folders() {
         package.tree.add(&format!("{folder}/.empty"), text_file(String::new(), false));
@@ -34,18 +35,44 @@ pub fn write(
     }
     let contents = tar.finish()?.finish()?;
     let mut zip = Zip::new(File::create(path)?);
-    zip.file("metadata.xml", description(&package, compiled, target, wanted, total).as_bytes(), false)?;
+    let own = if format == Format::Pisi {
+        let mut list = String::new();
+        for (i, (kind, text)) in scripts(&package).into_iter().enumerate() {
+            zip.file(&format!("comar/{i}.py"), text.as_bytes(), false)?;
+            let _ = write!(list, "<COMAR script=\"{i}.py\"{kind}</COMAR>");
+        }
+        Own {
+            system: "<Distribution>PisiLinux</Distribution><DistributionRelease>2.0</DistributionRelease>",
+            scripts: if list.is_empty() { list } else { format!("<Provides>{list}</Provides>") },
+            hash: format!("<InstallTarHash>{}</InstallTarHash>", hex(&Sha1::digest(&contents))),
+        }
+    } else {
+        let system = "<Distribution>Solus</Distribution><DistributionRelease>1</DistributionRelease>";
+        Own { system, ..Own::default() }
+    };
+    let about = description(&package, compiled, (target, format), wanted, total, &own);
+    zip.file("metadata.xml", about.as_bytes(), false)?;
     zip.file("files.xml", files(&package)?.as_bytes(), false)?;
     zip.file("install.tar.xz", &contents, false)?;
     Ok(zip.finish()?.sync_all()?)
 }
 
+/// What only one of the two systems wants to know.
+#[derive(Default)]
+struct Own {
+    system: &'static str,
+    /// Solus did away with scripts.
+    scripts: String,
+    hash: String,
+}
+
 fn description(
     package: &Package,
     compiled: &Compiled,
-    target: Platform,
+    (target, format): (Platform, Format),
     needs: &[String],
     size: u64,
+    own: &Own,
 ) -> String {
     let m = &compiled.manifest;
     let (name, version) = (&package.name, &package.version);
@@ -60,8 +87,7 @@ fn description(
     let mut depends: Vec<(String, String)> = Vec::new();
     depends.extend(m.requirements.glibc.iter().map(|v| ("glibc".into(), format!(" versionFrom=\"{v}\""))));
     for library in &package.needs.libraries {
-        let found =
-            libraries::package_of(library, Format::Eopkg).map(|name| (name.to_owned(), String::new()));
+        let found = libraries::package_of(library, format).map(|name| (name.to_owned(), String::new()));
         depends.extend(found.filter(|new| !depends.contains(new)));
     }
     for wanted in needs.iter().map(|text| wanted(text)) {
@@ -82,18 +108,20 @@ fn description(
     format!(
         "<PISI>{source}<Package><Name>{name}</Name>\
          <Summary xml:lang=\"en\">{}</Summary><Description xml:lang=\"en\">{}</Description>\
-         <PartOf>desktop</PartOf><License>{}</License>{depends}\
+         <PartOf>desktop</PartOf><License>{}</License>{depends}{}\
          <History><Update release=\"{}\"><Date>2026-01-01</Date><Version>{version}</Version>\
          <Comment>{}</Comment>{packager}</Update></History>\
-         <Distribution>Solus</Distribution><DistributionRelease>1</DistributionRelease>\
-         <Architecture>{}</Architecture><InstalledSize>{size}</InstalledSize>\
+         {}<Architecture>{}</Architecture><InstalledSize>{size}</InstalledSize>{}\
          <PackageFormat>1.2</PackageFormat>{source}</Package></PISI>\n",
         escape_xml(&package.summary),
         escape_xml(package.about()),
         license(m).unwrap_or("Unspecified"),
+        own.scripts,
         version::release(&m.app.version),
         escape_xml(&m.app.version),
-        arch(target, Format::Eopkg),
+        own.system,
+        arch(target, format),
+        own.hash,
     )
 }
 
@@ -122,4 +150,90 @@ fn files(package: &Package) -> Result<String> {
         );
     }
     Ok(out + "</Files>\n")
+}
+
+/// A text in the notation of Python.
+pub fn python(text: &str) -> String {
+    format!("\"{}\"", text.replace('\\', "\\\\").replace('"', "\\\"").replace('\n', "\\n"))
+}
+
+/// What PisiLinux runs itself. In front of each program is what it is good for, as the rest of an XML tag.
+fn scripts(package: &Package) -> Vec<(String, String)> {
+    let Scripts { after_install, before_remove, services, .. } = &package.scripts;
+    let service =
+        |(name, text): &(String, String)| (format!(" name=\"{name}\">System.Service"), text.clone());
+    let mut all: Vec<_> = services.iter().map(service).collect();
+    if after_install.is_empty() && before_remove.is_empty() {
+        return all;
+    }
+    let old = predecessor(&package.name);
+    // Any file that belongs to the program and not to its user.
+    let files = package.tree.nodes.iter().filter(|(_, node)| matches!(node, Node::File { .. }));
+    let mut files = files.map(|(path, _)| path).filter(|path| !package.tree.settings.contains(path));
+    let file = files.find(|path| package.owns(path)).map_or("", String::as_str);
+    let names: String = services.iter().map(|(name, _)| format!("{}, ", python(name))).collect();
+    let text = format!(
+        r#"# -*- coding: utf-8 -*-
+import os
+import subprocess
+
+OLD = "{old}"
+
+
+def run(commands):
+    with open(os.devnull) as nothing:
+        if subprocess.call(["/bin/sh", "-ec", commands], stdin=nothing):
+            raise Exception({failed})
+
+
+def remember(version):
+    with open(OLD, "w") as note:
+        note.write(version)
+
+
+def postInstall(fromVersion, fromRelease, toVersion, toRelease):
+    # There is no version if the same one is installed once more.
+    if fromVersion:
+        remember(fromVersion)
+    try:
+        run({after})
+    finally:
+        if os.path.exists(OLD):
+            os.unlink(OLD)
+
+
+def preRemove():
+    for service in ({names}):
+        try:
+            call(service, "System.Service", "stop")
+        except Exception:
+            pass
+
+
+def postRemove():
+    # An upgrade does this as well, but before it touches the files.
+    if os.path.exists({file}):
+        remember({version})
+    else:
+        run({remove})
+"#,
+        failed = python(&format!("a command of {} has failed", package.name)),
+        after = python(after_install),
+        file = python(&format!("/{file}")),
+        version = python(&package.version),
+        remove = python(before_remove),
+    );
+    // The services have to be known before a command can start them.
+    all.push((">System.Package".to_owned(), text));
+    all
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn texts_survive_python() {
+        assert_eq!(python("a \"b\" \\n\nc"), r#""a \"b\" \\n\nc""#);
+    }
 }

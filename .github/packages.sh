@@ -6,6 +6,7 @@ folder=$(realpath "$(dirname "$1")")
 file=$(basename "$1")
 name=$2
 command=$3
+volumes=
 
 case "$file" in
 *.deb)
@@ -35,6 +36,26 @@ case "$file" in
   install="eopkg update-repo && eopkg install -y $file && eopkg check $name"
   remove="eopkg remove -y $name"
   ;;
+*.pisi)
+  image=pisilinux/chroot:base
+  # A service runs the scripts of packages, and nobody else has started it here.
+  install="mkdir -p /run/dbus /run/lock/subsys /run/lock/files.ldb && dbus-uuidgen --ensure && dbus-daemon --system"
+  install="$install && pisi install -y $file && pisi check $name"
+  remove="pisi remove -y $name"
+  ;;
+*.gpkg.tar)
+  image=gentoo/stage3:latest
+  # The recipes for all other packages are in an image of their own, which is the same for every processor.
+  volumes="--volumes-from $(docker create --platform linux/amd64 gentoo/portage:latest)"
+  place=/var/cache/binpkgs/app-misc/$name
+  install="install -Dt $place $file && emaint binhost --fix && emerge --quiet --usepkgonly app-misc/$name"
+  remove="CLEAN_DELAY=0 emerge --quiet --unmerge app-misc/$name"
+  ;;
+*.txz)
+  image=aclemons/slackware:current
+  install="upgradepkg --install-new $file"
+  remove="removepkg $name"
+  ;;
 *.apk)
   image=alpine:latest
   install="apk verify --allow-untrusted $file && apk add --allow-untrusted ./$file"
@@ -48,7 +69,7 @@ esac
 
 echo "$file in $image"
 # Without a language, the package manager of Solus stops at the first character that is not English.
-docker run --rm -e LC_ALL=C.UTF-8 -v "$folder:/packages:ro" -v "$PWD:/source:ro" -w /packages "$image" sh -ec "
+docker run --rm -e LC_ALL=C.UTF-8 -v "$folder:/packages:ro" -v "$PWD:/source:ro" $volumes -w /packages "$image" sh -ec "
   $install
   $command
   $remove

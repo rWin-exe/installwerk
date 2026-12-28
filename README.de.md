@@ -51,6 +51,9 @@ Auch für die Paketverwaltung deines Systems gibt es ein Paket:
 | Arch Linux, Manjaro | `.pkg.tar.zst` | `sudo pacman -U installwerk-*.pkg.tar.zst` |
 | Void Linux | `.xbps` | `xbps-rindex -a installwerk-*.xbps`, danach `sudo xbps-install -R . installwerk` |
 | Solus | `.eopkg` | `sudo eopkg install installwerk-*.eopkg` |
+| PisiLinux | `.pisi` | `sudo pisi install installwerk-*.pisi` |
+| Gentoo | `.gpkg.tar` | [drei Befehle](docs/de/veroeffentlichen.md#gentoo) |
+| Slackware | `.txz` | als `root`: `upgradepkg --install-new installwerk-*.txz` |
 | Alpine Linux | `.apk` | `sudo apk add --allow-untrusted ./installwerk-*.apk` |
 | FreeBSD | `.pkg` | als `root`: `pkg install ./installwerk-*.pkg` |
 
@@ -83,8 +86,8 @@ installwerk build
 Heraus kommt ein fertiger Installer für jedes System: ein moderner Assistent in Hell und Dunkel, eine
 saubere Deinstallation, Aktualisierung über die alte Version, ein stiller Modus für die Automatisierung
 und ein Textmodus für Server. Aus demselben Projekt entstehen auch ein portables Archiv, ein Disk-Image
-für macOS und Pakete für Debian, Fedora, Arch Linux, Void Linux, Solus, Alpine Linux und
-[FreeBSD](docs/de/freebsd.md).
+für macOS und Pakete für Debian, Fedora, Arch Linux, Void Linux, Solus, PisiLinux, Gentoo, Slackware, Alpine Linux
+und [FreeBSD](docs/de/freebsd.md).
 
 <p align="center">
   <img src="docs/images/wizard-light-de.png" width="49%" alt="Auswahl des Installationsordners, helle Darstellung">

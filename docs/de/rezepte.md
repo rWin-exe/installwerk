@@ -223,7 +223,7 @@ version = "{env:VERSION}"
 ```toml
 [build]
 targets = ["linux-x64", "freebsd-x64"]
-formats = ["installer", "deb", "rpm", "pacman", "xbps", "eopkg", "pkg"]
+formats = ["installer", "deb", "rpm", "pacman", "xbps", "eopkg", "pisi", "gpkg", "slackware", "pkg"]
 ```
 
 [Welches Paket für wen ist](veroeffentlichen.md#pakete) und wie man es installiert.

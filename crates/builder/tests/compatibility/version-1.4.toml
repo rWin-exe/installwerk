@@ -1,0 +1,22 @@
+# A project from the time of version 1.4 that uses every setting that was new then. It must keep working, so this file
+# is never changed; settings of later versions belong into a file of their own.
+
+[app]
+id = "acme.packages"
+name = "Packages"
+version = "1.4.0"
+publisher = "Acme"
+main = "tool"
+
+[[files]]
+from = "dist"
+exclude = ["server.json"]
+
+[requirements]
+pisi = ["ffmpeg >= 6"]
+gpkg = ["media-video/ffmpeg >= 6"]
+slackware = ["ffmpeg"]
+
+[build]
+formats = ["installer", "pisi", "gpkg", "slackware"]
+targets = ["linux-x64", "linux-arm64"]

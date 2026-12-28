@@ -195,9 +195,12 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { os: ubuntu-latest, files: files/*_amd64.deb files/*x86_64.* }
-          # Solus does not know these processors, and there is no image of Arch Linux for them.
-          - { os: ubuntu-24.04-arm, files: files/*_arm64.deb files/*aarch64.rpm files/*aarch64.xbps files/*aarch64.apk }
+          - { os: ubuntu-latest, files: files/*_amd64.deb files/*x86_64.* files/*-1.gpkg.tar files/*x86_64-1.txz }
+          # Solus and PisiLinux do not know these processors, and there is no image of Arch Linux for them.
+          - os: ubuntu-24.04-arm
+            files: >-
+              files/*_arm64.deb files/*aarch64.rpm files/*aarch64.xbps files/*aarch64.apk files/*-2.gpkg.tar
+              files/*aarch64-1.txz
     runs-on: ${{ matrix.os }}
     env:
       # Without a screen, the Studio cannot do more than that.
