@@ -445,36 +445,53 @@ updates = \"manual\"
 /// Texts have different lengths in every language, and the preview begins right next to the form.
 #[test]
 fn nothing_is_wider_than_the_form() {
+    // Each language takes a while, so they are spread over the processors.
+    let threads = std::thread::available_parallelism().map_or(1, |n| n.get());
+    let languages = installwerk_studio::lang::LANGUAGES;
+    let wide: Vec<String> = std::thread::scope(|scope| {
+        let parts = languages.chunks(languages.len().div_ceil(threads));
+        let running: Vec<_> = parts.map(|part| scope.spawn(|| part.iter().flat_map(too_wide))).collect();
+        running.into_iter().flat_map(|thread| thread.join().unwrap().collect::<Vec<_>>()).collect()
+    });
+    assert!(wide.is_empty(), "{wide:#?}");
+}
+
+/// Everything in this language that reaches beyond the form.
+fn too_wide(&(language, _): &(&str, &str)) -> Vec<String> {
     let areas =
         [Area::App, Area::Files, Area::Installation, Area::Integration, Area::Appearance, Area::Build];
     let mut wide = Vec::new();
-    for (language, preview) in
-        [("en", "Page of the preview"), ("de", "Seite der Vorschau"), ("es", "Página de la vista previa")]
-    {
-        let mut desk = Desk::speaking(language, Some(EVERYTHING));
-        // The usual width, and one that only just leaves room for the preview.
-        for (width, area) in [1320.0, 1080.0].into_iter().flat_map(|w| areas.map(|a| (w, a))) {
-            desk.person.screen.resize(vec2(width, 5000.0), 1.0);
-            desk.person.view.editor().unwrap().show_area(area);
-            desk.think();
-            // The margins on both sides of the line between the form and the preview.
-            let edge = desk.person.find_control(preview).unwrap().bounds().unwrap().x0 - 18.0 - 28.0;
-            for node in &desk.person.nodes {
-                // A long text scrolls inside its field.
-                if node.role() == Role::TextRun {
-                    continue;
-                }
-                let name = node.label().or(node.value()).unwrap_or_default();
-                // The bar at the top belongs to both sides.
-                let across = |b: &Rect| b.y0 > 60.0 && b.x0 < edge && b.x1 > edge + 0.5;
-                if let Some(place) = node.bounds().filter(|b| !name.is_empty() && across(b)) {
-                    wide.push(format!(
-                        "{language} {width} {area:?}: \"{name}\" to {:.0}, not {edge:.0}",
-                        place.x1
-                    ));
-                }
+    let mut desk = Desk::speaking(language, Some(EVERYTHING));
+    let preview = installwerk_studio::lang::t("Page of the preview").to_owned();
+    // Only the places matter, and the tall windows would take long to draw.
+    desk.person.screen.paint = false;
+    // Right-to-left languages show a mirrored window; measure it as if it were not.
+    let mirrored = installwerk_core::lang::is_right_to_left(language);
+    // The usual width, and one that only just leaves room for the preview.
+    for (width, area) in [1320.0, 1080.0].into_iter().flat_map(|w| areas.map(|a| (w, a))) {
+        desk.person.screen.resize(vec2(width, 5000.0), 1.0);
+        desk.person.view.editor().unwrap().show_area(area);
+        desk.think();
+        let laid_out = |b: Rect| match mirrored {
+            true => Rect { x0: f64::from(width) - b.x1, x1: f64::from(width) - b.x0, ..b },
+            false => b,
+        };
+        // The margins on both sides of the line between the form and the preview.
+        let field = desk.person.find_control(&preview).unwrap().bounds().unwrap();
+        let edge = laid_out(field).x0 - 18.0 - 28.0;
+        for node in &desk.person.nodes {
+            // A long text scrolls inside its field.
+            if node.role() == Role::TextRun {
+                continue;
+            }
+            let name = node.label().or(node.value()).unwrap_or_default();
+            // The bar at the top belongs to both sides.
+            let across = |b: &Rect| b.y0 > 60.0 && b.x0 < edge && b.x1 > edge + 0.5;
+            if let Some(place) = node.bounds().map(laid_out).filter(|b| !name.is_empty() && across(b)) {
+                let end = place.x1;
+                wide.push(format!("{language} {width} {area:?}: \"{name}\" to {end:.0}, not {edge:.0}"));
             }
         }
     }
-    assert!(wide.is_empty(), "{wide:#?}");
+    wide
 }

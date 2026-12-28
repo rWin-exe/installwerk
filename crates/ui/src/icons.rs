@@ -1,5 +1,6 @@
 //! Simple line icons, drawn instead of loaded.
 
+use crate::mirror;
 use egui::{Color32, Painter, Pos2, Rect, Shape, Stroke, pos2};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -41,7 +42,13 @@ pub enum Icon {
 pub fn paint(painter: &Painter, icon: Icon, rect: Rect, color: Color32) {
     let scale = rect.width() / 24.0;
     let stroke = Stroke::new((1.8 * scale).max(1.0), color);
-    let p = |x: f32, y: f32| rect.min + egui::vec2(x, y) * scale;
+    // In a mirrored window, only arrows that point back or forth and lists turn around.
+    let turns = matches!(icon, Icon::Undo | Icon::Redo | Icon::Form);
+    let upright = !turns && mirror::is_right_to_left(painter.ctx());
+    let p = |x: f32, y: f32| {
+        let x = if upright { 24.0 - x } else { x };
+        rect.min + egui::vec2(x, y) * scale
+    };
     let line = |points: &[(f32, f32)]| {
         painter.add(Shape::line(points.iter().map(|&(x, y)| p(x, y)).collect(), stroke));
     };

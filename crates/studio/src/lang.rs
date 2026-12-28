@@ -31,16 +31,56 @@ macro_rules! languages {
 }
 
 languages! {
+    "id" "Bahasa Indonesia" "../lang/id.json",
+    "ms" "Bahasa Melayu" "../lang/ms.json",
+    "ca" "Català" "../lang/ca.json",
+    "cs" "Čeština" "../lang/cs.json",
+    "da" "Dansk" "../lang/da.json",
     "de" "Deutsch" "../lang/de.json",
+    "et" "Eesti" "../lang/et.json",
     "es" "Español" "../lang/es.json",
+    "fr" "Français" "../lang/fr.json",
+    "hr" "Hrvatski" "../lang/hr.json",
+    "it" "Italiano" "../lang/it.json",
+    "lv" "Latviešu" "../lang/lv.json",
+    "lt" "Lietuvių" "../lang/lt.json",
+    "hu" "Magyar" "../lang/hu.json",
+    "nl" "Nederlands" "../lang/nl.json",
+    "nb" "Norsk" "../lang/nb.json",
+    "pl" "Polski" "../lang/pl.json",
+    "pt-BR" "Português (Brasil)" "../lang/pt-BR.json",
+    "pt-PT" "Português (Portugal)" "../lang/pt-PT.json",
+    "ro" "Română" "../lang/ro.json",
+    "sk" "Slovenčina" "../lang/sk.json",
+    "sl" "Slovenščina" "../lang/sl.json",
+    "sr-Latn" "Srpski" "../lang/sr-Latn.json",
+    "fi" "Suomi" "../lang/fi.json",
+    "sv" "Svenska" "../lang/sv.json",
+    "vi" "Tiếng Việt" "../lang/vi.json",
+    "tr" "Türkçe" "../lang/tr.json",
+    "el" "Ελληνικά" "../lang/el.json",
+    "bg" "Български" "../lang/bg.json",
+    "ru" "Русский" "../lang/ru.json",
+    "sr" "Српски" "../lang/sr.json",
+    "uk" "Українська" "../lang/uk.json",
+    "he" "עברית" "../lang/he.json",
+    "ur" "اردو" "../lang/ur.json",
+    "ar" "العربية" "../lang/ar.json",
+    "fa" "فارسی" "../lang/fa.json",
+    "hi" "हिन्दी" "../lang/hi.json",
+    "bn" "বাংলা" "../lang/bn.json",
+    "th" "ไทย" "../lang/th.json",
+    "ja" "日本語" "../lang/ja.json",
+    "ko" "한국어" "../lang/ko.json",
+    "zh-CN" "简体中文" "../lang/zh-CN.json",
+    "zh-TW" "繁體中文" "../lang/zh-TW.json",
 }
 
 pub fn set(text: &str) {
-    let lower = text.to_ascii_lowercase();
-    let base = lower.split(['-', '_', '.', '@']).next().unwrap_or("en");
-    let chosen =
-        LANGUAGES.iter().find(|(code, _)| *code == lower || *code == base).map_or("en", |(code, _)| *code);
-    CODE.set(chosen);
+    // The same rules as in the installer; without a match the first one, which is English.
+    let offered: Vec<String> = LANGUAGES.iter().map(|(code, _)| (*code).to_owned()).collect();
+    let found = installwerk_core::lang::choose(&[text.to_owned()], &offered).unwrap_or("en");
+    CODE.set(LANGUAGES.iter().find(|(code, _)| *code == found).map_or("en", |(code, _)| *code));
 }
 
 pub fn code() -> &'static str {
@@ -136,6 +176,21 @@ mod tests {
         all.remove("{}");
         all.remove("");
         all
+    }
+
+    #[test]
+    fn the_studio_speaks_every_language_of_the_installer() {
+        let codes = |all: &[(&'static str, &str)]| all.iter().map(|(c, _)| *c).collect::<BTreeSet<_>>();
+        assert_eq!(codes(LANGUAGES), codes(installwerk_core::lang::LANGUAGES));
+    }
+
+    #[test]
+    fn the_language_of_the_computer_is_found() {
+        for (system, code) in [("de_AT.UTF-8", "de"), ("es", "es"), ("C", "en"), ("xx_XX", "en")] {
+            set(system);
+            assert_eq!(super::code(), code, "{system}");
+        }
+        set("en");
     }
 
     #[test]

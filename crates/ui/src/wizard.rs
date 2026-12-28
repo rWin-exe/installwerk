@@ -5,6 +5,7 @@ mod pages;
 use crate::{
     fonts::{self, SystemFonts, bold, regular},
     icons::Icon,
+    mirror,
     picture::Picture,
     shell::View,
     theme::{self, palette},
@@ -663,6 +664,8 @@ impl<H: Host> Wizard<H> {
 
 impl<H: Host> View for Wizard<H> {
     fn ui(&mut self, ui: &mut Ui) {
+        mirror::set(ui.ctx(), lang::is_right_to_left(&self.language.code));
+        self.system_fonts.prepare(ui.ctx());
         if self.page == Page::Progress
             && let Some(result) = self.host.work().result
         {

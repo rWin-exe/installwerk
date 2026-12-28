@@ -23,24 +23,45 @@ macro_rules! languages {
 
 languages! {
     "en" "English"
+    "id" "Bahasa Indonesia"
+    "ms" "Bahasa Melayu"
+    "ca" "Català"
     "cs" "Čeština"
     "da" "Dansk"
     "de" "Deutsch"
+    "et" "Eesti"
     "es" "Español"
     "fr" "Français"
+    "hr" "Hrvatski"
     "it" "Italiano"
+    "lv" "Latviešu"
+    "lt" "Lietuvių"
     "hu" "Magyar"
     "nl" "Nederlands"
     "nb" "Norsk"
     "pl" "Polski"
     "pt-BR" "Português (Brasil)"
+    "pt-PT" "Português (Portugal)"
     "ro" "Română"
+    "sk" "Slovenčina"
+    "sl" "Slovenščina"
+    "sr-Latn" "Srpski"
     "fi" "Suomi"
     "sv" "Svenska"
+    "vi" "Tiếng Việt"
     "tr" "Türkçe"
     "el" "Ελληνικά"
+    "bg" "Български"
     "ru" "Русский"
+    "sr" "Српски"
     "uk" "Українська"
+    "he" "עברית"
+    "ur" "اردو"
+    "ar" "العربية"
+    "fa" "فارسی"
+    "hi" "हिन्दी"
+    "bn" "বাংলা"
+    "th" "ไทย"
     "ja" "日本語"
     "ko" "한국어"
     "zh-CN" "简体中文"
@@ -287,6 +308,12 @@ impl Language {
     }
 }
 
+/// Whether the language is written from right to left.
+pub fn is_right_to_left(language: &str) -> bool {
+    let base = language.split(['-', '_']).next().unwrap_or_default();
+    ["ar", "fa", "he", "ur"].contains(&base)
+}
+
 /// `1.5 MB`, or `1,5 MB` where people write numbers with a comma.
 pub fn size(bytes: u64, language: &str) -> String {
     let base = language.split(['-', '_']).next().unwrap_or_default();
@@ -304,29 +331,45 @@ pub fn size(bytes: u64, language: &str) -> String {
         return format!("{:.0} {}", value.ceil(), units[unit]);
     }
     let text = format!("{value:.1} {}", units[unit]);
-    if ["", "en", "ja", "ko", "zh", "th", "he", "hi"].contains(&base) { text } else { text.replace('.', ",") }
+    const POINT: [&str; 12] = ["", "ar", "bn", "en", "fa", "he", "hi", "ja", "ko", "ms", "th", "ur"];
+    if POINT.contains(&base) || base == "zh" { text } else { text.replace('.', ",") }
 }
 
 pub fn is_known(code: &str) -> bool {
     index(code).is_some()
 }
 
+/// What a system says, such as `sr_RS.UTF-8@latin`, as a code of this project.
+fn usual(language: &str) -> String {
+    let (name, modifier) = match language.split_once('@') {
+        Some((name, modifier)) => (name, modifier),
+        None => (language, ""),
+    };
+    let name = name.split('.').next().unwrap_or_default().replace('_', "-");
+    let small = name.to_lowercase();
+    let part = |wanted: &str| small.split('-').skip(1).any(|part| part == wanted);
+    match small.split('-').next().unwrap_or_default() {
+        "zh" if ["hant", "tw", "hk", "mo"].iter().any(|p| part(p)) => "zh-TW".to_owned(),
+        "zh" => "zh-CN".to_owned(),
+        "no" | "nn" => "nb".to_owned(),
+        // Serbian is written in two alphabets, and Cyrillic is the official one.
+        "sr" if part("latn") || modifier == "latin" => "sr-Latn".to_owned(),
+        "sr" => "sr".to_owned(),
+        "sh" => "sr-Latn".to_owned(),
+        // The Portuguese of Africa and Asia is closer to the one of Portugal.
+        "pt" if ["ao", "cv", "gw", "mo", "mz", "st", "tl"].iter().any(|p| part(p)) => "pt-PT".to_owned(),
+        // Old codes that some systems still use.
+        "iw" => "he".to_owned(),
+        "in" => "id".to_owned(),
+        _ => name,
+    }
+}
+
 /// The first language the user prefers and the installer offers. Without a match the first one offered.
 pub fn choose<'a>(preferred: &[String], offered: &'a [String]) -> Option<&'a str> {
     let base = |s: &str| s.split(['-', '_']).next().unwrap_or_default().to_lowercase();
     let same = |a: &str, b: &str| a.replace('_', "-").eq_ignore_ascii_case(b);
-    // Where the name of the language alone does not say enough.
-    let usual = |code: &String| {
-        let small = code.replace('_', "-").to_lowercase();
-        let traditional = ["hant", "-tw", "-hk", "-mo"].iter().any(|part| small.contains(part));
-        match base(&small).as_str() {
-            "zh" if traditional => "zh-TW".to_owned(),
-            "zh" => "zh-CN".to_owned(),
-            "no" | "nn" => "nb".to_owned(),
-            _ => code.clone(),
-        }
-    };
-    let preferred: Vec<String> = preferred.iter().map(usual).collect();
+    let preferred: Vec<String> = preferred.iter().map(|p| usual(p)).collect();
     preferred
         .iter()
         .find_map(|p| {
@@ -357,6 +400,9 @@ mod tests {
             (4_200_000_000, "4.2 GB", "4,2 GB"),
         ] {
             assert_eq!((size(bytes, "en").as_str(), size(bytes, "de-AT").as_str()), (en, de));
+        }
+        for code in ["ar", "bn", "fa", "he", "hi", "ms", "th", "ur", "zh-TW"] {
+            assert_eq!(size(1_500_000, code), "1.5 MB", "{code}");
         }
     }
 
@@ -394,6 +440,20 @@ mod tests {
         assert_eq!(choose(&list(&["zh-Hant-TW"]), &offered), Some("zh-TW"));
         assert_eq!(choose(&list(&["zh"]), &offered), Some("zh-CN"));
         assert_eq!(choose(&list(&["nn_NO"]), &offered), Some("nb"));
+        let offered = list(&["en", "he", "id", "pt-BR", "pt-PT", "sr-Latn", "sr"]);
+        for (system, code) in [
+            ("iw_IL", "he"),
+            ("in_ID", "id"),
+            ("pt_PT.UTF-8", "pt-PT"),
+            ("pt-AO", "pt-PT"),
+            ("pt-BR", "pt-BR"),
+            ("sr_RS", "sr"),
+            ("sr-Cyrl-RS", "sr"),
+            ("sr_RS.UTF-8@latin", "sr-Latn"),
+            ("sr-Latn-ME", "sr-Latn"),
+        ] {
+            assert_eq!(choose(&list(&[system]), &offered), Some(code), "{system}");
+        }
     }
 
     /// A finished installer only has English built in and gets everything else from its package.

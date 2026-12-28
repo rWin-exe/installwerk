@@ -212,4 +212,4 @@ installer that was built on another system installs and uninstalls cleanly on Fr
 | Rights elevation is a target for attacks | Window and engine are separate processes; the engine checks the package again and trusts no writable folder |
 | System behaviour differs | Every feature is tested on the real system in CI, not only simulated |
 | The project grows too large | Size budget in CI, written list of things we do not do |
-| Right-to-left scripts | Not supported by the text layout yet; such languages are left out until they display correctly |
+| Right-to-left scripts | The text engine of egui cannot do them, so a documented copy of it can (`vendor/epaint`); tests fail if an update loses it |

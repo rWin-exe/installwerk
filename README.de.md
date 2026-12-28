@@ -99,7 +99,8 @@ und [FreeBSD](docs/de/freebsd.md).
 - **Für Einsteiger gemacht.** Programmordner auswählen, fertig. Fehler werden erklärt, und die meisten
   sind mit einem Klick behoben.
 - **Ein Projekt, vier Systeme.** Alles auf dem Rechner bauen, den du ohnehin hast.
-- **Überall zu Hause.** Der Assistent spricht 23 Sprachen und nimmt von selbst die des Computers.
+- **Überall zu Hause.** Assistent und Studio sprechen 44 Sprachen und nehmen von selbst die des Computers,
+  Arabisch, Persisch, Hebräisch und Urdu von rechts nach links mit gespiegeltem Fenster.
 - **Bis zum fertigen Download.** Signaturen mit jedem Zertifikat, Beschreibungen für Paketverwaltungen und
   Updates, die installierte Programme selbst laden, alles mit gewöhnlichem Webspace.
 - **Hinterlässt keine Reste.** Jede Änderung wird notiert, bevor sie passiert. Bricht eine Installation

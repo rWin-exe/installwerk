@@ -63,7 +63,9 @@ fn libraries(programs: &[&str]) -> BTreeMap<String, Library> {
                 }
             }
             let package = packages[&id];
-            if package["source"].is_null() {
+            // Libraries of the project itself need no mention; copies of other people's code in `vendor` do.
+            let own = package["source"].is_null();
+            if own && !Path::new(package["manifest_path"].as_str().unwrap()).components().any(vendored) {
                 continue;
             }
             // Names are enough; nobody asked for being written to.
@@ -84,6 +86,10 @@ fn libraries(programs: &[&str]) -> BTreeMap<String, Library> {
         }
     }
     all
+}
+
+fn vendored(part: std::path::Component) -> bool {
+    part.as_os_str() == "vendor"
 }
 
 /// The texts that belong to a library. If there is a choice, the shortest common licence is enough.

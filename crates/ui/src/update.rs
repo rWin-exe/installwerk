@@ -2,6 +2,7 @@
 
 use crate::{
     fonts::{self, SystemFonts, regular},
+    mirror,
     picture::Picture,
     shell::View,
     theme::{self, palette},
@@ -13,7 +14,7 @@ use egui::{
 };
 use installwerk_core::{
     Manifest, Text,
-    lang::{Language, Msg},
+    lang::{self, Language, Msg},
     manifest::Theme,
 };
 use std::sync::Arc;
@@ -60,7 +61,7 @@ pub struct Updater<H> {
     language: Language,
     icon: Option<Picture>,
     finished: bool,
-    _fonts: Arc<SystemFonts>,
+    system_fonts: Arc<SystemFonts>,
 }
 
 impl<H: Host> Updater<H> {
@@ -93,7 +94,7 @@ impl<H: Host> Updater<H> {
             news: News::default(),
             icon,
             finished: false,
-            _fonts: system_fonts,
+            system_fonts,
         }
     }
 
@@ -197,6 +198,8 @@ impl<H: Host> Updater<H> {
 
 impl<H: Host> View for Updater<H> {
     fn ui(&mut self, ui: &mut Ui) {
+        mirror::set(ui.ctx(), lang::is_right_to_left(&self.language.code));
+        self.system_fonts.prepare(ui.ctx());
         let state = self.host.state();
         if let State::Found(news) = &state {
             self.news = news.clone();

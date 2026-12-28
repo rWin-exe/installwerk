@@ -154,7 +154,7 @@ impl Editor {
         let file = folder.join(format!("{} key.txt", name.replace(['/', '\\', ':'], "-")));
         let result = keys::find(&public).and_then(|key| keys::export(&key, &name, &file));
         self.form.key_result = Some(match result {
-            Ok(()) => Ok(fill(t("The copy is in {}"), &[&file.display().to_string()])),
+            Ok(()) => Ok(fill(t("The copy is in {0}"), &[&file.display().to_string()])),
             Err(e) => Err(lang::failure(&e)),
         });
     }

@@ -862,8 +862,27 @@ pub fn apply(document: &mut Document, fix: &Fix) {
 
 /// Messages start with a small letter in the terminal and with a capital one here.
 pub fn capital(text: &str) -> String {
+    if starts_with_code(text) {
+        return text.to_owned();
+    }
+    // Turkish has an i with a dot and one without, and Dutch writes `ij` as one letter.
+    match (crate::lang::code(), text.strip_prefix('i'), text.strip_prefix("ij")) {
+        ("tr", Some(rest), _) => return format!("İ{rest}"),
+        ("nl", _, Some(rest)) => return format!("IJ{rest}"),
+        _ => {}
+    }
     let mut chars = text.chars();
     chars.next().map_or(String::new(), |c| c.to_uppercase().chain(chars).collect())
+}
+
+/// Names and settings keep their spelling, which some languages put first: `macOS`, `name = …`, `https://…`.
+fn starts_with_code(text: &str) -> bool {
+    let part_of_a_name = |c: char| c.is_ascii_alphanumeric() || "._-".contains(c);
+    let (word, rest) = text.split_at(text.find(|c| !part_of_a_name(c)).unwrap_or(text.len()));
+    let word = word.trim_end_matches(['.', '-']);
+    word.chars().skip(1).any(|c| c.is_ascii_uppercase() || c == '_' || c == '.')
+        || rest.trim_start().starts_with('=')
+        || rest.starts_with("://")
 }
 
 /// Splits like a terminal: spaces separate, quotes keep together.
@@ -875,6 +894,22 @@ fn join_arguments(list: &[String]) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn messages_start_with_the_capital_of_the_language() {
+        for (language, text, expected) in
+            [("en", "it is", "It is"), ("tr", "iyi", "İyi"), ("nl", "ijs", "IJs"), ("el", "ένα", "Ένα")]
+        {
+            crate::lang::set(language);
+            assert_eq!(capital(text), expected, "{language}");
+        }
+        crate::lang::set("en");
+        for code in
+            ["macOS is older", "name = \"x\" is missing", "https:// is needed", "environment.commands"]
+        {
+            assert_eq!(capital(code), code);
+        }
+    }
 
     #[test]
     fn arguments_are_written_as_in_a_terminal() {

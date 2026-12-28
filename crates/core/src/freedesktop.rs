@@ -208,7 +208,11 @@ fn localized(line: &mut dyn FnMut(&str, &str), key: &str, text: &Text) {
     line(key, text.get("en"));
     if let Text::PerLanguage(all) = text {
         for (code, value) in all.iter().filter(|(c, _)| *c != "en") {
-            line(&format!("{key}[{}]", code.replace('-', "_")), value);
+            let name = match code.as_str() {
+                "sr-Latn" => "sr@latin".to_owned(),
+                code => code.replace('-', "_"),
+            };
+            line(&format!("{key}[{name}]"), value);
         }
     }
 }
