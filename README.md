@@ -97,7 +97,7 @@ Linux, Solus, PisiLinux, Gentoo, Slackware, Alpine Linux and [FreeBSD](docs/free
 - **Made for beginners.** Point it at your program folder; mistakes are explained, and most of them are
   fixed with one click.
 - **One project, four systems.** Build everything on the computer you already have.
-- **At home everywhere.** The wizard speaks 23 languages and chooses the one of the computer.
+- **At home everywhere.** The wizard speaks 27 languages and chooses the one of the computer.
 - **Up to the finished download.** Signatures with any certificate, descriptions for package managers, and
   updates that installed programs load themselves, all with nothing but ordinary web space.
 - **Leaves no mess.** Every change is recorded before it is made. A cancelled installation is rolled

@@ -2,6 +2,11 @@
 
 All notable changes are listed here. The project follows [Semantic Versioning](https://semver.org).
 
+## Unreleased
+
+- The wizard speaks Indonesian, Vietnamese, Slovak and Bulgarian as well. Installers of projects that do not list
+  their `languages` offer them after the next build.
+
 ## 1.4.0 – 28 December 2026
 
 - **Packages for three more distributions:** PisiLinux (`pisi`), Gentoo (`gpkg`) and Slackware (`slackware`). Like all

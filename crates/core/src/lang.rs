@@ -23,6 +23,7 @@ macro_rules! languages {
 
 languages! {
     "en" "English"
+    "id" "Bahasa Indonesia"
     "cs" "Čeština"
     "da" "Dansk"
     "de" "Deutsch"
@@ -35,10 +36,13 @@ languages! {
     "pl" "Polski"
     "pt-BR" "Português (Brasil)"
     "ro" "Română"
+    "sk" "Slovenčina"
     "fi" "Suomi"
     "sv" "Svenska"
+    "vi" "Tiếng Việt"
     "tr" "Türkçe"
     "el" "Ελληνικά"
+    "bg" "Български"
     "ru" "Русский"
     "uk" "Українська"
     "ja" "日本語"
