@@ -114,3 +114,32 @@ fn an_installed_program_updates_itself() {
     assert_eq!(t.run(&maintenance, &["--silent"]), 0);
     assert!(!app.exists());
 }
+
+/// Packages for Alpine Linux contain other programs, so they are built in a second step.
+#[test]
+fn a_part_of_a_project_with_updates_can_be_built_alone() {
+    let t = Test::new("parts");
+    t.write("dist/notes.txt", "one");
+    let project = |formats: &str| {
+        format!(
+            "[app]\nid = \"{}\"\nname = \"Parts\"\nversion = \"1.0\"\n[[files]]\nfrom = \"dist\"\n\
+             [build]\ntargets = [\"linux-x64\", \"windows-x64\"]\nformats = [{formats}]\n\
+             [publish]\nurl = \"https://acme.example\"\nupdates = \"daily\"\nmanagers = [\"winget\"]\n",
+            t.id
+        )
+    };
+    t.write("installwerk.toml", &project("\"installer\", \"apk\""));
+    t.installwerk(&["key"]);
+    let text = t.installwerk(&["build", "--target", "linux-x64", "--format", "apk"]);
+    assert!(text.contains("parts-1.0-r0.x86_64.apk") && !text.contains("warning"), "{text}");
+
+    // The project as a whole does need the installer.
+    t.write("installwerk.toml", &project("\"apk\""));
+    t.installwerk(&["key"]);
+    let check = t.command(env!("CARGO_BIN_EXE_installwerk"), &["check"]);
+    let text = String::from_utf8_lossy(&check.stderr);
+    assert!(!check.status.success(), "{text}");
+    for part in ["updates need the installer", "WinGet needs the installer for Windows"] {
+        assert!(text.contains(part), "{text}");
+    }
+}

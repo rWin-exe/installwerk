@@ -12,6 +12,8 @@ All notable changes are listed here. The project follows [Semantic Versioning](h
 - Projects whose file types or links have no application bundle on macOS can be built again; there is only a hint. Signed
   applications that already contain them no longer get a warning.
 - The project only warns about file names that are really the same. Files with different endings are no problem.
+- A part of a project with updates can be built alone, for example packages for Alpine Linux in a second step. Without
+  that, the release workflow failed as soon as the secret `INSTALLWERK_KEY` was set.
 
 ## 1.3.0 – 27 December 2026
 

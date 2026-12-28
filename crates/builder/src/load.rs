@@ -23,6 +23,8 @@ pub struct Loaded {
     pub text: String,
     /// Puts the results into another folder than the project wants, for example to try something out.
     pub other_output: Option<PathBuf>,
+    /// Only a part of the project is built this time, so what it lacks may well be built at another time.
+    pub partial: bool,
 }
 
 impl Loaded {
@@ -42,7 +44,14 @@ impl Loaded {
             _ => PathBuf::from("."),
         };
         match parse(&text) {
-            Ok(project) => Ok(Loaded { project, folder, file: file.to_owned(), text, other_output: None }),
+            Ok(project) => Ok(Loaded {
+                project,
+                folder,
+                file: file.to_owned(),
+                text,
+                other_output: None,
+                partial: false,
+            }),
             Err(diagnostic) => Err(Problem { file: file.to_owned(), text, diagnostic: Box::new(diagnostic) }),
         }
     }
