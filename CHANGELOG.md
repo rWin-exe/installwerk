@@ -9,6 +9,8 @@ All notable changes are listed here. The project follows [Semantic Versioning](h
 - Commands with `on = "upgrade"` no longer run for a repair. A component or an option that is chosen later counts as a
   new installation for its commands.
 - Packages for Linux and FreeBSD respect `on` as well. Before, these commands ran every time.
+- Projects whose file types or links have no application bundle on macOS can be built again; there is only a hint. Signed
+  applications that already contain them no longer get a warning.
 
 ## 1.3.0 – 27 December 2026
 

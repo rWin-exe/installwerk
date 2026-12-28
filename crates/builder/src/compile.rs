@@ -909,16 +909,6 @@ impl Compiler<'_> {
                 format!("application/x-{}-{extension}", some(slug(&project.app.name), "file"))
             });
             let Some(target) = self.opener(m, &t.open_with, &main, &field) else { continue };
-            if self.target.os == Os::Macos && application_bundle(&target).is_none() {
-                self.messages.push(
-                    Diagnostic::hint(&field, say!("on macOS this needs an application bundle"))
-                        .help(say!("set the main program or open_with to the .app bundle"))
-                        .notation(say!(
-                            "write main = \"Notes.app\" in [app] or open_with = \"Notes.app\" here"
-                        )),
-                );
-                continue;
-            }
             m.file_types.push(manifest::FileType { extension, name: t.name.clone(), mime, target, when });
         }
         for (i, l) in project.links.iter().enumerate() {
@@ -947,16 +937,6 @@ impl Compiler<'_> {
                 );
             }
             let Some(target) = self.opener(m, &l.open_with, &main, &field) else { continue };
-            if self.target.os == Os::Macos && application_bundle(&target).is_none() {
-                self.messages.push(
-                    Diagnostic::hint(&field, say!("on macOS this needs an application bundle"))
-                        .help(say!("set the main program or open_with to the .app bundle"))
-                        .notation(say!(
-                            "write main = \"Notes.app\" in [app] or open_with = \"Notes.app\" here"
-                        )),
-                );
-                continue;
-            }
             m.url_schemes.push(manifest::UrlScheme { scheme, target, when });
         }
         for (i, command) in project.environment.commands.iter().enumerate() {
@@ -1150,61 +1130,45 @@ impl Compiler<'_> {
         }
         for (bundle, (types, schemes)) in bundles {
             let field = if types.is_empty() { "links" } else { "file_types" };
-            let lower = bundle.to_ascii_lowercase();
-            let signature = format!("{lower}/contents/_codesignature");
-            let signed = m.entries.iter().any(|e| {
-                let path = e.path.to_ascii_lowercase();
-                path == signature || path.starts_with(&format!("{signature}/"))
-            });
-            if signed {
-                self.messages.push(
-                    Diagnostic::warning(
-                        field,
-                        say!("the application bundle is signed, so its Info.plist was not changed"),
-                    )
-                    .help(say!(
-                        "add the file types and links to the application before signing it, or sign the application again after building"
-                    )),
-                );
-                continue;
-            }
-            let wanted = format!("{lower}/contents/info.plist");
-            let mut changed = false;
-            let mut failure = None;
-            for group in groups.iter_mut() {
-                for source in group.iter_mut().map(|(_, source)| source) {
-                    if source.name.to_ascii_lowercase() != wanted {
-                        continue;
+            let bundle = bundle.to_ascii_lowercase();
+            let signature = format!("{bundle}/contents/_codesignature");
+            let signed = m.entries.iter().any(|e| e.path.to_ascii_lowercase().starts_with(&signature));
+            let wanted = format!("{bundle}/contents/info.plist");
+            let mut problem = Some(
+                Diagnostic::warning(field, say!("the application bundle has no Contents/Info.plist"))
+                    .help(say!("build the application as a complete .app bundle")),
+            );
+            let sources = groups.iter_mut().flatten().map(|(_, source)| source);
+            for source in sources.filter(|s| s.name.to_ascii_lowercase() == wanted) {
+                let original = match &source.content {
+                    Content::File(path) => std::fs::read(path).map_err(anyhow::Error::from),
+                    Content::Bytes(bytes) => Ok(bytes.clone()),
+                };
+                let added = original.and_then(|o| crate::macos::add_metadata(&o, &m.app, &types, &schemes));
+                problem = match added {
+                    // The author has already taken care of everything.
+                    Ok(None) => None,
+                    Ok(Some(_)) if signed => Some(
+                        Diagnostic::warning(
+                            field,
+                            say!("the application bundle is signed, so its Info.plist was not changed"),
+                        )
+                        .help(say!("add the file types and links to the application before signing it")),
+                    ),
+                    Ok(Some(changed)) => {
+                        source.content = Content::Bytes(changed);
+                        None
                     }
-                    let original = match &source.content {
-                        Content::File(path) => std::fs::read(path).map_err(anyhow::Error::from),
-                        Content::Bytes(bytes) => Ok(bytes.clone()),
-                    };
-                    let result = original.and_then(|bytes| {
-                        let types: Vec<&manifest::FileType> = types.iter().collect();
-                        let schemes: Vec<&manifest::UrlScheme> = schemes.iter().collect();
-                        crate::macos::add_metadata(&bytes, &m.app, &types, &schemes)
-                    });
-                    match result {
-                        Ok(bytes) => {
-                            source.content = Content::Bytes(bytes);
-                            changed = true;
-                        }
-                        Err(e) => failure = Some(format!("{e:#}")),
-                    }
-                }
+                    Err(e) => Some(
+                        Diagnostic::warning(
+                            field,
+                            say!("the Info.plist of the application cannot be changed"),
+                        )
+                        .help(say!("{}", format!("{e:#}"))),
+                    ),
+                };
             }
-            if let Some(e) = failure {
-                self.messages.push(
-                    Diagnostic::error(field, say!("the Info.plist of the application cannot be changed"))
-                        .help(say!("{}", e)),
-                );
-            } else if !changed {
-                self.messages.push(
-                    Diagnostic::error(field, say!("the application bundle has no Contents/Info.plist"))
-                        .help(say!("build the application as a complete .app bundle")),
-                );
-            }
+            self.messages.extend(problem);
         }
     }
 
@@ -1216,6 +1180,9 @@ impl Compiler<'_> {
         main: &Option<String>,
         field: &str,
     ) -> Option<String> {
+        if self.target.os == Os::Macos {
+            return self.bundle(m, own, main, field);
+        }
         if let Some(own) = own {
             return self.program(m, own, &format!("{field}.open_with"));
         }
@@ -1227,6 +1194,29 @@ impl Compiler<'_> {
             );
         }
         main.clone()
+    }
+
+    /// On macOS, only applications can open files and links. Many projects have none, but are right for all other
+    /// systems, so that is no mistake.
+    fn bundle(
+        &mut self,
+        m: &Manifest,
+        own: &Option<PerSystem>,
+        main: &Option<String>,
+        field: &str,
+    ) -> Option<String> {
+        let count = self.messages.len();
+        let program = own.as_ref().map_or_else(|| main.clone(), |own| self.program(m, own, field));
+        self.messages.truncate(count);
+        let bundle = program.filter(|p| application_bundle(p).is_some());
+        if bundle.is_none() {
+            self.messages.push(
+                Diagnostic::hint(field, say!("on macOS this needs an application bundle"))
+                    .help(say!("set the main program or open_with to the .app bundle"))
+                    .notation(say!("add only = [\"windows\", \"linux\"] if they are not meant for macOS")),
+            );
+        }
+        bundle
     }
 
     /// A program of the project or, if there is none of that name, one of the system.
@@ -1709,6 +1699,32 @@ mod tests {
     }
 
     #[test]
+    fn file_types_and_links_never_stop_a_build_for_macos() {
+        let bundle = "main = \"Notes.app\"\n";
+        for (file, main, open_with, expected) in [
+            // The program is only there on other systems, or nobody has named one.
+            ("dist/notes", "main = \"notes\"\n", "open_with = \"viewer\"\n", "needs an application bundle"),
+            ("dist/notes", "", "", "needs an application bundle"),
+            ("dist/Notes.app/Contents/MacOS/Notes", bundle, "", "has no Contents/Info.plist"),
+            (
+                "dist/Notes.app/Contents/Info.plist",
+                bundle,
+                "",
+                "Info.plist of the application cannot be changed",
+            ),
+        ] {
+            for entry in
+                ["[[file_types]]\nextension = \"note\"\nname = \"Note\"\n", "[[links]]\nscheme = \"acme\"\n"]
+            {
+                let toml = format!("{APP}{main}[[files]]\nfrom = \"dist\"\n{entry}{open_with}");
+                let (compiled, messages) = run(&[file], &toml, "macos");
+                assert!(compiled.is_some(), "{toml}\n{messages:?}");
+                assert!(messages.iter().any(|m| m.message.to_string().contains(expected)), "{messages:?}");
+            }
+        }
+    }
+
+    #[test]
     fn macos_bundles_get_file_types_and_links() {
         let project = format!(
             "{APP}main = \"Notes.app\"\n[[files]]\nfrom = \"dist\"\n\
@@ -1769,10 +1785,14 @@ mod tests {
                 .is_some_and(|a| a.iter().any(|s| s.as_string() == Some("acme-notes")))
         }));
 
-        // A signed application bundle is left untouched, with a warning.
+        // A signed application bundle is left untouched. There is only a warning if it lacks something.
         let signed = dir.path().join("dist/Notes.app/Contents/_CodeSignature/CodeResources");
         fs::create_dir_all(signed.parent().unwrap()).unwrap();
         fs::write(signed, "signature").unwrap();
+        let info = dir.path().join("dist/Notes.app/Contents/Info.plist");
+        fs::write(&info, bytes).unwrap();
+        assert_eq!(compile(&loaded, "macos".parse().unwrap()).1, []);
+        fs::write(&info, plist("")).unwrap();
         let (compiled, messages) = compile(&loaded, "macos".parse().unwrap());
         assert!(compiled.is_some());
         assert!(messages.iter().any(|m| m.message.to_string().contains("signed")), "{messages:?}");
