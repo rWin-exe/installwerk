@@ -170,7 +170,7 @@ Programme, die während der Installation laufen, für alles, was keinen eigenen 
 |---|---|---|
 | `run` | Eines deiner Programme oder ein Programm des Systems wie `systemctl`. | **erforderlich** |
 | `args` | Argumente, die das Programm bekommt. |  |
-| `on` | Wann der Befehl läuft.<br>`both`: Für eine neue Installation und beim Ersetzen einer älteren Version.<br>`install`: Nur wenn das Programm noch nicht installiert ist.<br>`upgrade`: Nur wenn eine installierte Version ersetzt wird. | `"both"` |
+| `on` | Wann der Befehl läuft.<br>`both`: Bei einer neuen Installation, einer Aktualisierung und einer Reparatur.<br>`install`: Nur bei einer neuen Installation. Eine Komponente oder Option, die erst später gewählt wird, ist ebenfalls neu.<br>`upgrade`: Nur wenn eine andere Version die installierte ersetzt, nicht bei einer Reparatur. | `"both"` |
 | `moment` | Bevor oder nachdem die Dateien kopiert werden.<br>`before`: Bevor etwas kopiert wird. Dann gibt es nur Programme des Systems.<br>`after`: Wenn alle Dateien an ihrem Platz sind. | `"after"` |
 | `optional` | Macht weiter, auch wenn der Befehl fehlschlägt. Sonst wird die Installation rückgängig gemacht. | `false` |
 | `undo` | Nimmt die Wirkung zurück, beim Deinstallieren oder wenn die Komponente später abgewählt wird. Zum Beispiel `{ run = "notes", args = ["--cleanup"] }`. |  |

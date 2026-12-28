@@ -170,7 +170,7 @@ Programs that run as part of the installation, for everything that has no sectio
 |---|---|---|
 | `run` | One of your programs, or a program of the system such as `systemctl`. | **required** |
 | `args` | Arguments passed to the program. |  |
-| `on` | When the command runs.<br>`both`: For a new installation and when replacing an older version.<br>`install`: Only when the program is not installed yet.<br>`upgrade`: Only when an installed version is replaced. | `"both"` |
+| `on` | When the command runs.<br>`both`: For a new installation, an upgrade and a repair.<br>`install`: Only for a new installation. A component or an option that is chosen later is new as well.<br>`upgrade`: Only when another version replaces the installed one, not for a repair. | `"both"` |
 | `moment` | Before or after the files are copied.<br>`before`: Before anything is copied. Only programs of the system can be used then.<br>`after`: When all files are in place. | `"after"` |
 | `optional` | Continue even if the command fails. Otherwise a failure undoes the installation. | `false` |
 | `undo` | Takes the effect back when uninstalling, or when the component is deselected later. For example `{ run = "notes", args = ["--cleanup"] }`. |  |

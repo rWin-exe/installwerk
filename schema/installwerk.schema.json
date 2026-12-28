@@ -950,17 +950,17 @@
       "description": "When a command runs.",
       "oneOf": [
         {
-          "description": "For a new installation and when replacing an older version.",
+          "description": "For a new installation, an upgrade and a repair.",
           "type": "string",
           "const": "both"
         },
         {
-          "description": "Only when the program is not installed yet.",
+          "description": "Only for a new installation. A component or an option that is chosen later is new as well.",
           "type": "string",
           "const": "install"
         },
         {
-          "description": "Only when an installed version is replaced.",
+          "description": "Only when another version replaces the installed one, not for a repair.",
           "type": "string",
           "const": "upgrade"
         }

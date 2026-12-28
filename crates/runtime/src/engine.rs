@@ -15,7 +15,7 @@ use anyhow::{Context, Error, Result, ensure};
 use installwerk_core::{
     Manifest,
     container::{Damaged, Package, signed_fields},
-    manifest::{Command, Kind, Scope},
+    manifest::{Command, Kind, Occasion, Run, Scope},
     placeholder,
     record::{Choices, Item, RECORD_FILE, Record, Stage},
     version,
@@ -103,39 +103,60 @@ impl Installer<'_> {
         if let Some(record) = &previous {
             self.check_version(record)?;
         }
-        Plan::new(
-            self.manifest(),
-            choices,
-            previous.as_ref(),
-            &self.actions(choices, &state, previous.is_some())?,
-        )
+        let actions = self.actions(choices, &state, previous.as_ref())?;
+        Plan::new(self.manifest(), choices, previous.as_ref(), &actions)
     }
 
     fn setting<'a>(&'a self, choices: &'a Choices, state: &Path) -> Setting<'a> {
         Setting::new(self.manifest(), choices, state.to_owned())
     }
 
+    /// Whether a command runs this time. The program is new, another version replaces it, or it is repaired.
+    fn is_due(&self, command: &Command, setting: &Setting, previous: Option<&Record>) -> bool {
+        let Some(record) = previous else { return command.on != Occasion::Upgrade };
+        // A part that is chosen later is new as well. Those that nobody can leave out belong to the program itself.
+        let manifest = self.manifest();
+        let required = manifest.components.iter().filter(|c| c.required).map(|c| c.id.clone());
+        let components = record.choices.components.iter().cloned().chain(required).collect();
+        let new = !command.when.allows(setting.platform, &components, &record.choices.options);
+        match command.on {
+            Occasion::Both => true,
+            Occasion::Install => new,
+            Occasion::Upgrade => !new && record.app.version != manifest.app.version,
+        }
+    }
+
     /// Commands that run before any file is copied.
-    fn first_actions(&self, choices: &Choices, state: &Path, upgrading: bool) -> Result<Vec<Action>> {
+    fn first_actions(
+        &self,
+        choices: &Choices,
+        state: &Path,
+        previous: Option<&Record>,
+    ) -> Result<Vec<Action>> {
         let setting = self.setting(choices, state);
-        commands(&setting, |c| c.before && c.on.matches(upgrading) && setting.allows(&c.when))
+        let due = |c: &Command| self.is_due(c, &setting, previous);
+        commands(&setting, |c| c.before && setting.allows(&c.when), due)
     }
 
     /// Commands of parts that have been deselected. Their effect is still there and has to go with the files.
     fn dropped(&self, choices: &Choices, state: &Path, owned: &[Item]) -> Result<Vec<Action>> {
         let setting = self.setting(choices, state);
-        let mut actions = commands(&setting, |c| c.undo.is_some() && !setting.allows(&c.when))?;
+        let mut actions = commands(&setting, |c| c.undo.is_some() && !setting.allows(&c.when), |_| true)?;
         actions.retain(|a| a.item().is_some_and(|i| owned.contains(&i)));
         Ok(actions)
     }
 
     /// Everything besides the files of the package, in the order in which it is done.
-    pub fn actions(&self, choices: &Choices, state: &Path, upgrading: bool) -> Result<Vec<Action>> {
+    pub fn actions(&self, choices: &Choices, state: &Path, previous: Option<&Record>) -> Result<Vec<Action>> {
         let setting = self.setting(choices, state);
         let mut actions = self.filled_files(&setting)?;
         actions.extend(crate::sys::integrate(&setting, &mut |data| self.package.read(data))?);
-        actions
-            .extend(commands(&setting, |c| !c.before && c.on.matches(upgrading) && setting.allows(&c.when))?);
+        // This version may describe a command in another way. What an earlier one has done stays as it was recorded.
+        let known = undos(&setting, |_| true)?;
+        let once = previous.iter().flat_map(|record| &record.once).filter(|undo| !known.contains(undo));
+        actions.extend(once.cloned().map(Action::Done));
+        let due = |c: &Command| self.is_due(c, &setting, previous);
+        actions.extend(commands(&setting, |c| !c.before && setting.allows(&c.when), due)?);
         Ok(actions)
     }
 
@@ -217,8 +238,7 @@ impl Installer<'_> {
             self.check_version(record)?;
             self.log.write(format!("version {} is installed", record.app.version));
         }
-        let upgrading = previous.is_some();
-        let actions = self.actions(choices, state, upgrading)?;
+        let actions = self.actions(choices, state, previous.as_ref())?;
         let mut plan = Plan::new(self.manifest(), choices, previous.as_ref(), &actions)?;
         plan.check_space(&choices.folder)?;
         self.log.write(format!(
@@ -250,7 +270,7 @@ impl Installer<'_> {
                 crate::sys::stop_service(name, *everyone).with_context(|| format!("cannot stop {name}"))?;
             }
         }
-        for action in self.first_actions(choices, state, upgrading)? {
+        for action in self.first_actions(choices, state, previous.as_ref())? {
             restart |= action.apply(journal, &mut plan.items, owned, self.log)?;
             self.checkpoint()?;
         }
@@ -373,6 +393,11 @@ impl Installer<'_> {
     fn remember(&self, choices: &Choices, state: &Path, plan: &Plan, journal: &mut Journal) -> Result<()> {
         let manifest = self.manifest();
         let known = manifest.components.iter().map(|c| &c.id).chain(manifest.options.iter().map(|o| &o.id));
+        let repeated = undos(&self.setting(choices, state), |c| c.on != Occasion::Install)?;
+        let once = plan.items.iter().filter_map(|item| match item {
+            Item::Undo(undo) if !repeated.contains(undo) => Some(undo.clone()),
+            _ => None,
+        });
         let record = Record {
             app: manifest.app.clone(),
             choices: choices.without_secrets(manifest),
@@ -380,6 +405,7 @@ impl Installer<'_> {
             installed_at: timestamp(SystemTime::now()),
             // Folders above the record come first, so that uninstalling deletes them last.
             items: journal.new_folders.iter().cloned().map(Item::Folder).chain(plan.items.clone()).collect(),
+            once: once.collect(),
         };
         // Inside of application bundles the package is a separate file; then the whole program is the runtime.
         let separate = self.package.path() != self.runtime;
@@ -426,21 +452,36 @@ struct Finished {
     restart: bool,
 }
 
-fn commands(setting: &Setting, wanted: impl Fn(&Command) -> bool) -> Result<Vec<Action>> {
+/// The wanted commands. Those that are not due only stay known with what takes them back.
+fn commands(
+    setting: &Setting,
+    wanted: impl Fn(&Command) -> bool,
+    due: impl Fn(&Command) -> bool,
+) -> Result<Vec<Action>> {
     let mine = setting.manifest.commands.iter().filter(|c| wanted(c));
     let passwords = setting.manifest.questions().filter(|q| q.kind == Kind::Password);
     let passwords: Vec<String> = passwords.map(|q| format!("{{answer:{}}}", q.id)).collect();
-    mine.map(|command| {
-        Ok(Action::Run {
+    let actions = mine.map(|command| {
+        let undo = command.undo.as_ref().map(|u| setting.run(u)).transpose()?;
+        if !due(command) {
+            return Ok(undo.map(Action::Done));
+        }
+        Ok(Some(Action::Run {
             secret: command.run.args.iter().any(|arg| passwords.iter().any(|p| arg.contains(p))),
             run: setting.run(&command.run)?,
-            undo: command.undo.as_ref().map(|u| setting.run(u)).transpose()?,
+            undo,
             optional: command.optional,
             folder: setting.choices.folder.clone(),
             shown: format!("{} {}", command.run.program, command.run.args.join(" ")),
-        })
-    })
-    .collect()
+        }))
+    });
+    actions.filter_map(Result::transpose).collect()
+}
+
+/// What takes the wanted commands back.
+fn undos(setting: &Setting, wanted: impl Fn(&Command) -> bool) -> Result<Vec<Run>> {
+    let mine = setting.manifest.commands.iter().filter(|c| wanted(c));
+    mine.filter_map(|c| c.undo.as_ref()).map(|undo| setting.run(undo)).collect()
 }
 
 /// Deletes folders that are empty. Those with files of the user stay.

@@ -105,7 +105,7 @@ undo = { run = "{app}/notes", args = ["--clean-up", "--delete-data={delete_setti
 ```
 
 **Einen Befehl nur bei einer neuen Installation oder nur bei einer Aktualisierung ausführen.** Ohne `on` läuft
-er in beiden Fällen.
+er jedes Mal, auch bei einer Reparatur.
 
 ```toml
 [[commands]]

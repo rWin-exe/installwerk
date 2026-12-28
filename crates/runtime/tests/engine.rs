@@ -1,5 +1,7 @@
 //! Installs into temporary folders and compares the result with what was there before.
 
+#[cfg(unix)]
+use installwerk_core::manifest::{Command, Component, Occasion, Run};
 use installwerk_core::{
     Manifest,
     container::{Content, Level, Package, Source, Writer},
@@ -379,45 +381,148 @@ fn deselected_components_are_removed_again() {
     assert_eq!(f.snapshot(), BTreeMap::new());
 }
 
-/// A part may have set something up with a command, for example a service of its own.
+/// Commands that write down when they run and when they are taken back.
 #[cfg(unix)]
+struct Diary(PathBuf);
+
 #[cfg(unix)]
-#[test]
-fn commands_can_run_only_on_install_or_only_on_upgrade() {
-    use installwerk_core::manifest::{Command, Occasion, Run};
-    let f = Fixture::new("occasion");
-    let touched = |name: &str| f.dir.path().join(name);
-    let touch = |name: &str| Run {
-        program: "sh".into(),
-        args: vec!["-c".into(), format!("touch '{}'", touched(name).display())],
-    };
-    let command = |name: &str, on| Command {
-        run: touch(name),
-        on,
-        before: false,
-        optional: false,
-        undo: None,
-        when: When::default(),
-    };
-    let package = |version: &str| {
-        let mut package = f.package(version, ONE);
-        package.manifest.commands =
-            vec![command("on-install", Occasion::Install), command("on-upgrade", Occasion::Upgrade)];
-        package
-    };
-    f.install(&package("1.0"), &Quiet).unwrap();
-    assert!(touched("on-install").exists());
-    assert!(!touched("on-upgrade").exists());
-    fs::remove_file(touched("on-install")).unwrap();
-    f.install(&package("2.0"), &Quiet).unwrap();
-    assert!(!touched("on-install").exists(), "install-only command ran again on upgrade");
-    assert!(touched("on-upgrade").exists());
-    f.uninstall(true);
+impl Diary {
+    fn write(&self, text: &str) -> Run {
+        Run {
+            program: "sh".into(),
+            args: vec!["-c".into(), format!("echo {text} >> '{}'", self.0.display())],
+        }
+    }
+
+    fn command(&self, name: &str, on: Occasion) -> Command {
+        Command {
+            run: self.write(name),
+            on,
+            before: false,
+            optional: false,
+            undo: Some(self.write(&format!("no-{name}"))),
+            when: When::default(),
+        }
+    }
+
+    /// What has happened since somebody asked for the last time.
+    fn news(&self) -> String {
+        let text = fs::read_to_string(&self.0).unwrap_or_default();
+        let _ = fs::remove_file(&self.0);
+        text.lines().collect::<Vec<_>>().join(" ")
+    }
 }
 
+#[cfg(unix)]
+#[test]
+fn commands_know_new_installations_upgrades_and_repairs() {
+    let f = Fixture::new("occasion");
+    let diary = Diary(f.dir.path().join("diary"));
+    let package = |version: &str, works: bool| {
+        let mut package = f.package(version, ONE);
+        package.manifest.commands = vec![
+            Command { before: true, ..diary.command("ground", Occasion::Install) },
+            diary.command("always", Occasion::Both),
+            diary.command("first", Occasion::Install),
+            diary.command("later", Occasion::Upgrade),
+        ];
+        if !works {
+            let run = Run { program: "sh".into(), args: vec!["-c".into(), "exit 1".into()] };
+            let fails = Command { run, undo: None, ..diary.command("", Occasion::Both) };
+            package.manifest.commands.push(fails);
+        }
+        package
+    };
+    f.install(&package("1.0", true), &Quiet).unwrap();
+    assert_eq!(diary.news(), "ground always first");
+    f.install(&package("1.0", true), &Quiet).unwrap();
+    assert_eq!(diary.news(), "always", "a repair is neither of both");
+
+    // What is not done again does not have to be taken back either.
+    let before = f.snapshot();
+    f.install(&package("2.0", false), &Quiet).unwrap_err();
+    assert_eq!(diary.news(), "always later no-later no-always always");
+    assert_eq!(f.snapshot(), before);
+
+    f.install(&package("2.0", true), &Quiet).unwrap();
+    assert_eq!(diary.news(), "always later");
+    f.install(&package("2.0", true), &Quiet).unwrap();
+    assert_eq!(diary.news(), "always");
+    f.uninstall(true);
+    assert_eq!(diary.news(), "no-later no-first no-always no-ground", "everything is taken back in the end");
+    assert_eq!(f.snapshot(), BTreeMap::new());
+}
+
+#[cfg(unix)]
+#[test]
+fn what_was_done_once_is_taken_back_the_way_it_was_recorded() {
+    let f = Fixture::new("once");
+    let diary = Diary(f.dir.path().join("diary"));
+    let package = |version: &str| {
+        let mut package = f.package(version, ONE);
+        // The version is a part of the command, so it looks different every time.
+        package.manifest.commands = vec![diary.command(&format!("first-{version}"), Occasion::Install)];
+        // Only later versions have this one, so nobody who upgrades has ever run it.
+        if version != "1.0" {
+            package.manifest.commands.push(diary.command("new", Occasion::Install));
+        }
+        package
+    };
+    for version in ["1.0", "2.0", "2.0", "3.0"] {
+        f.install(&package(version), &Quiet).unwrap();
+    }
+    assert_eq!(diary.news(), "first-1.0");
+    f.uninstall(true);
+    assert_eq!(diary.news(), "no-first-1.0");
+    assert_eq!(f.snapshot(), BTreeMap::new());
+}
+
+#[cfg(unix)]
+#[test]
+fn a_part_that_is_chosen_later_is_new() {
+    let f = Fixture::new("part");
+    let diary = Diary(f.dir.path().join("diary"));
+    let package = |version: &str| {
+        let mut package = f.package(version, ONE);
+        let docs = |c: Command| Command { when: When { component: Some("docs".into()), ..c.when }, ..c };
+        package.manifest.commands = vec![
+            docs(diary.command("first", Occasion::Install)),
+            docs(diary.command("later", Occasion::Upgrade)),
+        ];
+        // A part that nobody can leave out belongs to the program, and that is not new when upgrading.
+        if version != "1.0" {
+            let core = Component { id: "core".into(), required: true, ..Default::default() };
+            package.manifest.components.push(core);
+            package.manifest.commands.push(Command {
+                when: When { component: Some("core".into()), ..Default::default() },
+                ..diary.command("core", Occasion::Install)
+            });
+        }
+        package
+    };
+    let install = |version: &str, docs: bool| {
+        let package = package(version);
+        let mut choices = f.choices(&package);
+        if !docs {
+            choices.components.remove("docs");
+        }
+        f.install_with(&package, &choices, &Quiet).unwrap();
+        diary.news()
+    };
+    assert_eq!(install("1.0", false), "");
+    assert_eq!(install("2.0", true), "first", "new, although the program is not");
+    assert_eq!(install("3.0", true), "later");
+    assert_eq!(install("3.0", false), "no-later no-first");
+    assert_eq!(install("3.0", true), "first");
+    f.uninstall(true);
+    assert_eq!(diary.news(), "no-first");
+    assert_eq!(f.snapshot(), BTreeMap::new());
+}
+
+/// A part may have set something up with a command, for example a service of its own.
+#[cfg(unix)]
 #[test]
 fn commands_of_deselected_components_are_taken_back() {
-    use installwerk_core::manifest::{Command, Run};
     let f = Fixture::new("dropped");
     let mark = f.dir.path().join("mark");
     let shell = |text: &str| Run { program: "sh".into(), args: vec!["-c".into(), text.into()] };
@@ -604,7 +709,6 @@ impl Observer for Spy {
 #[cfg(unix)]
 #[test]
 fn passwords_for_commands_are_never_written_down() {
-    use installwerk_core::manifest::{Command, Run};
     let f = Fixture::new("typed-command");
     let question = Question { id: "key".into(), kind: Kind::Password, ..Default::default() };
     let command = |word: &str| Command {

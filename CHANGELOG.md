@@ -2,6 +2,13 @@
 
 All notable changes are listed here. The project follows [Semantic Versioning](https://semver.org).
 
+## Unreleased
+
+- What commands with `on = "install"` have done is taken back when uninstalling, even after upgrades and repairs.
+  Before, the first upgrade or repair forgot about it.
+- Commands with `on = "upgrade"` no longer run for a repair. A component or an option that is chosen later counts as a
+  new installation for its commands.
+
 ## 1.3.0 – 27 December 2026
 
 - File types and link schemes are written into the Info.plist of macOS application bundles. Signed bundles keep
