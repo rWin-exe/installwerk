@@ -32,3 +32,6 @@ formats = ["installer", "portable", "dmg", "deb", "rpm", "pacman", "xbps", "eopk
 [publish]
 url = "https://github.com/rWin-exe/installwerk/releases/download/v{version}"
 managers = ["winget", "homebrew", "scoop"]
+# Installed programs only accept updates with this key, so it must never change. The workflow for releases stops if its
+# secret does not belong to it.
+key = "3e8c2f875da9de7daeba78d6dce63f0d4dd387b71311de9125660be6a51dfbff"
