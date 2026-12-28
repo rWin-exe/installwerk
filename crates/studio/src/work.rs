@@ -1,5 +1,6 @@
 //! Everything that takes time happens on threads of its own, so that the window never stalls.
 
+use anyhow::Context as _;
 use egui::Context;
 use installwerk_builder::{
     Diagnostic, Loaded,
@@ -12,7 +13,8 @@ use installwerk_builder::{
 };
 use installwerk_core::{Manifest, Platform, container::Level};
 use std::{
-    path::PathBuf,
+    panic::{AssertUnwindSafe, catch_unwind},
+    path::{Path, PathBuf},
     sync::{
         Arc, Mutex,
         mpsc::{Receiver, Sender, channel},
@@ -61,7 +63,16 @@ impl Checker {
                 while let Ok(newer) = incoming.try_recv() {
                     request = newer;
                 }
-                if outgoing.send(check(request)).is_err() {
+                let revision = request.revision;
+                // A mistake in the program must not stop all further checks.
+                let report = catch_unwind(AssertUnwindSafe(|| check(request))).unwrap_or_else(|panic| {
+                    let text = panic.downcast_ref::<String>().cloned();
+                    let text = text.or_else(|| panic.downcast_ref::<&str>().map(|s| (*s).to_owned()));
+                    let message = Phrase { text: "{}", values: vec![text.unwrap_or_else(|| "panic".into())] };
+                    let message = Diagnostic::error("", message);
+                    Report { revision, messages: vec![message], ..Default::default() }
+                });
+                if outgoing.send(report).is_err() {
                     return;
                 }
                 ctx.request_repaint();
@@ -200,10 +211,13 @@ impl Build {
                         let fraction = if total == 0 { 1.0 } else { done as f32 / total as f32 };
                         change(&|job| job.fraction = fraction);
                     })
+                    .and_then(|built| {
+                        if start {
+                            launch(&built.path).with_context(|| built.path.display().to_string())?;
+                        }
+                        Ok(built)
+                    })
                     .map_err(|e| causes(&e));
-                if let (true, Ok(built)) = (start, &result) {
-                    launch(&built.path);
-                }
                 finished.extend(result.as_ref().ok().cloned());
                 // The descriptions belong to the last file, so nobody opens the folder too early.
                 if !start && finished.len() == count {
@@ -218,7 +232,7 @@ impl Build {
 }
 
 /// Starts an installer like a double click would.
-fn launch(path: &std::path::Path) {
+fn launch(path: &Path) -> std::io::Result<()> {
     use std::process::{Command, Stdio};
     let mut command = if cfg!(target_os = "macos") {
         // The installer is an application inside of an archive.
@@ -235,18 +249,29 @@ fn launch(path: &std::path::Path) {
     };
     command.stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null());
     // While another program is just being started, Linux takes a new file for one that is still in use.
-    for _ in 0..50 {
+    let mut attempts = 0;
+    loop {
         match command.spawn() {
-            Err(e) if e.kind() == std::io::ErrorKind::ExecutableFileBusy => {
+            Err(e) if e.kind() == std::io::ErrorKind::ExecutableFileBusy && attempts < 50 => {
+                attempts += 1;
                 thread::sleep(std::time::Duration::from_millis(20));
             }
-            _ => break,
+            result => return result.map(drop),
         }
     }
 }
 
+/// A folder of this person for files that can be made again. The usual one for temporary files belongs to everybody on
+/// Linux and FreeBSD, and nobody else may exchange the installers that are started from here.
+pub fn workshop() -> PathBuf {
+    let folder = |name: &str| std::env::var_os(name).map(PathBuf::from).filter(|p| p.is_absolute());
+    let own = || folder("XDG_CACHE_HOME").or_else(|| Some(folder("HOME")?.join(".cache")));
+    let is_shared = cfg!(all(unix, not(target_os = "macos")));
+    is_shared.then(own).flatten().unwrap_or_else(std::env::temp_dir).join("installwerk")
+}
+
 /// Shows a folder in the file manager.
-pub fn show_folder(path: &std::path::Path) {
+pub fn show_folder(path: &Path) {
     use std::process::{Command, Stdio};
     let program = match std::env::consts::OS {
         "windows" => "explorer",

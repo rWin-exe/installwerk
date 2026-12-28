@@ -18,6 +18,8 @@ pub struct Document {
     /// Counts changes.
     pub revision: u64,
     saved: String,
+    /// The file ends its lines like Windows does. It stays that way, or version control would show every line as new.
+    windows_lines: bool,
     undo: Vec<String>,
     redo: Vec<String>,
     last: Option<(String, Instant)>,
@@ -25,8 +27,8 @@ pub struct Document {
 
 impl Document {
     pub fn open(file: &Path) -> anyhow::Result<Document> {
-        let text = std::fs::read_to_string(file)?.replace("\r\n", "\n");
-        Ok(Self::new(file, text.clone(), text))
+        let (text, windows_lines) = read_file(file)?;
+        Ok(Document { windows_lines, ..Self::new(file, text.clone(), text) })
     }
 
     /// `saved` is what the file contains.
@@ -38,6 +40,7 @@ impl Document {
             broken: None,
             revision: 0,
             saved,
+            windows_lines: false,
             undo: Vec::new(),
             redo: Vec::new(),
             last: None,
@@ -131,12 +134,13 @@ impl Document {
 
     /// Whether another program has written the file in the meantime.
     pub fn changed_outside(&self) -> bool {
-        std::fs::read_to_string(&self.file).is_ok_and(|text| text.replace("\r\n", "\n") != self.saved)
+        read_file(&self.file).is_ok_and(|(text, _)| text != self.saved)
     }
 
     /// Takes over the contents of the file.
     pub fn reload(&mut self) -> anyhow::Result<()> {
-        let text = std::fs::read_to_string(&self.file)?.replace("\r\n", "\n");
+        let (text, windows_lines) = read_file(&self.file)?;
+        self.windows_lines = windows_lines;
         self.saved.clone_from(&text);
         self.type_text(text);
         Ok(())
@@ -148,12 +152,29 @@ impl Document {
 
     /// Writes the file. An unfinished write never destroys the old version.
     pub fn save(&mut self) -> anyhow::Result<()> {
-        let unfinished = self.file.with_extension("toml.unfinished");
-        std::fs::write(&unfinished, &self.text)?;
-        std::fs::rename(&unfinished, &self.file)?;
+        // Only the contents change: a link stays a link, and the rights stay the same.
+        let file = self.file.canonicalize().unwrap_or_else(|_| self.file.clone());
+        let unfinished = file.with_extension("toml.unfinished");
+        let text = if self.windows_lines { self.text.replace('\n', "\r\n") } else { self.text.clone() };
+        let written = std::fs::write(&unfinished, text).and_then(|()| {
+            if let Ok(about) = file.metadata() {
+                std::fs::set_permissions(&unfinished, about.permissions())?;
+            }
+            std::fs::rename(&unfinished, &file)
+        });
+        if let Err(e) = written {
+            let _ = std::fs::remove_file(&unfinished);
+            return Err(e.into());
+        }
         self.saved = self.text.clone();
         Ok(())
     }
+}
+
+/// The text with simple line breaks, and whether the file has those of Windows.
+fn read_file(file: &Path) -> std::io::Result<(String, bool)> {
+    let text = std::fs::read_to_string(file)?;
+    Ok((text.replace("\r\n", "\n"), text.contains("\r\n")))
 }
 
 #[cfg(test)]
@@ -208,7 +229,28 @@ mod tests {
         d.edit("app.name", |t| edit::set(t, "app.name", "B"));
         d.save().unwrap();
         assert!(!d.is_changed());
-        assert_eq!(std::fs::read_to_string(&file).unwrap(), "[app]\nname = \"B\"\n");
+        assert_eq!(
+            std::fs::read_to_string(&file).unwrap(),
+            "[app]\r\nname = \"B\"\r\n",
+            "nothing else changes"
+        );
+        assert!(!d.changed_outside());
         assert_eq!(std::fs::read_dir(dir.path()).unwrap().count(), 1);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn links_and_rights_survive_saving() {
+        use std::os::unix::fs::{PermissionsExt, symlink};
+        let dir = tempfile::tempdir().unwrap();
+        let (real, link) = (dir.path().join("shared.toml"), dir.path().join("installwerk.toml"));
+        std::fs::write(&real, "[app]\nname = \"A\"\n").unwrap();
+        std::fs::set_permissions(&real, PermissionsExt::from_mode(0o640)).unwrap();
+        symlink("shared.toml", &link).unwrap();
+        let mut d = Document::open(&link).unwrap();
+        d.edit("app.name", |t| edit::set(t, "app.name", "B"));
+        d.save().unwrap();
+        assert!(link.is_symlink() && std::fs::read_to_string(&real).unwrap().contains("\"B\""));
+        assert_eq!(real.metadata().unwrap().permissions().mode() & 0o777, 0o640);
     }
 }

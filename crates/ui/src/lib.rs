@@ -3,6 +3,7 @@
 pub mod dialogs;
 pub mod fonts;
 pub mod icons;
+pub mod languages;
 pub mod mirror;
 pub mod offscreen;
 pub mod picture;

@@ -20,6 +20,9 @@ winit = { version = "0.30", default-features = false, features = ["rwh_06", "x11
 [target.'cfg(any(windows, target_os = "macos"))'.dependencies]
 rfd = { version = "0.18", default-features = false }
 
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.101", features = ["Win32_Globalization"] }
+
 [dev-dependencies]
 installwerk-core = { workspace = true, features = ["write"] }
 installwerk-testing.workspace = true

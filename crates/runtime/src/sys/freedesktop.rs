@@ -52,25 +52,6 @@ pub fn state_folder(scope: Scope) -> PathBuf {
     }
 }
 
-/// Languages the user prefers, the best one first.
-pub fn languages() -> Vec<String> {
-    let list = std::env::var("LANGUAGE").unwrap_or_default();
-    let single = ["LC_ALL", "LC_MESSAGES", "LANG"]
-        .iter()
-        .filter_map(|v| std::env::var(v).ok())
-        .find(|v| !v.is_empty());
-    list.split(':')
-        .map(str::to_owned)
-        .chain(single)
-        .map(|l| {
-            let name = l.split(['.', '@']).next().unwrap_or_default().replace('_', "-");
-            // The alphabet, as in `sr_RS.UTF-8@latin`, matters.
-            if l.ends_with("@latin") { format!("{name}-Latn") } else { name }
-        })
-        .filter(|l| !l.is_empty() && l != "C" && l != "POSIX")
-        .collect()
-}
-
 /// Opens a file or web address with the program the user has chosen for it.
 pub fn open(target: &str) -> std::io::Result<()> {
     start_detached(Path::new("xdg-open"), &[target], Path::new("/"))

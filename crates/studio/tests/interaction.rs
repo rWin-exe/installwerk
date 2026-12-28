@@ -122,6 +122,31 @@ fn from_a_program_folder_to_a_project() {
     assert!(!desk.person.sees("not saved"));
 }
 
+/// Nobody should need a mouse to tidy up the start page.
+#[test]
+fn projects_can_be_removed_from_the_start_page() {
+    let screen = Offscreen::new(vec2(820.0, 560.0), 1.0, Theme::Light);
+    let mut preferences = Preferences::default();
+    (preferences.language, preferences.look) = (Some("en".into()), Look::Light);
+    preferences.recent = (1..=8).map(|i| format!("/projects/notes {i}/installwerk.toml").into()).collect();
+    let studio = Studio::new(&screen.ctx, preferences, None, None);
+    let mut person = Person::new(screen, studio);
+    person.assert_is_accessible();
+    // The buttons are inside of the rows, so only their size tells them apart.
+    let focused = |person: &Person<Studio>| {
+        let id = person.screen.ctx.memory(|m| m.focused());
+        id.and_then(|id| person.screen.ctx.read_response(id)).map(|response| response.rect)
+    };
+    for _ in 0..30 {
+        if focused(&person).is_some_and(|rect| rect.width() < 40.0) {
+            break;
+        }
+        person.press(Key::Tab);
+    }
+    person.press(Key::Space);
+    assert!(!person.sees("notes 1") && person.sees("notes 2"), "{:?}", person.names());
+}
+
 /// Not every Linux desktop has dialogs for files.
 #[test]
 fn paths_can_be_typed() {

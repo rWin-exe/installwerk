@@ -3,7 +3,7 @@ use crate::{
     form::Form,
     lang::t,
 };
-use installwerk_builder::{compile::slug, edit, edit::toml_edit::Value};
+use installwerk_builder::{compile::short_name, edit, edit::toml_edit::Value};
 use installwerk_ui::{egui::Ui, icons::Icon};
 
 pub fn show(form: &mut Form, ui: &mut Ui) {
@@ -238,6 +238,7 @@ fn add(form: &mut Form, ui: &mut Ui) {
     controls::title(ui, t("Add"), "");
     ui.add_space(6.0);
     let name = form.text_of("app.name").unwrap_or_default();
+    let short = short_name(&name, &form.text_of("app.id").unwrap_or_default());
     let program = form.report.programs.first().cloned().unwrap_or_default();
     let program = program.trim_end_matches(".exe").trim_end_matches(".app").to_owned();
     let key = [form.text_of("app.publisher").unwrap_or_default(), name.clone()];
@@ -256,12 +257,12 @@ fn add(form: &mut Form, ui: &mut Ui) {
             name: t("File type"),
             values: vec![("extension", empty()), ("name", empty())],
         },
-        New { list: "links", icon: Icon::Globe, name: t("Link"), values: vec![("scheme", slug(&name))] },
+        New { list: "links", icon: Icon::Globe, name: t("Link"), values: vec![("scheme", short.clone())] },
         New {
             list: "services",
             icon: Icon::Repair,
             name: t("Background service"),
-            values: vec![("name", slug(&name)), ("program", program.clone())],
+            values: vec![("name", short.clone()), ("program", program.clone())],
         },
         New {
             list: "commands",
@@ -290,7 +291,7 @@ fn add(form: &mut Form, ui: &mut Ui) {
             form.state.jump_to(&format!("environment.commands[{last}]"));
         }
         if small_button(ui, Some(Icon::Settings), t("Environment variable")).clicked() {
-            let base = slug(&name).replace('-', "_").to_uppercase() + "_HOME";
+            let base = short.replace('-', "_").to_uppercase() + "_HOME";
             let free = |n: &String| !form.exists(&format!("environment.variables.{n}"));
             let names = std::iter::once(base.clone()).chain((2..).map(|i| format!("{base}_{i}")));
             let path = names.into_iter().find(free).map(|n| format!("environment.variables.{n}"));

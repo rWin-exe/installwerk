@@ -76,10 +76,11 @@ languages! {
     "zh-TW" "繁體中文" "../lang/zh-TW.json",
 }
 
-pub fn set(text: &str) {
+/// Chooses the first of these languages that the Studio speaks.
+pub fn set(wanted: &[String]) {
     // The same rules as in the installer; without a match the first one, which is English.
     let offered: Vec<String> = LANGUAGES.iter().map(|(code, _)| (*code).to_owned()).collect();
-    let found = installwerk_core::lang::choose(&[text.to_owned()], &offered).unwrap_or("en");
+    let found = installwerk_core::lang::choose(wanted, &offered).unwrap_or("en");
     CODE.set(LANGUAGES.iter().find(|(code, _)| *code == found).map_or("en", |(code, _)| *code));
 }
 
@@ -186,11 +187,18 @@ mod tests {
 
     #[test]
     fn the_language_of_the_computer_is_found() {
-        for (system, code) in [("de_AT.UTF-8", "de"), ("es", "es"), ("C", "en"), ("xx_XX", "en")] {
-            set(system);
-            assert_eq!(super::code(), code, "{system}");
+        for (system, code) in [
+            (&["de_AT.UTF-8"][..], "de"),
+            (&["es"], "es"),
+            (&["xx-XX", "fr-CA", "de"], "fr"),
+            (&["zh-Hant-TW"], "zh-TW"),
+            (&["xx_XX"], "en"),
+            (&[], "en"),
+        ] {
+            set(&system.iter().map(|s| s.to_string()).collect::<Vec<_>>());
+            assert_eq!(super::code(), code, "{system:?}");
         }
-        set("en");
+        set(&[]);
     }
 
     #[test]

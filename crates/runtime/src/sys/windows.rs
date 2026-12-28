@@ -35,7 +35,6 @@ use std::{
 use windows_sys::{
     Win32::{
         Foundation::{CloseHandle, ERROR_LOCK_VIOLATION, ERROR_SHARING_VIOLATION},
-        Globalization::{GetUserPreferredUILanguages, MUI_LANGUAGE_NAME},
         Security::{GetTokenInformation, TOKEN_ELEVATION, TOKEN_QUERY, TokenElevation},
         Storage::FileSystem::{GetDiskFreeSpaceExW, MOVEFILE_DELAY_UNTIL_REBOOT, MoveFileExW},
         System::{
@@ -177,20 +176,6 @@ pub fn may_pass(error: &io::Error) -> bool {
 pub fn delete_later(path: &Path) -> bool {
     // SAFETY: the text ends with zero; no new name means "delete".
     unsafe { MoveFileExW(wide(path).as_ptr(), std::ptr::null(), MOVEFILE_DELAY_UNTIL_REBOOT) != 0 }
-}
-
-/// Languages the user prefers, the best one first.
-pub fn languages() -> Vec<String> {
-    let (mut count, mut len) = (0, 0);
-    // SAFETY: the first call only asks for the size, the second one gets a buffer of exactly that size.
-    unsafe {
-        GetUserPreferredUILanguages(MUI_LANGUAGE_NAME, &mut count, null_mut(), &mut len);
-        let mut buffer = vec![0u16; len as usize];
-        if GetUserPreferredUILanguages(MUI_LANGUAGE_NAME, &mut count, buffer.as_mut_ptr(), &mut len) == 0 {
-            return Vec::new();
-        }
-        buffer.split(|c| *c == 0).filter(|s| !s.is_empty()).map(String::from_utf16_lossy).collect()
-    }
 }
 
 /// Installers are usually started from the downloads folder. Windows would load libraries from there, so

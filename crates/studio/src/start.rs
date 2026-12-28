@@ -4,10 +4,13 @@ use crate::{
     controls::{self, icon_button},
     lang::{fill, t},
     preferences::Preferences,
+    work::workshop,
 };
 use installwerk_builder::{Loaded, load::FILE_NAME, scaffold};
 use installwerk_ui::{
-    egui::{self, Align, CursorIcon, Label, Layout, Rect, Sense, Ui, Vec2, WidgetInfo, pos2, vec2},
+    egui::{
+        self, Align, CursorIcon, Label, Layout, Rect, ScrollArea, Sense, Ui, Vec2, WidgetInfo, pos2, vec2,
+    },
     fonts::{bold, regular},
     icons::Icon,
     picture::Picture,
@@ -79,7 +82,9 @@ pub fn show(ui: &mut Ui, preferences: &Preferences, logo: Option<&Picture>) -> O
         widgets::small(ui, t("You can also drag a folder or a project file into this window."), p.muted);
     });
 
-    let right = Rect::from_min_size(pos2(left.right() + 44.0, left.top()), vec2(half, 330.0));
+    // In a small window the list ends above the line with the preferences.
+    let room = (full.bottom() - 62.0 - left.top()).clamp(150.0, 460.0);
+    let right = Rect::from_min_size(pos2(left.right() + 44.0, left.top()), vec2(half, room));
     area(ui, right, Layout::top_down(Align::LEFT), |ui| {
         controls::title(ui, t("Recent projects"), "");
         ui.add_space(6.0);
@@ -87,9 +92,11 @@ pub fn show(ui: &mut Ui, preferences: &Preferences, logo: Option<&Picture>) -> O
             widgets::small(ui, t("Your projects will appear here."), p.muted);
         }
         ui.spacing_mut().item_spacing.y = 4.0;
-        for project in &preferences.recent {
-            choice = recent(ui, project).or(choice.take());
-        }
+        ScrollArea::vertical().auto_shrink(false).show(ui, |ui| {
+            for project in &preferences.recent {
+                choice = recent(ui, project).or(choice.take());
+            }
+        });
     });
 
     let bottom =
@@ -129,15 +136,17 @@ fn recent(ui: &mut Ui, project: &Path) -> Option<Choice> {
         if response.on_hover_cursor(CursorIcon::PointingHand).clicked() {
             choice = Some(Choice::Recent(project.to_owned()));
         }
-        if hovered {
-            let button = Rect::from_center_size(rect.right_center() - vec2(24.0, 0.0), Vec2::splat(32.0));
-            area(ui, button, Layout::left_to_right(Align::Center), |ui| {
-                let name = fill(t("Remove {0} from the list"), &[&name]);
-                if icon_button(ui, Icon::Cross, &name, true).clicked() {
-                    choice = Some(Choice::Forget(project.to_owned()));
-                }
-            });
-        }
+        // Always there, because people without a mouse need it as well, but it does not push itself forward.
+        let button = Rect::from_center_size(rect.right_center() - vec2(24.0, 0.0), Vec2::splat(32.0));
+        area(ui, button, Layout::left_to_right(Align::Center), |ui| {
+            if !hovered {
+                ui.multiply_opacity(0.45);
+            }
+            let name = fill(t("Remove {0} from the list"), &[&name]);
+            if icon_button(ui, Icon::Cross, &name, true).clicked() {
+                choice = Some(Choice::Forget(project.to_owned()));
+            }
+        });
     });
     choice
 }
@@ -206,9 +215,19 @@ const EXAMPLE: &[(&str, &[u8])] = example![
     "shared/templates/shopping-list.md",
 ];
 
-/// Writes the example to a temporary folder, so that people can do with it whatever they like.
+/// Writes the example to a folder of its own, so that people can do with it whatever they like.
 pub fn unpack_example() -> std::io::Result<PathBuf> {
-    let folder = std::env::temp_dir().join("installwerk-example").join("notes");
+    unpack_example_into(&workshop().join("example"))
+}
+
+fn unpack_example_into(place: &Path) -> std::io::Result<PathBuf> {
+    // Whoever has changed the last one and saved it wants to find it again.
+    let is_free = |folder: &PathBuf| {
+        let original = EXAMPLE.iter().find(|(name, _)| *name == FILE_NAME).map(|(_, bytes)| *bytes);
+        std::fs::read(folder.join(FILE_NAME)).map_or(true, |text| Some(&text[..]) == original)
+    };
+    let names = std::iter::once("notes".to_owned()).chain((2..).map(|n| format!("notes-{n}")));
+    let folder = names.map(|name| place.join(name)).find(is_free).expect("some name is free");
     for (name, bytes) in EXAMPLE {
         let path = folder.join(name);
         if let Some(parent) = path.parent() {
@@ -268,6 +287,18 @@ mod tests {
         let root = Path::new(if cfg!(windows) { "C:\\" } else { "/" });
         let program = root.join("no such program");
         assert_eq!(project_for(&program).file, program.join(FILE_NAME));
+    }
+
+    #[test]
+    fn a_changed_example_is_not_overwritten() {
+        let dir = tempfile::tempdir().unwrap();
+        let first = unpack_example_into(dir.path()).unwrap();
+        assert_eq!(unpack_example_into(dir.path()).unwrap(), first, "nobody has changed it");
+        fs::write(&first, "[app]\nname = \"Mine\"\nversion = \"1\"\n").unwrap();
+        let second = unpack_example_into(dir.path()).unwrap();
+        assert_ne!(second, first);
+        assert!(fs::read_to_string(&first).unwrap().contains("Mine"));
+        assert!(second.with_file_name("dist/linux/notes").is_file());
     }
 
     #[test]

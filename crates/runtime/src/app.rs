@@ -25,7 +25,7 @@ use installwerk_core::{
     placeholder,
     record::{Choices, Item, RECORD_FILE, Record},
 };
-use installwerk_ui::wizard::Outcome;
+use installwerk_ui::{languages, wizard::Outcome};
 use std::{
     ffi::OsString,
     io::{IsTerminal, Write},
@@ -268,7 +268,7 @@ pub fn default_folder(manifest: &Manifest, scope: Scope) -> Result<PathBuf> {
 }
 
 pub fn language(args: &Args, offered: &[String], previous: Option<&Record>) -> String {
-    let wanted: Vec<String> = args.language.iter().cloned().chain(sys::languages()).collect();
+    let wanted: Vec<String> = args.language.iter().cloned().chain(languages::preferred()).collect();
     let known = previous.map(|r| r.choices.language.clone()).filter(|_| args.language.is_none());
     known
         .filter(|l| offered.contains(l))

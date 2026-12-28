@@ -11,7 +11,7 @@ use crate::{
     preview::Preview,
     search::{Found, Search},
     text_view::{TextView, color_of},
-    work::{Build, Checker, Report, show_folder},
+    work::{Build, Checker, Report, show_folder, workshop},
 };
 use installwerk_builder::{Diagnostic, Loaded, Severity, compile, edit, keys, project::Format, scaffold};
 use installwerk_core::Platform;
@@ -208,7 +208,7 @@ impl Editor {
                     loaded.project.build.formats = vec![Format::Installer];
                     // Nobody wants to look for the certificate just to try something out.
                     loaded.project.signing = Default::default();
-                    loaded.other_output = Some(std::env::temp_dir().join("installwerk-test"));
+                    loaded.other_output = Some(workshop().join("test"));
                 }
                 self.show_area(Area::Build);
                 if failed(&compile::check(&loaded)) {

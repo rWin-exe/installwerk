@@ -16,7 +16,7 @@ use installwerk_ui::{
         accesskit::Live, vec2,
     },
     fonts::{self, SystemFonts, bold, regular},
-    mirror,
+    languages, mirror,
     picture::Picture,
     shell::View,
     theme::{self, palette},
@@ -84,7 +84,10 @@ impl Studio {
     }
 
     fn apply_preferences(&mut self, ctx: &Context) {
-        lang::set(self.preferences.language.as_deref().unwrap_or(&system_language()));
+        match &self.preferences.language {
+            Some(language) => lang::set(std::slice::from_ref(language)),
+            None => lang::set(&languages::preferred()),
+        }
         ctx.set_theme(match self.preferences.look {
             Look::System => ThemePreference::System,
             Look::Light => ThemePreference::Light,
@@ -462,12 +465,4 @@ impl View for Studio {
 fn home() -> Option<PathBuf> {
     let name = if cfg!(windows) { "USERPROFILE" } else { "HOME" };
     std::env::var_os(name).map(PathBuf::from).filter(|p| p.is_dir())
-}
-
-/// Language of the computer, as far as it can be recognised without asking the system.
-fn system_language() -> String {
-    ["LC_ALL", "LC_MESSAGES", "LANG"]
-        .iter()
-        .find_map(|name| std::env::var(name).ok().filter(|v| !v.is_empty()))
-        .unwrap_or_default()
 }
