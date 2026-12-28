@@ -1,6 +1,6 @@
 //! The command line itself: help, completions and the manual page.
 
-use std::process::Command;
+use std::process::{Command, Stdio};
 
 fn run(args: &[&str]) -> (bool, String) {
     let out = Command::new(env!("CARGO_BIN_EXE_installwerk")).args(args).output().unwrap();
@@ -28,5 +28,31 @@ fn prints_completions_for_common_shells() {
 fn prints_a_manual_page() {
     let (ok, text) = run(&["man"]);
     assert!(ok, "{text}");
-    assert!(text.contains(".TH installwerk") && text.contains("completions"), "{text}");
+    // It is the only page, so it has to explain everything itself.
+    let text = text.replace("\\-", "-");
+    for part in [
+        ".TH installwerk",
+        ".SS installwerk new",
+        ".SS installwerk build",
+        "--target",
+        "--format",
+        "--unsigned",
+        "--import",
+        "Look for mistakes without building anything",
+    ] {
+        assert!(text.contains(part), "{part} is missing in\n{text}");
+    }
+    assert!(!text.contains("installwerk-build(1)"), "there is no such page\n{text}");
+}
+
+/// Somebody who only looks at the beginning is no reason to fail.
+#[test]
+fn output_can_be_cut_off() {
+    for args in [&["completions", "zsh"][..], &["man"], &["schema"], &["texts"]] {
+        let mut command = Command::new(env!("CARGO_BIN_EXE_installwerk"));
+        let mut child = command.args(args).stdout(Stdio::piped()).stderr(Stdio::piped()).spawn().unwrap();
+        drop(child.stdout.take());
+        let out = child.wait_with_output().unwrap();
+        assert!(out.status.success(), "{args:?}: {}", String::from_utf8_lossy(&out.stderr));
+    }
 }
