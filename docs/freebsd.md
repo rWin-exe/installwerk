@@ -115,6 +115,8 @@ Your program just runs in the foreground. If it ends, it is started again after 
   pkg = ["ffmpeg"]
   ```
 
+- **Commands:** `pkg add` does not tell a package that it replaces another version, so commands with `on` take that for
+  a new installation. `pkg install` does.
 - **Updates:** installed programs can [update themselves](publishing.md#updates) if they were installed with the
   installer. Packages are replaced with `pkg`.
 

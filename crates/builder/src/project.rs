@@ -525,12 +525,12 @@ pub struct Command {
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "lowercase")]
 pub enum Occasion {
-    /// For a new installation and when replacing an older version.
+    /// For a new installation, an upgrade and a repair.
     #[default]
     Both,
-    /// Only when the program is not installed yet.
+    /// Only for a new installation. A component or an option that is chosen later is new as well.
     Install,
-    /// Only when an installed version is replaced.
+    /// Only when another version replaces the installed one, not for a repair.
     Upgrade,
 }
 

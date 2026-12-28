@@ -215,6 +215,23 @@ mod tests {
         assert!(!is_there(&value("HKLM\\Software\\Installwerk\\does not exist"), &folders));
     }
 
+    /// A program that is just being started has copies of all open files for a moment. That may well be a file that
+    /// somebody has just written, and nobody can start it until then.
+    #[cfg(unix)]
+    #[test]
+    fn installers_start_as_soon_as_nobody_writes_into_them_any_more() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("setup.sh");
+        fs::write(&path, "#!/bin/sh\nexit 7\n").unwrap();
+        let copy = fs::File::options().append(true).open(&path).unwrap();
+        let other = std::thread::spawn(move || {
+            std::thread::sleep(Duration::from_millis(100));
+            drop(copy);
+        });
+        assert_eq!(sys::run_installer(&path, &[]).unwrap(), 7);
+        other.join().unwrap();
+    }
+
     #[test]
     fn paths_of_software_use_the_choices_and_answers_of_this_installation() {
         let dir = tempfile::tempdir().unwrap();

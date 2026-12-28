@@ -216,6 +216,7 @@ fn build(path: &Path, only: &[Platform], formats: &[Format], fast: bool, unsigne
     if !formats.is_empty() {
         loaded.project.build.formats = formats.to_vec();
     }
+    loaded.partial = !only.is_empty() || !formats.is_empty();
     if unsigned {
         loaded.project.signing = Default::default();
     }

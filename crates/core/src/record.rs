@@ -136,6 +136,9 @@ pub struct Record {
     pub installed_at: String,
     /// In the order of creation.
     pub items: Vec<Item>,
+    /// Those of the commands in `items` that take back something that upgrades do not do again.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub once: Vec<Run>,
 }
 
 pub const RECORD_FILE: &str = "record.json";

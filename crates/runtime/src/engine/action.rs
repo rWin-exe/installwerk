@@ -111,6 +111,8 @@ pub enum Action {
         /// The real one does contain a password.
         secret: bool,
     },
+    /// A command that is not repeated this time. If an earlier installation has run it, what takes it back stays known.
+    Done(Run),
 }
 
 impl Action {
@@ -133,6 +135,7 @@ impl Action {
             Action::Line { file, text } => Item::Line { file: file.clone(), text: text.clone() },
             Action::Service(s) => Item::Service { name: s.name.clone(), everyone: s.everyone },
             Action::Run { undo, .. } => Item::Undo(undo.clone()?),
+            Action::Done(undo) => Item::Undo(undo.clone()),
         })
     }
 
@@ -214,6 +217,7 @@ impl Action {
                     Err(e) => return Err(e),
                 }
             }
+            Action::Done(_) => {}
         }
         let item = self.item();
         if let Some(path) = item.as_ref().and_then(Item::path) {
@@ -250,6 +254,7 @@ impl Action {
             Action::SearchPath { folder, everyone } => sys::has_search_path(folder, *everyone),
             #[cfg(unix)]
             Action::Line { file, text } => sys::has_line(file, text),
+            Action::Done(_) => true,
             _ => false,
         }
     }

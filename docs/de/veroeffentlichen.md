@@ -56,6 +56,9 @@ pacman = ["ffmpeg"]
 **Versionen.** `2.0.0-beta.1` ist für jede Paketverwaltung älter als `2.0.0`. Manche erlauben einen solchen Namen
 nicht, deshalb wird er in ihren Paketen anders geschrieben, zum Beispiel `2.0.0_beta1`.
 
+**Befehle.** `on = "install"` und `on = "upgrade"` wirken auch in Paketen. Die Paketverwaltungen von Fedora, openSUSE
+und FreeBSD verraten nicht, ob dieselbe Version noch einmal installiert wird, deshalb zählt das dort als Aktualisierung.
+
 **Alpine Linux** hat eine andere C-Bibliothek als alle anderen Distributionen. Programme, die anderswo gebaut
 wurden, starten dort nicht, und ebenso wenig der Installer. Ob dich das betrifft, hängt von deinem Programm ab:
 

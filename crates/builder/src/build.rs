@@ -92,6 +92,12 @@ pub fn jobs(loaded: &Loaded) -> Vec<(Platform, Format)> {
     targets.flat_map(|t| formats.clone().filter(move |f| f.fits(t)).map(move |f| (t, f))).collect()
 }
 
+/// What gets built for one system, with the names that the files will have.
+pub fn outputs(loaded: &Loaded, compiled: &Compiled, target: Platform) -> Vec<PathBuf> {
+    let formats = jobs(loaded).into_iter().filter(|(t, _)| *t == target).map(|(_, format)| format);
+    formats.filter_map(|format| output_path(loaded, target, format, compiled).ok()).collect()
+}
+
 /// Builds one file. `progress` receives finished and total bytes.
 pub fn build(
     loaded: &Loaded,

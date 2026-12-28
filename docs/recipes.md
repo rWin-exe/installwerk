@@ -104,7 +104,8 @@ args = ["--set-up"]
 undo = { run = "{app}/notes", args = ["--clean-up", "--delete-data={delete_settings}"] }
 ```
 
-**Run a command only for a new installation or only for an upgrade.** Without `on`, it runs in both cases.
+**Run a command only for a new installation or only for an upgrade.** Without `on`, it runs every time, also for a
+repair.
 
 ```toml
 [[commands]]

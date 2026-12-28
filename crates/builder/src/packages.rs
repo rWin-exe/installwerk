@@ -30,7 +30,7 @@ use installwerk_core::{
     Arch, Manifest, Platform,
     container::{Content, hex},
     freedesktop::{Layout, shell_quote},
-    manifest::When,
+    manifest::{Occasion, When},
     placeholder,
     record::Choices,
 };
@@ -156,6 +156,53 @@ struct Scripts {
     before_remove: String,
     /// Commands that people have to run themselves after installing.
     hint: String,
+}
+
+impl Scripts {
+    /// Lets commands that do not always run find out what is being done.
+    fn tell_occasion(&mut self, format: Format, name: &str, version: &str, before: bool, after: bool) {
+        if before {
+            self.before_install.insert_str(0, &occasion(format, name, version, true));
+        }
+        if after {
+            self.after_install.insert_str(0, &occasion(format, name, version, false));
+        }
+        if after && format == Format::Deb {
+            let note = note(name);
+            let leave = format!("if [ \"$1\" = install ]; then touch {note} 2>/dev/null || true; fi\n");
+            self.before_install.insert_str(0, &leave);
+            self.after_install += &format!("rm -f {note}\n");
+        }
+    }
+}
+
+/// Every package manager has its own way of telling its scripts what is being done. This line puts it into one word:
+/// `install`, `upgrade` or, if the version stays the same, `repair`.
+fn occasion(format: Format, name: &str, version: &str, before: bool) -> String {
+    let (new, same) = match format {
+        // The second value is the version that is there already.
+        Format::Deb => {
+            // Settings stay when a package is removed, and the version with them. Then only the first script learns
+            // that the program is new.
+            let new = match before {
+                true => "[ \"$1\" = install ]".to_owned(),
+                false => format!("[ -z \"$2\" ] || [ -e {} ]", note(name)),
+            };
+            (new, Some(format!("[ \"$2\" = {} ]", shell_quote(version))))
+        }
+        Format::Pacman | Format::Apk => ("[ -z \"$2\" ]".to_owned(), Some("[ \"$1\" = \"$2\" ]".to_owned())),
+        // The others do not tell which version is there, so the same one counts as an upgrade as well.
+        Format::Rpm => ("[ \"$1\" = 1 ]".to_owned(), None),
+        Format::Xbps => ("[ \"$4\" != yes ]".to_owned(), None),
+        _ => ("[ -z \"$PKG_UPGRADE\" ]".to_owned(), None),
+    };
+    let same = same.map(|same| format!("elif {same}; then occasion=repair; ")).unwrap_or_default();
+    format!("if {new}; then occasion=install; {same}else occasion=upgrade; fi\n")
+}
+
+/// With this file, the first script of a package for Debian tells the second one that the program is new.
+fn note(name: &str) -> String {
+    format!("/run/{name}.install")
 }
 
 /// The suggestions of the project, for everything that would otherwise be asked.
@@ -432,14 +479,23 @@ impl Package {
             let parts: Vec<String> = parts.map(|p| Ok(shell_quote(&value(p)?))).collect::<Result<_>>()?;
             Ok(format!("{}{}\n", parts.join(" "), if optional { " || true" } else { "" }))
         };
-        for command in m.commands.iter().filter(|c| suggested.allows(&c.when)) {
+        let commands: Vec<_> = m.commands.iter().filter(|c| suggested.allows(&c.when)).collect();
+        for command in &commands {
             let script =
                 if command.before { &mut scripts.before_install } else { &mut scripts.after_install };
-            *script += &line(&command.run, command.optional)?;
+            let text = line(&command.run, command.optional)?;
+            let only = |occasion: &str| format!("if [ \"$occasion\" = {occasion} ]; then\n{text}fi\n");
+            *script += &match command.on {
+                Occasion::Both => text,
+                Occasion::Install => only("install"),
+                Occasion::Upgrade => only("upgrade"),
+            };
             if let Some(undo) = &command.undo {
                 scripts.before_remove.insert_str(0, &line(undo, true)?);
             }
         }
+        let asks = |before: bool| commands.iter().any(|c| c.before == before && !c.on.is_both());
+        scripts.tell_occasion(format, &name, &version, asks(true), asks(false));
 
         let description = m.app.description.get("en").trim().to_owned();
         let summary = description.lines().next().filter(|l| !l.is_empty()).unwrap_or(&m.app.name);

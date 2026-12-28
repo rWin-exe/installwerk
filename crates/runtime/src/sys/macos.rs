@@ -90,8 +90,8 @@ pub fn native_arch() -> installwerk_core::Arch {
     if ok == 0 && translated == 1 { Arch::Arm64 } else { Arch::compiled() }
 }
 
-/// Integration for macOS. File types and links are described inside of application bundles by their authors, so
-/// there is nothing to do for them here.
+/// Integration for macOS. File types and links are described inside of application bundles, so there is nothing to do
+/// for them here.
 pub fn integrate(setting: &Setting, _: &mut dyn FnMut(&Data) -> Result<Vec<u8>>) -> Result<Vec<Action>> {
     let m = setting.manifest;
     let id = m.app.id.as_str();

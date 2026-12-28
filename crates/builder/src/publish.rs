@@ -72,17 +72,20 @@ pub fn check(loaded: &Loaded) -> Vec<Diagnostic> {
             }
             Some(_) => {}
         }
-        let formats = &loaded.project.build.formats;
-        if !formats.is_empty() && !formats.contains(&Format::Installer) {
-            messages.push(
-                Diagnostic::error("build.formats", say!("updates need the installer"))
-                    .help(say!("archives and packages are updated in other ways")),
-            );
-        }
+    }
+    // Everything else is about forms, and those may be built at another time or on another computer.
+    if loaded.partial {
+        return messages;
+    }
+    let formats = &loaded.project.build.formats;
+    if publish.updates != Updating::Off && !formats.is_empty() && !formats.contains(&Format::Installer) {
+        messages.push(
+            Diagnostic::error("build.formats", say!("updates need the installer"))
+                .help(say!("archives and packages are updated in other ways")),
+        );
     }
     let targets = compile::targets(loaded);
     let builds = |os: Os, format: Format| {
-        let formats = &loaded.project.build.formats;
         let chosen = formats.contains(&format) || formats.is_empty() && format == Format::Installer;
         chosen && targets.iter().any(|t| t.os == os)
     };

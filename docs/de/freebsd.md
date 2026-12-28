@@ -115,6 +115,8 @@ steht in `/var/log/daemon.log` oder `/var/log/messages`.
   pkg = ["ffmpeg"]
   ```
 
+- **Befehle:** `pkg add` verrät einem Paket nicht, dass es eine andere Version ersetzt. Befehle mit `on` halten das
+  dann für eine neue Installation. Bei `pkg install` stimmt es.
 - **Updates:** Installierte Programme können sich [selbst aktualisieren](veroeffentlichen.md#aktualisierungen), wenn sie
   mit dem Installer installiert wurden. Pakete ersetzt man mit `pkg`.
 
