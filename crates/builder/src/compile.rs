@@ -1302,10 +1302,20 @@ impl Compiler<'_> {
         };
         let components: BTreeSet<String> = whens().filter_map(|w| w.component.clone()).collect();
         let options: BTreeSet<String> = whens().filter_map(|w| w.option.clone()).collect();
-        for (i, c) in self.loaded.project.components.iter().enumerate() {
-            // A files section may still be wrong or meant for another system; it still names the component.
-            let named = self.loaded.project.files.iter().any(|f| f.component.as_ref() == Some(&c.id));
-            if !components.contains(&c.id) && !named && !c.id.is_empty() {
+        // Entries may be wrong or meant for another system; they still name the component.
+        let p = &self.loaded.project;
+        let mut named: Vec<&Option<String>> = p.files.iter().map(|e| &e.component).collect();
+        named.extend(p.shortcuts.extra.iter().map(|e| &e.component));
+        named.extend(p.file_types.iter().map(|e| &e.component));
+        named.extend(p.links.iter().map(|e| &e.component));
+        named.extend(p.registry.iter().map(|e| &e.component));
+        named.extend(p.services.iter().map(|e| &e.component));
+        named.extend(p.commands.iter().map(|e| &e.component));
+        named.extend(p.software.iter().map(|e| &e.component));
+        named.extend(p.pages.iter().map(|e| &e.component));
+        let named: BTreeSet<&String> = named.into_iter().flatten().collect();
+        for (i, c) in p.components.iter().enumerate() {
+            if !named.contains(&c.id) && !c.id.is_empty() {
                 self.messages.push(
                     Diagnostic::warning(
                         format!("components[{i}]"),
@@ -1566,6 +1576,17 @@ mod tests {
         let compiled = compiled.unwrap_or_else(|| panic!("{messages:?}"));
         assert!(messages.iter().all(|m| m.severity != Severity::Warning), "{messages:?}");
         assert!(compiled.manifest.components.iter().any(|c| c.id == "service"));
+        // Some entries are only meant for other systems.
+        for entry in [
+            "[[registry]]\nkey = \"Software\\\\Acme\"\nvalue = 1\n",
+            "[[links]]\nscheme = \"acme\"\nonly = \"windows\"\n",
+        ] {
+            let toml = format!(
+                "{APP}main = \"notes\"\n[[files]]\nfrom = \"dist\"\n[[components]]\nid = \"extra\"\nname = \"Extra\"\n\
+                 {entry}component = \"extra\"\n"
+            );
+            assert_eq!(run(&["dist/notes"], &toml, "linux").1, [], "{toml}");
+        }
         let unused = format!(
             "{APP}main = \"notes\"\n[[files]]\nfrom = \"dist\"\n[[components]]\nid = \"unused\"\nname = \"Unused\"\n"
         );

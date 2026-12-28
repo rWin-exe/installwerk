@@ -16,6 +16,7 @@ All notable changes are listed here. The project follows [Semantic Versioning](h
   that, the release workflow failed as soon as the secret `INSTALLWERK_KEY` was set.
 - On Linux, macOS and FreeBSD, installers of required software also start if another program is being started at the same
   moment.
+- The project no longer warns about an unused component that only matters for another system.
 - `installwerk man` prints a single page about all commands. Before, it referred to pages that do not exist. Like
   `installwerk completions`, it no longer fails if only the beginning of the output is read.
 - `zbus`, which the Studio and the installers for Linux use for screen readers, is updated to 5.19.1 because of
