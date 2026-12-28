@@ -20,7 +20,7 @@ cargo clippy --workspace --all-targets --all-features -- -D warnings
 ```
 
 Continuous integration also runs `cargo deny check` (with `cargo-deny`) to look for security advisories,
-licence problems, duplicate crates and unknown sources.
+licence problems and unknown sources.
 
 If your change is about packages or FreeBSD, two scripts try the result on the real system. The first one needs Docker,
 the second one QEMU; it starts FreeBSD in a virtual machine.

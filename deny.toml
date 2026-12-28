@@ -1,12 +1,12 @@
-# Checks that run in continuous integration: advisories, licences, duplicate crates and sources.
+# Checks that run in continuous integration: advisories, licences, certain duplicate crates and sources.
 [graph]
 all-features = true
 
 [advisories]
 ignore = [
-    # zbus is pulled in by egui/accesskit on Linux. AccessKit currently requires zbus 5.19, while the fix
-    # is only in zbus 6. The installer and Studio only use it for the accessibility bus.
-    { id = "RUSTSEC-2026-0724", reason = "accesskit_unix does not allow zbus 6 yet" },
+    # AccessKit needs zbus 5 for screen readers on Linux. Its version 5.19.1 contains the fix, but the advisory only
+    # knows about 6.9.0 so far. This can go as soon as the advisory knows both.
+    { id = "RUSTSEC-2026-0724", reason = "fixed in zbus 5.19.1, which the advisory does not know yet" },
 ]
 
 [licenses]
@@ -25,7 +25,11 @@ allow = [
 confidence-threshold = 0.8
 
 [bans]
+# Most duplicates come from other crates, and nobody here can change that.
 multiple-versions = "allow"
+deny = [
+    { crate = "skrifa", deny-multiple-versions = true, reason = "it has to be the version that egui uses" },
+]
 
 [sources]
 unknown-registry = "deny"

@@ -7,6 +7,9 @@ updates:
     groups:
       crates:
         patterns: ["*"]
+    # It has to be the version that egui uses, so it only changes together with egui.
+    ignore:
+      - dependency-name: skrifa
   - package-ecosystem: github-actions
     directory: /
     schedule:
