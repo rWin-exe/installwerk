@@ -101,6 +101,7 @@
   "uninstall_done": "Program {name} je uklonjen",
   "uninstall_done_text": "Hvala vam što ste koristili program {name}.",
   "uninstall_left": "Neke stavke nije bilo moguće ukloniti:",
+  "uninstall_failed": "Uklanjanje programa {name} nije uspjelo",
 
   "news_search": "Traženje nove verzije…",
   "news_latest": "Sve je ažurno",
@@ -130,5 +131,6 @@
   "error_signature": "Preuzeta datoteka nije autentična i nije upotrijebljena.",
   "running_title": "Program {name} još je otvoren",
   "running_text": "Prije nastavka spremite svoj rad i zatvorite program.",
+  "running_lost": "Program se nije zatvorio. Ako se sada prekine, nespremljeni rad bit će izgubljen.",
   "running_close": "Zatvori za mene"
 }

@@ -101,6 +101,7 @@
   "uninstall_done": "{name} is verwijderd",
   "uninstall_done_text": "Bedankt voor het gebruiken van {name}.",
   "uninstall_left": "Sommige onderdelen konden niet worden verwijderd:",
+  "uninstall_failed": "{name} kon niet worden verwijderd",
 
   "news_search": "Er wordt naar een nieuwe versie gezocht…",
   "news_latest": "Alles is up-to-date",
@@ -130,5 +131,6 @@
   "error_signature": "Het gedownloade bestand is niet echt en is niet gebruikt.",
   "running_title": "{name} is nog open",
   "running_text": "Sla je werk op en sluit het programma voordat je doorgaat.",
+  "running_lost": "Het programma is niet gesloten. Als het nu wordt beëindigd, gaat niet-opgeslagen werk verloren.",
   "running_close": "Sluit het voor mij"
 }

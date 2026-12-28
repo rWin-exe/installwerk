@@ -101,6 +101,7 @@
   "uninstall_done": "S’ha desinstal·lat {name}",
   "uninstall_done_text": "Gràcies per haver fet servir {name}.",
   "uninstall_left": "No s’han pogut eliminar alguns elements:",
+  "uninstall_failed": "No s’ha pogut desinstal·lar {name}",
 
   "news_search": "S’està cercant una versió nova…",
   "news_latest": "Tot està al dia",
@@ -130,5 +131,6 @@
   "error_signature": "El fitxer baixat no és autèntic i no s’ha fet servir.",
   "running_title": "{name} encara està en execució",
   "running_text": "Deseu la feina i tanqueu el programa abans de continuar.",
+  "running_lost": "El programa no s’ha tancat. Si es finalitza ara, es perdrà la feina no desada.",
   "running_close": "Tanca’l per mi"
 }

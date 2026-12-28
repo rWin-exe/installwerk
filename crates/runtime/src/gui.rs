@@ -281,11 +281,29 @@ struct Real {
     session: Arc<Session>,
     shared: Arc<Shared>,
     choices: Choices,
-    /// Answers about folders, so that the disk is not asked for every frame.
-    problems: RefCell<BTreeMap<(PathBuf, bool), Option<Reason>>>,
-    space: RefCell<BTreeMap<PathBuf, Option<u64>>>,
+    problems: RefCell<Answers<(PathBuf, bool), Option<Reason>>>,
+    space: RefCell<Answers<PathBuf, Option<u64>>>,
     picked: Arc<Mutex<Option<PathBuf>>>,
     closing: Arc<AtomicBool>,
+}
+
+/// Answers about folders. The disk is not asked for every frame, but people may make room or create a folder meanwhile.
+struct Answers<K, V> {
+    known: BTreeMap<K, V>,
+    since: Instant,
+}
+
+impl<K: Ord, V: Clone> Answers<K, V> {
+    fn new() -> Self {
+        Answers { known: BTreeMap::new(), since: Instant::now() }
+    }
+
+    fn get(&mut self, question: K, ask: impl FnOnce() -> V) -> V {
+        if self.since.elapsed() > Duration::from_secs(2) {
+            *self = Answers::new();
+        }
+        self.known.entry(question).or_insert_with(ask).clone()
+    }
 }
 
 /// Progress and result of the thread that does the work.
@@ -342,8 +360,8 @@ impl Real {
                 ctx: Mutex::default(),
                 drawn: Mutex::new(Instant::now()),
             }),
-            problems: RefCell::default(),
-            space: RefCell::default(),
+            problems: RefCell::new(Answers::new()),
+            space: RefCell::new(Answers::new()),
             picked: Arc::default(),
             closing: Arc::default(),
         }
@@ -356,10 +374,8 @@ impl Host for Real {
     }
 
     fn free_space(&self, folder: &Path) -> Option<u64> {
-        let mut known = self.space.borrow_mut();
-        *known
-            .entry(folder.to_owned())
-            .or_insert_with(|| folder.ancestors().find(|p| p.is_dir()).and_then(sys::free_space))
+        let ask = || folder.ancestors().find(|p| p.is_dir()).and_then(sys::free_space);
+        self.space.borrow_mut().get(folder.to_owned(), ask)
     }
 
     fn lacks(&self, language: &Language) -> Vec<(String, bool)> {
@@ -375,10 +391,9 @@ impl Host for Real {
     }
 
     fn problem_with(&self, folder: &Path, scope: Scope, language: &Language) -> Option<String> {
-        let machine = scope == Scope::Machine;
-        let mut known = self.problems.borrow_mut();
-        let reason = known.entry((folder.to_owned(), machine)).or_insert_with(|| check_folder(folder, scope));
-        reason.as_ref().map(|r| message(r, &self.session.package.manifest, language))
+        let question = (folder.to_owned(), scope == Scope::Machine);
+        let reason = self.problems.borrow_mut().get(question, || check_folder(folder, scope));
+        reason.map(|r| message(&r, &self.session.package.manifest, language))
     }
 
     fn can_browse(&self) -> bool {
@@ -409,6 +424,9 @@ impl Host for Real {
 
     fn start(&mut self, job: Job, ctx: &Context) {
         *self.shared.ctx.lock().unwrap_or_else(|e| e.into_inner()) = Some(ctx.clone());
+        // This may be another attempt.
+        *self.shared.work.lock().unwrap_or_else(|e| e.into_inner()) = Work::default();
+        self.shared.cancel.store(false, Ordering::Relaxed);
         if let Job::Install(choices) = &job {
             self.choices = choices.clone();
             if let Err(e) = self.session.save_answers(choices) {
@@ -446,12 +464,12 @@ impl Host for Real {
         names
     }
 
-    fn close_programs(&mut self, ctx: &Context) {
+    fn close_programs(&mut self, ctx: &Context, force: bool) {
         let (session, closing, ctx) = (Arc::clone(&self.session), Arc::clone(&self.closing), ctx.clone());
         closing.store(true, Ordering::Relaxed);
         thread::spawn(move || {
             if let Some(record) = &session.previous {
-                engine::close_programs(record, true, &session.log);
+                engine::close_programs(record, force, &session.log);
             }
             closing.store(false, Ordering::Relaxed);
             ctx.request_repaint();

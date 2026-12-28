@@ -101,6 +101,7 @@
   "uninstall_done": "Program {name} został usunięty",
   "uninstall_done_text": "Dziękujemy za korzystanie z programu {name}.",
   "uninstall_left": "Nie udało się usunąć niektórych elementów:",
+  "uninstall_failed": "Nie udało się usunąć programu {name}",
 
   "news_search": "Szukanie nowej wersji…",
   "news_latest": "Wszystko jest aktualne",
@@ -130,5 +131,6 @@
   "error_signature": "Pobrany plik nie jest oryginalny i nie został użyty.",
   "running_title": "Program {name} jest nadal otwarty",
   "running_text": "Zapisz swoją pracę i zamknij program, zanim przejdziesz dalej.",
+  "running_lost": "Program się nie zamknął. Jeśli zostanie teraz zakończony, niezapisana praca przepadnie.",
   "running_close": "Zamknij go za mnie"
 }

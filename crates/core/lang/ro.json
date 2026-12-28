@@ -101,6 +101,7 @@
   "uninstall_done": "{name} a fost eliminat",
   "uninstall_done_text": "Îți mulțumim că ai folosit {name}.",
   "uninstall_left": "Unele elemente nu au putut fi eliminate:",
+  "uninstall_failed": "{name} nu a putut fi eliminat",
 
   "news_search": "Se caută o versiune nouă…",
   "news_latest": "Totul este la zi",
@@ -130,5 +131,6 @@
   "error_signature": "Fișierul descărcat nu este autentic și nu a fost folosit.",
   "running_title": "{name} este încă deschis",
   "running_text": "Salvează-ți munca și închide programul înainte de a continua.",
+  "running_lost": "Programul nu s-a închis. Dacă este oprit acum, munca nesalvată se pierde.",
   "running_close": "Închide-l pentru mine"
 }

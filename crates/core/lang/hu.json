@@ -101,6 +101,7 @@
   "uninstall_done": "A(z) {name} eltávolítva",
   "uninstall_done_text": "Köszönjük, hogy a(z) {name} programot használta.",
   "uninstall_left": "Néhány elemet nem sikerült eltávolítani:",
+  "uninstall_failed": "A(z) {name} eltávolítása nem sikerült",
 
   "news_search": "Új verzió keresése…",
   "news_latest": "Minden naprakész",
@@ -130,5 +131,6 @@
   "error_signature": "A letöltött fájl nem eredeti, ezért nem lett felhasználva.",
   "running_title": "A(z) {name} még nyitva van",
   "running_text": "Folytatás előtt mentse a munkáját, és zárja be a programot.",
+  "running_lost": "A program nem záródott be. Ha most leállítja, a nem mentett munka elvész.",
   "running_close": "Bezárás helyettem"
 }

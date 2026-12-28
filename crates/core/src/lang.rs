@@ -198,6 +198,7 @@ messages! {
     UninstallDone "uninstall_done"
     UninstallDoneText "uninstall_done_text"
     UninstallLeft "uninstall_left"
+    UninstallFailed "uninstall_failed"
 
     // New versions
     NewsSearch "news_search"
@@ -229,6 +230,7 @@ messages! {
     ErrorSignature "error_signature"
     RunningTitle "running_title"
     RunningText "running_text"
+    RunningLost "running_lost"
     RunningClose "running_close"
 }
 

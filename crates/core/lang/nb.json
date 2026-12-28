@@ -101,6 +101,7 @@
   "uninstall_done": "{name} er fjernet",
   "uninstall_done_text": "Takk for at du har brukt {name}.",
   "uninstall_left": "Noen elementer kunne ikke fjernes:",
+  "uninstall_failed": "{name} kunne ikke fjernes",
 
   "news_search": "Ser etter en ny versjon…",
   "news_latest": "Alt er oppdatert",
@@ -130,5 +131,6 @@
   "error_signature": "Den nedlastede filen er ikke ekte og ble ikke brukt.",
   "running_title": "{name} er fortsatt åpent",
   "running_text": "Lagre arbeidet ditt og lukk programmet før du fortsetter.",
+  "running_lost": "Programmet lukket seg ikke. Hvis det avsluttes nå, går arbeid som ikke er lagret, tapt.",
   "running_close": "Lukk det for meg"
 }

@@ -101,15 +101,16 @@
   "uninstall_done": "{name} wurde entfernt",
   "uninstall_done_text": "Danke, dass du {name} benutzt hast.",
   "uninstall_left": "Einige Elemente konnten nicht entfernt werden:",
+  "uninstall_failed": "{name} konnte nicht entfernt werden",
 
-  "news_search": "Es wird nach einer neuen Version gesucht …",
+  "news_search": "Es wird nach einer neuen Version gesucht…",
   "news_latest": "Alles ist auf dem neuesten Stand",
   "news_latest_text": "{old} ist die neueste Version von {name}.",
   "news_title": "{name} {version} ist da",
   "news_text": "Auf diesem Computer ist Version {old} installiert.",
   "news_later": "Später",
   "news_skip": "Diese Version überspringen",
-  "news_load": "Die neue Version wird geladen …",
+  "news_load": "Die neue Version wird geladen…",
   "news_failed": "Das Update hat nicht geklappt",
   "news_option": "Automatisch nach neuen Versionen suchen",
 
@@ -130,5 +131,6 @@
   "error_signature": "Die heruntergeladene Datei ist nicht echt und wurde nicht verwendet.",
   "running_title": "{name} ist noch geöffnet",
   "running_text": "Bitte speichere deine Arbeit und schließe das Programm, bevor du fortfährst.",
+  "running_lost": "Das Programm hat sich nicht geschlossen. Wird es jetzt beendet, geht nicht gespeicherte Arbeit verloren.",
   "running_close": "Für mich schließen"
 }

@@ -101,6 +101,7 @@
   "uninstall_done": "{name} telah dihapus",
   "uninstall_done_text": "Terima kasih telah menggunakan {name}.",
   "uninstall_left": "Beberapa item tidak dapat dihapus:",
+  "uninstall_failed": "{name} tidak dapat dihapus",
 
   "news_search": "Mencari versi baru…",
   "news_latest": "Semuanya sudah terbaru",
@@ -130,5 +131,6 @@
   "error_signature": "File yang diunduh tidak asli dan tidak digunakan.",
   "running_title": "{name} masih terbuka",
   "running_text": "Simpan pekerjaan Anda dan tutup program sebelum melanjutkan.",
+  "running_lost": "Program tidak tertutup. Jika dihentikan sekarang, pekerjaan yang belum disimpan akan hilang.",
   "running_close": "Tutupkan untuk saya"
 }

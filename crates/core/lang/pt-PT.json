@@ -101,6 +101,7 @@
   "uninstall_done": "Remoção de {name} concluída",
   "uninstall_done_text": "Obrigado por ter utilizado {name}.",
   "uninstall_left": "Não foi possível remover alguns elementos:",
+  "uninstall_failed": "Não foi possível remover {name}",
 
   "news_search": "A procurar uma nova versão…",
   "news_latest": "Está tudo atualizado",
@@ -130,5 +131,6 @@
   "error_signature": "O ficheiro transferido não é autêntico e não foi utilizado.",
   "running_title": "{name} ainda está em execução",
   "running_text": "Guarde o seu trabalho e feche o programa antes de continuar.",
+  "running_lost": "O programa não se fechou. Se for terminado agora, o trabalho não guardado será perdido.",
   "running_close": "Fechar por mim"
 }

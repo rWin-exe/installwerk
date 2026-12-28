@@ -101,6 +101,7 @@
   "uninstall_done": "{name} už nie je v počítači",
   "uninstall_done_text": "Ďakujeme, že ste používali {name}.",
   "uninstall_left": "Niektoré položky sa nepodarilo odstrániť:",
+  "uninstall_failed": "{name} sa nepodarilo odstrániť",
 
   "news_search": "Hľadá sa nová verzia…",
   "news_latest": "Všetko je aktuálne",
@@ -130,5 +131,6 @@
   "error_signature": "Stiahnutý súbor nie je pravý a nebol použitý.",
   "running_title": "{name} je stále otvorený",
   "running_text": "Skôr než budete pokračovať, uložte si prácu a zavrite program.",
+  "running_lost": "Program sa nezavrel. Ak sa teraz ukončí, neuložená práca sa stratí.",
   "running_close": "Zavrieť za mňa"
 }

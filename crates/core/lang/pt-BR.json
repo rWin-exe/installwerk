@@ -101,6 +101,7 @@
   "uninstall_done": "{name} foi removido",
   "uninstall_done_text": "Obrigado por ter usado o {name}.",
   "uninstall_left": "Alguns itens não puderam ser removidos:",
+  "uninstall_failed": "Não foi possível remover o {name}",
 
   "news_search": "Procurando uma nova versão…",
   "news_latest": "Tudo está atualizado",
@@ -130,5 +131,6 @@
   "error_signature": "O arquivo baixado não é autêntico e não foi usado.",
   "running_title": "{name} ainda está aberto",
   "running_text": "Salve seu trabalho e feche o programa antes de continuar.",
+  "running_lost": "O programa não foi fechado. Se ele for encerrado agora, o trabalho não salvo será perdido.",
   "running_close": "Fechar para mim"
 }

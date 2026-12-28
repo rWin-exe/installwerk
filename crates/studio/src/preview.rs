@@ -133,7 +133,7 @@ impl Host for Fake {
     fn open_programs(&mut self) -> Vec<String> {
         Vec::new()
     }
-    fn close_programs(&mut self, _: &Context) {}
+    fn close_programs(&mut self, _: &Context, _: bool) {}
     fn is_closing(&self) -> bool {
         false
     }

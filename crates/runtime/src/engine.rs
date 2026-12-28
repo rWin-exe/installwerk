@@ -582,23 +582,19 @@ pub fn open_programs(record: &Record) -> Vec<(u32, PathBuf)> {
     open
 }
 
-/// Asks open programs to close and waits. With `force` they are ended if they do not react.
+/// Asks open programs to close and waits until they have done so. They may ask themselves what to do with unsaved work.
+/// With `force` they are ended without asking. Returns whether all of them are closed.
 pub fn close_programs(record: &Record, force: bool, log: &Log) -> bool {
-    for by_force in [false, true] {
-        for (id, path) in open_programs(record) {
-            log.write(format!("closing {} ({id}), by force: {by_force}", path.display()));
-            crate::sys::end_process(id, by_force);
+    for (id, path) in open_programs(record) {
+        log.write(format!("closing {} ({id}), by force: {force}", path.display()));
+        crate::sys::end_process(id, force);
+    }
+    let start = Instant::now();
+    while start.elapsed() < Duration::from_secs(if force { 5 } else { 10 }) {
+        if open_programs(record).is_empty() {
+            return true;
         }
-        let start = Instant::now();
-        while start.elapsed() < Duration::from_secs(if by_force { 5 } else { 10 }) {
-            if open_programs(record).is_empty() {
-                return true;
-            }
-            std::thread::sleep(Duration::from_millis(100));
-        }
-        if !force {
-            break;
-        }
+        std::thread::sleep(Duration::from_millis(100));
     }
     false
 }
@@ -662,8 +658,15 @@ pub fn uninstall(
     if personal != state {
         let _ = fs::remove_dir(&personal);
     }
-    remove_file(&state.join(RECORD_FILE)).map_err(|e| explain(e, "delete", state))?;
-    journal.remove()?;
+    // Too much is gone already to call this a failure that changed nothing.
+    let file = state.join(RECORD_FILE);
+    if let Err(e) = remove_file(&file) {
+        log.write(format!("cannot delete {}: {e}", file.display()));
+        left.push(file);
+    }
+    if let Err(e) = journal.remove() {
+        log.write(format!("{e:#}"));
+    }
     crate::sys::refresh(&record.items);
     let folders = || record.items.iter().rev().filter_map(Item::folder);
     remove_folders(folders());

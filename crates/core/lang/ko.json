@@ -101,6 +101,7 @@
   "uninstall_done": "{name}이(가) 제거되었습니다",
   "uninstall_done_text": "{name}을(를) 사용해 주셔서 감사합니다.",
   "uninstall_left": "일부 항목을 제거하지 못했습니다:",
+  "uninstall_failed": "{name}을(를) 제거하지 못했습니다",
 
   "news_search": "새 버전을 찾는 중…",
   "news_latest": "최신 상태입니다",
@@ -130,5 +131,6 @@
   "error_signature": "다운로드한 파일이 정품이 아니어서 사용하지 않았습니다.",
   "running_title": "{name}이(가) 아직 열려 있습니다",
   "running_text": "계속하기 전에 작업을 저장하고 프로그램을 닫아 주세요.",
+  "running_lost": "프로그램이 닫히지 않았습니다. 지금 종료하면 저장하지 않은 작업이 사라집니다.",
   "running_close": "대신 닫기"
 }

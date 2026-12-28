@@ -101,6 +101,7 @@
   "uninstall_done": "{name} telah dialih keluar",
   "uninstall_done_text": "Terima kasih kerana menggunakan {name}.",
   "uninstall_left": "Sesetengah item tidak dapat dialih keluar:",
+  "uninstall_failed": "{name} tidak dapat dialih keluar",
 
   "news_search": "Mencari versi baharu…",
   "news_latest": "Semuanya terkini",
@@ -130,5 +131,6 @@
   "error_signature": "Fail yang dimuat turun tidak tulen dan tidak digunakan.",
   "running_title": "{name} masih terbuka",
   "running_text": "Sila simpan kerja anda dan tutup program sebelum meneruskan.",
+  "running_lost": "Program tidak tertutup. Jika ia ditamatkan sekarang, kerja yang belum disimpan akan hilang.",
   "running_close": "Tutupkan untuk saya"
 }

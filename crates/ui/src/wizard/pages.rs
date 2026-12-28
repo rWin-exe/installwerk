@@ -1,6 +1,6 @@
 //! The individual pages.
 
-use super::{Browse, Host, Outcome, Page, Purpose, Wizard, hint};
+use super::{Browse, Host, Outcome, Page, Wizard, hint};
 use crate::{
     fonts::{bold, regular},
     icons::{self, Icon},
@@ -26,8 +26,9 @@ impl<H: Host> Wizard<H> {
             Page::Options => self.options(ui),
             Page::Form(i) => self.form(ui, i),
             Page::Progress => {
-                let title = self.fill(if self.removing { Msg::UninstallWork } else { Msg::InstallTitle });
-                widgets::heading(ui, &title, if self.removing { "" } else { self.text(Msg::InstallText) });
+                let removing = self.is_removing();
+                let title = self.fill(if removing { Msg::UninstallWork } else { Msg::InstallTitle });
+                widgets::heading(ui, &title, if removing { "" } else { self.text(Msg::InstallText) });
                 ui.add_space(12.0);
                 self.progress(ui);
             }
@@ -38,7 +39,14 @@ impl<H: Host> Wizard<H> {
                     self.result(ui);
                 });
             }
-            Page::Remove => {}
+            Page::Remove => {
+                let title = self.fill(Msg::UninstallQuestion);
+                widgets::heading(ui, &title, self.text(Msg::UninstallText));
+                if self.host.has_settings() {
+                    let label = self.text(Msg::UninstallData).to_owned();
+                    self.row(ui, |ui, wizard| widgets::checkbox(ui, &mut wizard.delete_settings, &label));
+                }
+            }
         }
     }
 
@@ -47,7 +55,7 @@ impl<H: Host> Wizard<H> {
         let ctx = ui.ctx().clone();
         match self.page {
             Page::Progress => {
-                let possible = !self.removing && self.host.work().stage != Stage::Undo;
+                let possible = !self.is_removing() && self.host.work().stage != Stage::Undo;
                 ui.add_enabled_ui(possible, |ui| {
                     if widgets::button(ui, ButtonKind::Secondary, self.text(Msg::Cancel)).clicked() {
                         self.asking = true;
@@ -60,8 +68,24 @@ impl<H: Host> Wizard<H> {
                 if self.primary(ui, text.to_owned(), true) {
                     self.finish();
                 }
-                if failed && widgets::button(ui, ButtonKind::Secondary, self.text(Msg::ShowLog)).clicked() {
-                    self.host.show_log();
+                if self.can_try_again()
+                    && widgets::button(ui, ButtonKind::Secondary, self.text(Msg::Retry)).clicked()
+                {
+                    self.try_again(&ctx);
+                } else if failed {
+                    ui.with_layout(Layout::left_to_right(Align::Center), |ui| {
+                        if widgets::link(ui, self.text(Msg::ShowLog)).clicked() {
+                            self.host.show_log();
+                        }
+                    });
+                }
+            }
+            // Nobody should delete something by accident, so Enter does nothing here.
+            Page::Remove => {
+                if widgets::button(ui, ButtonKind::Danger, self.text(Msg::Remove)).clicked() {
+                    self.go_on(&ctx);
+                } else if widgets::button(ui, ButtonKind::Secondary, self.text(Msg::Back)).clicked() {
+                    self.go_back();
                 }
             }
             // The cards on this page are the buttons.
@@ -111,9 +135,13 @@ impl<H: Host> Wizard<H> {
         let response = ui.add_enabled_ui(enabled, |ui| widgets::button(ui, ButtonKind::Primary, &text)).inner;
         let other_focus = ui.memory(|m| m.focused()).is_some_and(|id| id != response.id);
         let in_text = ui.ctx().text_edit_focused();
-        let enter =
-            enabled && !self.asking && ui.input(|i| i.key_pressed(Key::Enter)) && (!other_focus || in_text);
-        response.clicked() || enter
+        let free = enabled && !self.is_covered() && (!other_focus || in_text);
+        response.clicked() || (free && ui.input(|i| i.key_pressed(Key::Enter)))
+    }
+
+    /// After a failure that was undone, for example because a file was in use.
+    fn can_try_again(&self) -> bool {
+        matches!(self.outcome, Some(Outcome::Failed { undone: true, .. }))
     }
 
     fn has_details(&self) -> bool {
@@ -315,24 +343,43 @@ impl<H: Host> Wizard<H> {
                 }
             });
         }
-        let needed =
-            self.language.fill(Msg::SpaceNeeded, &[("size", &self.language.size(self.needed_space()))]);
-        let free = self.host.free_space(Path::new(self.folder.trim()));
-        let free = free.map(|f| self.language.fill(Msg::SpaceFree, &[("size", &self.language.size(f))]));
         match problem {
-            Some(problem) => widgets::small(ui, &problem, p.danger),
-            None => widgets::small(
-                ui,
-                &[Some(needed), free].into_iter().flatten().collect::<Vec<_>>().join("  ·  "),
-                hint(&p),
-            ),
-        };
+            Some(problem) => drop(widgets::small(ui, &problem, p.danger)),
+            None => self.space(ui, true),
+        }
+    }
+
+    /// How much space is needed. What is available only matters for choosing the folder, unless it is not enough.
+    fn space(&self, ui: &mut Ui, both: bool) {
+        let p = palette(ui.ctx());
+        let needed = self.needed_space();
+        let free = self.host.free_space(Path::new(self.folder.trim()));
+        let size = |bytes| self.language.size(bytes);
+        if let Some(free) = free.filter(|free| *free < needed) {
+            let values = [("needed", size(needed)), ("free", size(free))];
+            let values = values.each_ref().map(|(name, size)| (*name, size.as_str()));
+            widgets::small(ui, &self.language.fill(Msg::ErrorSpace, &values), p.danger);
+            return;
+        }
+        let needed = self.language.fill(Msg::SpaceNeeded, &[("size", &size(needed))]);
+        let free =
+            free.filter(|_| both).map(|free| self.language.fill(Msg::SpaceFree, &[("size", &size(free))]));
+        widgets::small(
+            ui,
+            &[Some(needed), free].into_iter().flatten().collect::<Vec<_>>().join("  ·  "),
+            hint(&p),
+        );
     }
 
     fn components(&mut self, ui: &mut Ui) {
         let title = self.text(Msg::ComponentsTitle).to_owned();
         widgets::heading(ui, &title, self.text(Msg::ComponentsText));
-        let height = ui.available_height() - 28.0;
+        let p = palette(ui.ctx());
+        let software = (!self.software.is_empty())
+            .then(|| format!("{} {}", self.fill(Msg::SoftwareNeeded), self.software.join(", ")));
+        let layout = |text: String| ui.painter().layout(text, regular(12.5), p.muted, ui.available_width());
+        let more = software.clone().map_or(0.0, |text| layout(text).size().y + 6.0);
+        let height = ui.available_height() - 28.0 - more;
         self.row(ui, |ui, wizard| {
             ScrollArea::vertical().max_height(height).show(ui, |ui| {
                 ui.spacing_mut().item_spacing.y = 2.0;
@@ -356,14 +403,17 @@ impl<H: Host> Wizard<H> {
                         } else {
                             wizard.choices.components.remove(&component.id);
                         }
+                        wizard.choices_changed();
                     }
                 }
             });
         });
-        let p = palette(ui.ctx());
-        let total =
-            self.language.fill(Msg::SpaceNeeded, &[("size", &self.language.size(self.needed_space()))]);
-        ui.with_layout(Layout::bottom_up(Align::LEFT), |ui| widgets::small(ui, &total, hint(&p)));
+        ui.with_layout(Layout::bottom_up(Align::LEFT), |ui| {
+            self.space(ui, false);
+            if let Some(software) = software {
+                widgets::small(ui, &software, hint(&p));
+            }
+        });
     }
 
     fn options(&mut self, ui: &mut Ui) {
@@ -478,7 +528,7 @@ impl<H: Host> Wizard<H> {
             Stage::Undo => Msg::WorkUndo,
         };
         let label = self.language.fill(msg, &[("name", &work.about)]);
-        let label = if self.removing || self.purpose == Purpose::Remove { String::new() } else { label };
+        let label = if self.is_removing() { String::new() } else { label };
         // How much there is to load may be unknown.
         let busy = matches!(work.stage, Stage::Prepare | Stage::Software | Stage::Undo)
             || (work.stage == Stage::Download && work.fraction == 0.0);
@@ -498,7 +548,7 @@ impl<H: Host> Wizard<H> {
 
     fn result(&mut self, ui: &mut Ui) {
         let p = palette(ui.ctx());
-        let removed = self.removing || self.purpose == Purpose::Remove;
+        let removed = self.is_removing();
         let outcome = self.outcome.clone().unwrap_or(Outcome::Done { restart: false });
         let (icon, color, title, text) = match &outcome {
             Outcome::Done { .. } if removed => {
@@ -513,8 +563,9 @@ impl<H: Host> Wizard<H> {
                 (Icon::Check, p.success, self.fill(Msg::DoneTitle), self.fill(msg))
             }
             Outcome::Left(paths) => {
-                let list = paths.iter().take(4).cloned().collect::<Vec<_>>().join("\n");
-                let text = format!("{}\n{list}", self.text(Msg::UninstallLeft));
+                let mut list: Vec<&str> = paths.iter().take(4).map(String::as_str).collect();
+                list.extend((paths.len() > 4).then_some("…"));
+                let text = format!("{}\n{}", self.text(Msg::UninstallLeft), list.join("\n"));
                 (Icon::Info, p.accent, self.fill(Msg::UninstallDone), text)
             }
             Outcome::Cancelled => {
@@ -522,7 +573,8 @@ impl<H: Host> Wizard<H> {
             }
             Outcome::Failed { message, undone } => {
                 let state = self.text(if *undone { Msg::FailedText } else { Msg::FailedPartly });
-                (Icon::Cross, p.danger, self.fill(Msg::FailedTitle), format!("{message}\n\n{state}"))
+                let title = self.fill(if removed { Msg::UninstallFailed } else { Msg::FailedTitle });
+                (Icon::Cross, p.danger, title, format!("{message}\n\n{state}"))
             }
         };
         let on_badge = if p.dark { p.background } else { egui::Color32::WHITE };
@@ -557,8 +609,18 @@ impl<H: Host> Wizard<H> {
             self.result(ui);
             ui.with_layout(Layout::bottom_up(Align::Center), |ui| {
                 let failed = matches!(self.outcome, Some(Outcome::Failed { .. }));
-                if self.primary(ui, self.text(if failed { Msg::Close } else { Msg::Finish }).to_owned(), true)
-                {
+                let close = self.text(if failed { Msg::Close } else { Msg::Finish }).to_owned();
+                if self.can_try_again() {
+                    let retry = self.text(Msg::Retry).to_owned();
+                    let buttons = [(ButtonKind::Primary, close.as_str()), (ButtonKind::Secondary, &retry)];
+                    centered(ui, &buttons, |ui| {
+                        if self.primary(ui, close.clone(), true) {
+                            self.finish();
+                        } else if widgets::button(ui, ButtonKind::Secondary, &retry).clicked() {
+                            self.try_again(&ctx);
+                        }
+                    });
+                } else if self.primary(ui, close, true) {
                     self.finish();
                 }
                 if failed && widgets::link(ui, self.text(Msg::ShowLog)).clicked() {
@@ -568,8 +630,9 @@ impl<H: Host> Wizard<H> {
             return;
         }
 
-        ui.add_space(if self.purpose == Purpose::Remove { 4.0 } else { 18.0 });
-        let edge = if self.purpose == Purpose::Remove { 72.0 } else { 96.0 };
+        let removing = self.is_removing();
+        ui.add_space(if removing { 4.0 } else { 18.0 });
+        let edge = if removing { 72.0 } else { 96.0 };
         if let Some(icon) = &self.icon {
             let (rect, _) = ui.allocate_exact_size(Vec2::splat(edge), Sense::hover());
             icon.paint(ui, rect);
@@ -580,9 +643,7 @@ impl<H: Host> Wizard<H> {
         let (title, text) = match self.page {
             Page::Remove => (self.fill(Msg::UninstallQuestion), self.text(Msg::UninstallText).to_owned()),
             Page::Installed => (self.fill(Msg::InstalledTitle), self.fill(Msg::InstalledText)),
-            Page::Progress if self.removing || self.purpose == Purpose::Remove => {
-                (self.fill(Msg::UninstallWork), String::new())
-            }
+            Page::Progress if removing => (self.fill(Msg::UninstallWork), String::new()),
             Page::Progress => (self.fill(Msg::InstallTitle), self.text(Msg::InstallText).to_owned()),
             _ if self.is_blocked() => (app.name.clone(), self.blocked().unwrap_or_default()),
             _ if self.is_update() => (self.fill(Msg::UpdateTitle), self.fill(Msg::UpdateText)),
@@ -609,8 +670,7 @@ impl<H: Host> Wizard<H> {
                     ui.set_max_width(380.0);
                     ui.with_layout(Layout::top_down(Align::LEFT), |ui| self.progress(ui));
                 });
-                let possible = !self.removing && self.purpose != Purpose::Remove;
-                if possible && self.host.work().stage != Stage::Undo {
+                if !removing && self.host.work().stage != Stage::Undo {
                     ui.with_layout(Layout::bottom_up(Align::Center), |ui| {
                         if widgets::button(ui, ButtonKind::Secondary, self.text(Msg::Cancel)).clicked() {
                             self.asking = true;
@@ -633,22 +693,21 @@ impl<H: Host> Wizard<H> {
                         widgets::checkbox(ui, &mut self.delete_settings, &label);
                     });
                 }
+                let remove = self.text(Msg::Remove).to_owned();
+                let leave = self.text(if self.removing { Msg::Back } else { Msg::Cancel }).to_owned();
                 ui.with_layout(Layout::bottom_up(Align::Center), |ui| {
-                    let (remove, cancel) =
-                        (self.text(Msg::Remove).to_owned(), self.text(Msg::Cancel).to_owned());
-                    let width = widgets::button_width(ui, ButtonKind::Danger, &remove)
-                        + widgets::button_width(ui, ButtonKind::Secondary, &cancel)
-                        + ui.spacing().item_spacing.x;
-                    ui.allocate_ui(vec2(width, 40.0), |ui| {
-                        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                            if widgets::button(ui, ButtonKind::Danger, &remove).clicked() {
-                                self.go_on(&ctx);
-                            }
-                            if widgets::button(ui, ButtonKind::Secondary, &cancel).clicked() {
-                                self.finished = true;
-                            }
-                        });
+                    let buttons = [(ButtonKind::Danger, remove.as_str()), (ButtonKind::Secondary, &leave)];
+                    let (remove, leave) = centered(ui, &buttons, |ui| {
+                        let click = |(kind, text)| widgets::button(ui, kind, text).clicked();
+                        buttons.map(click).into()
                     });
+                    if remove {
+                        self.go_on(&ctx);
+                    } else if leave && self.removing {
+                        self.go_back();
+                    } else if leave {
+                        self.finished = true;
+                    }
                 });
             }
             _ if self.is_blocked() => {
@@ -725,4 +784,12 @@ impl<H: Host> Wizard<H> {
             self.reading = false;
         }
     }
+}
+
+/// Puts buttons next to each other in the middle, the first one at the right.
+fn centered<R>(ui: &mut Ui, buttons: &[(ButtonKind, &str)], add: impl FnOnce(&mut Ui) -> R) -> R {
+    let gaps = ui.spacing().item_spacing.x * (buttons.len() - 1) as f32;
+    let width: f32 = buttons.iter().map(|(kind, text)| widgets::button_width(ui, *kind, text)).sum();
+    let row = vec2(width + gaps, widgets::BUTTON_HEIGHT + 4.0);
+    ui.allocate_ui(row, |ui| ui.with_layout(Layout::right_to_left(Align::Center), add).inner).inner
 }

@@ -101,6 +101,7 @@
   "uninstall_done": "{name} kaldırıldı",
   "uninstall_done_text": "{name} kullandığınız için teşekkür ederiz.",
   "uninstall_left": "Bazı öğeler kaldırılamadı:",
+  "uninstall_failed": "{name} kaldırılamadı",
 
   "news_search": "Yeni sürüm aranıyor…",
   "news_latest": "Her şey güncel",
@@ -130,5 +131,6 @@
   "error_signature": "İndirilen dosya özgün değil ve kullanılmadı.",
   "running_title": "{name} hâlâ açık",
   "running_text": "Devam etmeden önce lütfen çalışmanızı kaydedin ve programı kapatın.",
+  "running_lost": "Program kapanmadı. Şimdi sonlandırılırsa kaydedilmemiş çalışma kaybolur.",
   "running_close": "Benim için kapat"
 }
