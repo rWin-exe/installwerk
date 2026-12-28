@@ -749,7 +749,10 @@ fn open_programs_are_found_by_their_file_and_closed() {
     let installed = f.app.join("notes");
     fs::copy(&program, &installed).unwrap();
     let start = |path: &Path| {
-        std::process::Command::new(path).args(args).stdout(std::process::Stdio::null()).spawn().unwrap()
+        let mut command = std::process::Command::new(path);
+        command.args(args).stdout(std::process::Stdio::null());
+        // Other tests start programs as well, and until these run, they have a copy of the open file.
+        engine::journal::retry(|| command.spawn()).unwrap()
     };
     let other = f.dir.path().join("notes");
     fs::copy(&program, &other).unwrap();

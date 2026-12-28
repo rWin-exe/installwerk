@@ -85,9 +85,10 @@ pub fn is_in_use(_: &io::Error) -> bool {
     false
 }
 
-/// So nothing changes by waiting.
-pub fn may_pass(_: &io::Error) -> bool {
-    false
+/// Whether it is worth trying again in a moment. A program that is just being started has copies of all open files
+/// until then, and a new file cannot be started as long as anybody could still write into it.
+pub fn may_pass(error: &io::Error) -> bool {
+    error.kind() == io::ErrorKind::ExecutableFileBusy
 }
 
 /// There is nothing to wait for on these systems.
@@ -355,7 +356,8 @@ pub fn run_installer(path: &Path, args: &[String]) -> Result<i32> {
         set_executable(path, true)?;
         std::process::Command::new(path)
     };
-    let status = command.args(args).stdin(std::process::Stdio::null()).status();
+    command.args(args).stdin(std::process::Stdio::null());
+    let status = crate::engine::journal::retry(|| command.status());
     Ok(status.with_context(|| format!("cannot start {}", path.display()))?.code().unwrap_or(-1))
 }
 
