@@ -48,7 +48,7 @@ case "$file" in
   # The recipes for all other packages are in an image of their own, which is the same for every processor.
   volumes="--volumes-from $(docker create --platform linux/amd64 gentoo/portage:latest)"
   place=/var/cache/binpkgs/app-misc/$name
-  install="install -Dt $place $file && emaint binhost --fix && emerge --quiet --usepkgonly app-misc/$name"
+  install="install -Dt $place $file && emaint binhost --fix && emerge --quiet --usepkg app-misc/$name"
   remove="CLEAN_DELAY=0 emerge --quiet --unmerge app-misc/$name"
   ;;
 *.txz)

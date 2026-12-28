@@ -97,7 +97,7 @@ Gentoo only installs packages from one folder. `NAME` is the name at the beginni
 ```sh
 sudo install -Dt /var/cache/binpkgs/app-misc/NAME FILE
 sudo emaint binhost --fix
-sudo emerge --usepkgonly app-misc/NAME
+sudo emerge --usepkg app-misc/NAME
 ```
 
 It also insists on how the file is called, and there is no place for the processor: the name ends with `-1` for Intel

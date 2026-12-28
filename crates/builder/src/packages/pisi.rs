@@ -6,7 +6,7 @@ use super::{
 };
 use crate::{compile::Compiled, project::Format, zip::Zip};
 use anyhow::Result;
-use installwerk_core::{Platform, container::hex, text::escape_xml};
+use installwerk_core::{Platform, container::hex, freedesktop::shell_quote, text::escape_xml};
 use sha1::{Digest, Sha1};
 use std::{fmt::Write as _, fs::File, path::Path};
 
@@ -163,6 +163,15 @@ fn scripts(package: &Package) -> Vec<(String, String)> {
     let service =
         |(name, text): &(String, String)| (format!(" name=\"{name}\">System.Service"), text.clone());
     let mut all: Vec<_> = services.iter().map(service).collect();
+    let mut before_remove = before_remove.clone();
+    if package.tree.nodes.keys().any(|path| path.ends_with(".py") && package.owns(path)) {
+        // The system compiles these files, and only deletes the results when it is already done with the folders.
+        let app = shell_quote(&format!("/{}", package.app));
+        before_remove += &format!(
+            "find {app} -name '*.py[co]' -delete 2>/dev/null || true\n\
+             find {app} -depth -type d -empty -delete 2>/dev/null || true\n"
+        );
+    }
     if after_install.is_empty() && before_remove.is_empty() {
         return all;
     }
@@ -221,7 +230,7 @@ def postRemove():
         after = python(after_install),
         file = python(&format!("/{file}")),
         version = python(&package.version),
-        remove = python(before_remove),
+        remove = python(&before_remove),
     );
     // The services have to be known before a command can start them.
     all.push((">System.Package".to_owned(), text));

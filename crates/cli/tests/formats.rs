@@ -354,7 +354,11 @@ fn pisilinux_packages_are_complete() {
     let package = text("comar/1.py");
     check_text(&package, &["'--set-up'", "enabled/acme_sync", "if os.path.exists(\"/opt/acme-notes/"]);
     // The files are gone when it removes something, so the program itself cannot do it.
-    assert!(!package.contains("--delete-data"));
+    assert!(!package.contains("--delete-data") && !package.contains("*.py"));
+    project.write("app/tool.py", b"print()\n");
+    let Some(folder) = unpacked(&project, "linux-x64", "pisi", name) else { return };
+    let package = fs::read_to_string(folder.join("comar/1.py")).unwrap();
+    check_text(&package, &["find '/opt/acme-notes' -name '*.py[co]' -delete"]);
     run("python3", &["-m", "py_compile", "comar/0.py", "comar/1.py"], &folder);
 }
 

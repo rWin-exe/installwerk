@@ -100,7 +100,7 @@ Gentoo installiert Pakete nur aus einem bestimmten Ordner. `NAME` ist der Name a
 ```sh
 sudo install -Dt /var/cache/binpkgs/app-misc/NAME DATEI
 sudo emaint binhost --fix
-sudo emerge --usepkgonly app-misc/NAME
+sudo emerge --usepkg app-misc/NAME
 ```
 
 Auch der Name der Datei ist vorgeschrieben, und für den Prozessor ist darin kein Platz: Er endet für Intel- und
