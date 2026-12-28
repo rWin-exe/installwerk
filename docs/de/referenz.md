@@ -253,7 +253,7 @@ Aussehen und Sprachen des Installers.
 |---|---|---|
 | `theme` | Ob der Installer hell oder dunkel erscheint.<br>`auto`: Richtet sich nach der Einstellung des Computers.<br>`light`: Immer hell.<br>`dark`: Immer dunkel. | `"auto"` |
 | `style` | Wie die Installation abläuft.<br>`guided`: Führt durch mehrere Seiten und erklärt jeden Schritt.<br>`express`: Ein einziger Klick genügt. Wer mehr wissen will, kann die Einzelheiten öffnen. | `"guided"` |
-| `accent` | Farbe von Schaltflächen und Hervorhebungen, zum Beispiel `#2f6fed`. |  |
+| `accent` | Farbe von Schaltflächen und Hervorhebungen, zum Beispiel `#2f6fed`. Sie wird etwas dunkler oder heller, wo Schrift sonst nicht lesbar wäre. |  |
 | `banner` | PNG-Bild am Rand der ersten Seite. |  |
 | `background` | PNG-Bild hinter den Symbolen eines Disk-Images für macOS, am besten mit 1280 × 800 Pixeln. Nur für `dmg`. Ohne eines zeigt ein Pfeil in deiner Farbe, wohin die Anwendung gezogen werden muss. |  |
 | `languages` | Sprachen, die zur Auswahl stehen. Vorgeschlagen wird die des Computers. Zum Beispiel `["en", "de"]`. Standard: alle, die Installwerk kennt. |  |

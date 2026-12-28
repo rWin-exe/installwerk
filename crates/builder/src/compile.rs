@@ -21,7 +21,7 @@ use crate::{
 use image::RgbaImage;
 use installwerk_core::{Arch, Manifest, Os, Platform, Text, container::Source, manifest::Scope, placeholder};
 use names::{folder_name, some};
-use std::{collections::BTreeSet, path::PathBuf};
+use std::{collections::BTreeSet, panic::resume_unwind, path::PathBuf, thread};
 
 /// An installer that only lacks the compressed files.
 #[derive(Clone)]
@@ -78,8 +78,13 @@ pub fn check(loaded: &Loaded) -> Vec<Diagnostic> {
     let targets = targets(loaded);
     let mut all: Vec<(Diagnostic, usize)> = Vec::new();
     let mut files = Vec::new();
-    for target in &targets {
-        let (compiled, messages) = compile(loaded, *target);
+    // Every system looks at all files and pictures, so large projects take a while. Doing it at the same time helps the
+    // Studio, which checks after every change.
+    let results: Vec<_> = thread::scope(|scope| {
+        let work: Vec<_> = targets.iter().map(|target| scope.spawn(|| compile(loaded, *target))).collect();
+        work.into_iter().map(|t| t.join().unwrap_or_else(|panic| resume_unwind(panic))).collect()
+    });
+    for (target, (compiled, messages)) in targets.iter().zip(results) {
         files.extend(compiled.iter().flat_map(|compiled| crate::build::outputs(loaded, compiled, *target)));
         for new in messages {
             let same = |old: &Diagnostic| {

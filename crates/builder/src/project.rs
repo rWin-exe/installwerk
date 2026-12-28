@@ -811,6 +811,8 @@ pub struct Design {
     #[schemars(with = "StyleSchema")]
     pub style: Style,
     /// Colour of buttons and highlights, for example `#2f6fed`.
+    ///
+    /// It becomes a little darker or lighter where writing could not be read otherwise.
     pub accent: Option<String>,
     /// PNG image shown at the side of the first page.
     pub banner: Option<String>,

@@ -120,3 +120,14 @@ unser Installer dort. Ein zweiter Installer dafür würde die Arbeit für ein Sy
 Desktop benutzt wird. Pakete sind etwas anderes: Alpine Linux ist in Containern und für automatische Builds verbreitet,
 und ein Paket passt dort genau. `apk` ist also eine Form wie die anderen, und das Projekt liefert Programme, die dort
 laufen. Installwerk weist darauf hin, wenn sie es nicht tun.
+
+## 16. Den Assistenten können alle lesen und bedienen, egal wie das Projekt aussieht
+
+Ein Installer ist oft das Erste, was man von einem Programm sieht, und niemand kann sich einen anderen aussuchen. Er
+muss also auch für alle funktionieren, die wenig oder nichts sehen oder keine Maus benutzen. Schrift hat einen Kontrast
+von mindestens 4,5:1, die Ränder von Bedienelementen 3:1, und Tests rechnen das für alle Farben nach. Reicht die
+Akzentfarbe eines Projekts nicht aus, wird sie etwas dunkler oder heller. Der Preis dafür: Ein Knopf hat nicht immer
+genau die Farbe der Firma.
+
+Was andere neben einem Bedienelement sehen, gehört auch zu seiner Beschreibung für Screenreader, und sie sagen von
+selbst, was sich ändert. Tests bedienen Assistent und Studio allein über diese Angaben.

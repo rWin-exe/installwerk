@@ -253,7 +253,7 @@ Look and languages of the installer.
 |---|---|---|
 | `theme` | Whether the installer appears light or dark.<br>`auto`: Follows the setting of the computer.<br>`light`: Always light.<br>`dark`: Always dark. | `"auto"` |
 | `style` | How people get through the installation.<br>`guided`: Leads through several pages and explains every step.<br>`express`: A single click is enough. Whoever wants to know more can open the details. | `"guided"` |
-| `accent` | Colour of buttons and highlights, for example `#2f6fed`. |  |
+| `accent` | Colour of buttons and highlights, for example `#2f6fed`. It becomes a little darker or lighter where writing could not be read otherwise. |  |
 | `banner` | PNG image shown at the side of the first page. |  |
 | `background` | PNG image behind the icons of a disk image for macOS, best with 1280 x 800 pixels. Only for `dmg`. Without one, an arrow in your colour shows where to drag the application. |  |
 | `languages` | Languages that people can choose from. The one of their computer is suggested. For example `["en", "de"]`. Default: all that Installwerk knows. |  |
