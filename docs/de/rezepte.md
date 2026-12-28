@@ -116,7 +116,8 @@ on = "install"
 
 **Dateitypen und Links auch unter macOS öffnen.** Im Projekt ist nichts weiter nötig: Installwerk trägt
 `file_types` und `links` in die `Info.plist` des Anwendungs-Bundles ein. Ein bereits signiertes Bundle behält
-seine Signatur und wird nicht verändert; trage die Einträge dann vor dem Signieren ein.
+seine Signatur und wird nicht verändert; trage die Einträge dann vor dem Signieren ein. Die Anwendung ist für alle
+gleich, deshalb wirken `component` und `option` dort nur, wenn die ganze Anwendung davon abhängt.
 
 **Sagen, warum ein Befehl fehlgeschlagen ist.** Der Installer zeigt an, was der Befehl als UTF-8 in seine
 Fehlerausgabe schreibt, und nimmt alles zurück.

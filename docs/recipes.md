@@ -116,7 +116,8 @@ on = "install"
 
 **Open your file types and links on macOS as well.** Nothing extra is needed in the project: Installwerk adds
 `file_types` and `links` to the `Info.plist` of the application bundle. A bundle that is already signed keeps
-its signature and is not changed; add the entries before signing it then.
+its signature and is not changed; add the entries before signing it then. The application is the same for everybody, so
+`component` and `option` only work there if the whole application depends on them.
 
 **Tell people why a command has failed.** The installer shows what the command writes to its error output, as
 UTF-8, and undoes everything.
