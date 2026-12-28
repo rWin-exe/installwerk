@@ -78,11 +78,33 @@ pub fn nav(ui: &mut Ui, icon: Icon, name: &str, selected: bool, badge: Option<(u
     response.on_hover_cursor(CursorIcon::PointingHand)
 }
 
+/// A few alternatives, next to each other if there is enough space. Otherwise they go into a list, because the names
+/// can be long in some languages.
+pub fn alternatives<'a>(
+    ui: &mut Ui,
+    name: &str,
+    items: &[(&'a str, &str)],
+    current: &str,
+) -> Option<&'a str> {
+    let width = ui.available_width();
+    if segments(ui, items).iter().sum::<f32>() + 6.0 <= width {
+        return segmented(ui, items, current);
+    }
+    let entries: Vec<Entry> = items.iter().map(|(value, name)| Entry::new(*value, *name)).collect();
+    let chosen = select(ui, name, &entries, current, width)?;
+    items.iter().map(|(value, _)| *value).find(|value| *value == chosen)
+}
+
+/// How much space each of the alternatives needs.
+fn segments(ui: &Ui, items: &[(&str, &str)]) -> Vec<f32> {
+    let layout = |name: &str| ui.painter().layout_no_wrap(name.to_owned(), bold(13.5), Color32::PLACEHOLDER);
+    items.iter().map(|(_, name)| layout(name).size().x + 28.0).collect()
+}
+
 /// A few alternatives next to each other. Returns the one that was clicked.
 pub fn segmented<'a>(ui: &mut Ui, items: &[(&'a str, &str)], current: &str) -> Option<&'a str> {
     let p = palette(ui.ctx());
-    let layout = |text: &str, font| ui.painter().layout_no_wrap(text.to_owned(), font, Color32::PLACEHOLDER);
-    let widths: Vec<f32> = items.iter().map(|(_, name)| layout(name, bold(13.5)).size().x + 28.0).collect();
+    let widths = segments(ui, items);
     let (rect, _) = ui.allocate_exact_size(vec2(widths.iter().sum::<f32>() + 6.0, 34.0), Sense::hover());
     ui.painter().rect(rect, RADIUS, p.button, Stroke::new(1.0, p.line), StrokeKind::Inside);
     let mut left = rect.left() + 3.0;

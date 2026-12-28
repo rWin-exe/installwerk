@@ -532,7 +532,8 @@ impl<'a> Form<'a> {
     pub fn choice(&mut self, ui: &mut Ui, path: &str, items: &[(&str, &str)], usual: &str) {
         self.row(ui, path, |form, ui| {
             let current = form.text_of(path).unwrap_or_else(|| usual.to_owned());
-            if let Some(new) = controls::line(ui, |ui| controls::segmented(ui, items, &current)) {
+            let name = catalog::label(path);
+            if let Some(new) = controls::line(ui, |ui| controls::alternatives(ui, name, items, &current)) {
                 form.choose(path, new, new == usual);
             }
             let help = catalog::help_for_value(path, &current);
@@ -551,7 +552,8 @@ impl<'a> Form<'a> {
                 Some(false) => "no",
             };
             let items = [("auto", t("Automatic")), ("yes", t("Yes")), ("no", t("No"))];
-            if let Some(new) = controls::line(ui, |ui| controls::segmented(ui, &items, current)) {
+            let name = catalog::label(path);
+            if let Some(new) = controls::line(ui, |ui| controls::alternatives(ui, name, &items, current)) {
                 form.choose(path, new == "yes", new == "auto");
             }
         });
