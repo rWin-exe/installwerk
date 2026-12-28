@@ -19,12 +19,14 @@ pub struct Person<V> {
     pub screen: Offscreen,
     pub view: V,
     pub nodes: Vec<Node>,
+    /// The name of what has the focus.
+    focused: String,
 }
 
 impl<V: View> Person<V> {
     pub fn new(screen: Offscreen, view: V) -> Self {
         screen.ctx.enable_accesskit();
-        let mut person = Person { screen, view, nodes: Vec::new() };
+        let mut person = Person { screen, view, nodes: Vec::new(), focused: String::new() };
         person.look();
         person
     }
@@ -33,6 +35,9 @@ impl<V: View> Person<V> {
         let view = &mut self.view;
         let output = self.screen.frame(events, &mut |ui| view.ui(ui));
         if let Some(update) = output.accesskit_update {
+            // Without any focus, it is the window itself, which has no name.
+            let focused = update.nodes.iter().find(|(id, _)| *id == update.focus);
+            self.focused = focused.and_then(|(_, node)| node.label()).unwrap_or_default().to_owned();
             self.nodes = update.nodes.into_iter().map(|(_, node)| node).collect();
         }
     }
@@ -115,23 +120,11 @@ impl<V: View> Person<V> {
         self.type_text(text);
     }
 
-    pub fn focused(&self) -> String {
-        let id = self.screen.ctx.memory(|m| m.focused());
-        id.and_then(|id| self.screen.ctx.read_response(id)).map_or(String::new(), |r| {
-            let center = r.rect.center();
-            let inside = |n: &&Node| {
-                n.bounds().is_some_and(|b| {
-                    (b.x0..=b.x1).contains(&f64::from(center.x))
-                        && (b.y0..=b.y1).contains(&f64::from(center.y))
-                })
-            };
-            let mut inside = self.nodes.iter().filter(inside).filter_map(|n| n.label());
-            inside.next_back().unwrap_or_default().to_owned()
-        })
+    pub fn focused(&self) -> &str {
+        &self.focused
     }
 
-    /// Everything that can be operated needs a name, or people with a screen reader are lost.
-    /// What people need who hear the window instead of seeing it.
+    /// What people need who hear the window instead of seeing it: everything that can be operated has a name.
     pub fn assert_is_accessible(&self) {
         for node in &self.nodes {
             if is_operable(node) {

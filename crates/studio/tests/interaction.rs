@@ -9,7 +9,7 @@ use installwerk_testing::Person;
 use installwerk_ui::{
     egui::{
         Key, Modifiers, Theme,
-        accesskit::{Live, Rect, Role},
+        accesskit::{Live, Node, Rect, Role},
         vec2,
     },
     offscreen::Offscreen,
@@ -132,13 +132,8 @@ fn projects_can_be_removed_from_the_start_page() {
     let studio = Studio::new(&screen.ctx, preferences, None, None);
     let mut person = Person::new(screen, studio);
     person.assert_is_accessible();
-    // The buttons are inside of the rows, so only their size tells them apart.
-    let focused = |person: &Person<Studio>| {
-        let id = person.screen.ctx.memory(|m| m.focused());
-        id.and_then(|id| person.screen.ctx.read_response(id)).map(|response| response.rect)
-    };
     for _ in 0..30 {
-        if focused(&person).is_some_and(|rect| rect.width() < 40.0) {
+        if person.focused() == "Remove notes 1 from the list" {
             break;
         }
         person.press(Key::Tab);
@@ -519,4 +514,69 @@ fn too_wide(&(language, _): &(&str, &str)) -> Vec<String> {
         }
     }
     wide
+}
+
+/// What others see next to a control belongs to it, or people with a screen reader never learn about it.
+#[test]
+fn explanations_and_problems_belong_to_their_controls() {
+    let text = PROJECT
+        .replace("main = \"notes\"", "main = { windows = \"notes.exe\", linux = \"nots\" }")
+        .replace("publisher = \"Acme\"", "publisher = \"Acme\"\nwebsite = \"acme.example\"");
+    let mut desk = Desk::new(Some(&text));
+    let about = |desk: &Desk, name: &str| {
+        let node =
+            desk.person.find_control(name).unwrap_or_else(|| panic!("{name}: {:?}", desk.person.names()));
+        (node.description().unwrap_or_default().to_owned(), node.invalid().is_some())
+    };
+    let (help, wrong) = about(&desk, "Publisher");
+    assert!(!help.is_empty() && !wrong, "{help}");
+    let (problem, wrong) = about(&desk, "Website");
+    assert!(problem.contains("https://") && wrong, "{problem}");
+    // The three fields for one setting are told apart.
+    assert!(!about(&desk, "Main program · Windows").1);
+    let (problem, _) = about(&desk, "Main program · Linux");
+    assert!(problem.contains("nots"), "{problem}");
+    // Somebody who is typing hears at once what is wrong.
+    desk.person.fill("Website", "https://acme.example");
+    desk.think();
+    assert!(!about(&desk, "Website").1);
+    desk.person.fill("Website", "acme");
+    desk.think();
+    let news = desk.person.nodes.iter().filter(|n| n.live() == Some(Live::Polite));
+    assert!(news.filter_map(|n| n.value()).any(|text| text.contains("https://")));
+    let entry = |n: &&Node| n.role() == Role::Button && n.label() == Some("App");
+    assert_eq!(desk.person.nodes.iter().find(entry).unwrap().description(), Some("2 errors"));
+    desk.click("Appearance");
+    let group = |name: &str| {
+        let named = |n: &&Node| n.label() == Some(name) && matches!(n.role(), Role::Group | Role::RadioGroup);
+        desk.person.nodes.iter().find(named).is_some()
+    };
+    assert!(group("Procedure") && group("Languages"), "{:?}", desk.person.names());
+}
+
+/// Dialogs take the focus to a harmless button and give it back afterwards.
+#[test]
+fn dialogs_can_be_used_without_a_mouse() {
+    let mut desk = Desk::new(Some(PROJECT));
+    desk.person.fill("Publisher", "Acme Inc.");
+    desk.think();
+    assert!(!desk.person.view.close_requested(), "there are unsaved changes");
+    desk.think();
+    assert_eq!(desk.person.focused(), "Save");
+    let title = "Save the changes to Notes?";
+    let is_dialog = |n: &Node| n.role() == Role::Dialog && n.label() == Some(title);
+    assert!(desk.person.nodes.iter().any(is_dialog), "{:?}", desk.person.names());
+    desk.person.press(Key::Escape);
+    desk.think();
+    assert!(!desk.person.sees(title));
+    assert_eq!(desk.person.focused(), "Publisher");
+
+    // The field for a path keeps the focus as long as nobody wants to go somewhere else.
+    desk.person.view.picker.set_typing(Some((Wish::Open, String::new())));
+    desk.think();
+    assert_eq!(desk.person.focused(), "Project file");
+    desk.person.press(Key::Tab);
+    assert_eq!(desk.person.focused(), "Cancel");
+    desk.person.press(Key::Space);
+    assert!(!desk.person.sees("Project file"));
 }

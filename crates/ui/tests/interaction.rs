@@ -11,7 +11,7 @@ use installwerk_testing::Person;
 use installwerk_ui::{
     egui::{
         Context, Key, Theme,
-        accesskit::{Role, Toggled},
+        accesskit::{Invalid, Live, Node, Role, Toggled},
     },
     offscreen::Offscreen,
     shell::View,
@@ -302,7 +302,9 @@ fn the_choices_about_open_programs_fit_in_every_language() {
 #[test]
 fn the_language_can_be_changed_at_any_time() {
     let mut p = person(manifest(), Purpose::Install(None));
-    p.click("English");
+    let menu = p.find("Language").unwrap();
+    assert_eq!((menu.role(), menu.value()), (Role::ComboBox, Some("English")));
+    p.click("Language");
     p.click("Deutsch");
     assert!(p.sees("Willkommen bei Notes"));
     assert_eq!(p.view.title().as_deref(), Some("Notes – Setup"));
@@ -544,4 +546,62 @@ fn every_page_can_be_heard() {
         p.look();
         p.assert_is_accessible_page();
     }
+}
+
+/// Whoever cannot see that something is in front of the page has to land there.
+#[test]
+fn dialogs_take_the_focus_and_give_it_back() {
+    let mut p = person(manifest(), Purpose::Install(None));
+    p.view.show(Page::Progress);
+    p.look();
+    let question = "Do you want to stop? All changes made so far are undone.";
+    for (key, stops) in [(Key::Escape, false), (Key::Space, false), (Key::Tab, true)] {
+        while p.focused() != "Cancel" {
+            p.press(Key::Tab);
+        }
+        p.press(Key::Space);
+        assert!(p.nodes.iter().any(|n| n.role() == Role::Dialog && n.label() == Some(question)));
+        assert_eq!(p.focused(), "No", "the harmless answer");
+        p.press(key);
+        if stops {
+            assert_eq!(p.focused(), "Yes");
+            p.press(Key::Space);
+        }
+        assert!(!p.sees(question));
+        assert_eq!((p.focused(), p.view.host.cancelled), ("Cancel", stops));
+    }
+}
+
+/// Screen readers get the same explanations that others see, and say by themselves what changes.
+#[test]
+fn explanations_and_news_can_be_heard() {
+    let spoken = |p: &Person<Wizard<Fake>>, text: &str| p.find(text).unwrap().live() == Some(Live::Polite);
+    let mut m = with_question(Kind::Number);
+    m.components[1].description = "How everything works".into();
+    m.entries
+        .push(Entry { data: Some(Data { size: 3_000_000, ..Default::default() }), ..Default::default() });
+    m.entries[0].when.component = Some("docs".into());
+    let mut p = person(m, Purpose::Install(None));
+    assert!(spoken(&p, "Welcome to Notes"));
+    p.view.show(Page::Folder);
+    p.look();
+    let group = |n: &Node| n.role() == Role::RadioGroup && n.label().is_some_and(|l| l.contains("Notes"));
+    assert!(p.nodes.iter().any(group), "the choices need a question");
+    let about = "Available to all users of this computer, needs administrator rights";
+    assert_eq!(p.find("For everyone").unwrap().description(), Some(about));
+    p.view.show(Page::Components);
+    p.look();
+    assert_eq!(p.find("Manual").unwrap().description(), Some("How everything works · 3.0 MB"));
+    p.view.show(Page::Form(0));
+    p.look();
+    p.fill("Port", "99999");
+    let (field, problem) = (p.find_control("Port").unwrap(), "The largest possible value is 65535.");
+    assert_eq!((field.description(), field.invalid()), (Some(problem), Some(Invalid::True)));
+    assert!(spoken(&p, problem));
+    p.view.show(Page::Progress);
+    p.look();
+    assert!(p.nodes.iter().any(|n| n.live().is_some() && n.value() == Some("Preparing…")));
+    p.view.host.work.result = Some(Outcome::Cancelled);
+    p.look();
+    assert!(spoken(&p, "Installation cancelled"));
 }

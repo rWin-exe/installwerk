@@ -253,9 +253,9 @@ impl Studio {
     fn unsaved_question(&mut self, ctx: &Context) {
         let Some(after) = self.question.clone() else { return };
         let name = self.editor.as_ref().map(|e| e.name()).unwrap_or_default();
-        let (save, discard, cancel) = widgets::modal(ctx, "unsaved", |ui| {
+        let title = fill(t("Save the changes to {0}?"), &[&name]);
+        let (save, discard, cancel) = widgets::modal(ctx, "unsaved", &title, |ui| {
             ui.spacing_mut().item_spacing.y = 10.0;
-            let title = fill(t("Save the changes to {0}?"), &[&name]);
             widgets::title(ui, &title, 18.0);
             widgets::paragraph(ui, t("Otherwise they are lost."));
             ui.add_space(6.0);
@@ -292,11 +292,15 @@ impl Studio {
             Wish::LoadKey => t("File with the key"),
         };
         let exists = Path::new(text.trim()).exists();
-        let (ok, cancel) = widgets::modal(ctx, "typing", |ui| {
+        let (ok, cancel) = widgets::modal(ctx, "typing", title, |ui| {
             ui.spacing_mut().item_spacing.y = 10.0;
             widgets::title(ui, title, 18.0);
             let field = Field { label: title, width: 380.0, wrong: !exists, ..Default::default() };
-            widgets::text_field(ui, &mut text, field).request_focus();
+            let field = widgets::text_field(ui, &mut text, field);
+            // Whoever clicks somewhere else can go on typing.
+            if ui.memory(|m| m.focused().is_none()) || widgets::is_in_new_dialog(ui) {
+                field.request_focus();
+            }
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                 let ok = ui
                     .add_enabled_ui(exists, |ui| widgets::button(ui, Kind::Primary, t("OK")).clicked())
@@ -323,7 +327,7 @@ impl Studio {
         }
         let p = palette(ctx);
         let before = self.preferences.clone();
-        let close = widgets::modal(ctx, "preferences", |ui| {
+        let close = widgets::modal(ctx, "preferences", t("Preferences"), |ui| {
             ui.spacing_mut().item_spacing.y = 8.0;
             widgets::title(ui, t("Preferences"), 18.0);
             ui.add_space(4.0);
@@ -339,7 +343,7 @@ impl Studio {
                 Look::Light => "light",
                 Look::Dark => "dark",
             };
-            match crate::controls::segmented(ui, &looks, current) {
+            match crate::controls::segmented(ui, t("Look of the Studio"), &looks, current) {
                 Some("light") => self.preferences.look = Look::Light,
                 Some("dark") => self.preferences.look = Look::Dark,
                 Some(_) => self.preferences.look = Look::System,
@@ -432,6 +436,7 @@ impl View for Studio {
         self.unsaved_question(&ctx);
         self.typing(&ctx);
         self.preferences(&ctx);
+        widgets::end_of_dialogs(&ctx);
         self.show_notice(&ctx);
     }
 

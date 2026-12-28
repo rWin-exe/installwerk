@@ -125,8 +125,8 @@ impl<H: Host> Updater<H> {
             State::Loading(_) | State::Started => (self.fill(Msg::NewsTitle), self.fill(Msg::NewsLoad)),
             State::Failed(message) => (self.fill(Msg::NewsFailed), message.clone()),
         };
-        widgets::title(ui, &title, 20.0);
-        ui.add(Label::new(widgets::rich(&text, regular(14.0), p.muted)).wrap());
+        widgets::announce(&widgets::title(ui, &title, 20.0));
+        widgets::announce(&ui.add(Label::new(widgets::rich(&text, regular(14.0), p.muted)).wrap()));
         ui.add_space(12.0);
         match state {
             State::Searching => drop(widgets::progress(ui, None, &text)),

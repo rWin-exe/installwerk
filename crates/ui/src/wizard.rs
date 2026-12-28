@@ -509,7 +509,8 @@ impl<H: Host> Wizard<H> {
         let items: Vec<(&str, &str)> =
             self.manifest.languages.iter().map(|c| (c.as_str(), Language::name(c))).collect();
         let current = Language::name(&self.language.code).to_owned();
-        let chosen = widgets::menu(ui, Icon::Globe, &current, &items).map(str::to_owned);
+        let name = self.text(Msg::Language);
+        let chosen = widgets::menu(ui, Icon::Globe, name, &current, &items).map(str::to_owned);
         if let Some(code) = chosen {
             self.set_language(&code);
         }
@@ -544,8 +545,11 @@ impl<H: Host> Wizard<H> {
             let current = if is_step(&self.page) { self.page } else { Page::Remove };
             let current = pages.iter().position(|p| *p == current).unwrap_or(0);
             let all_done = matches!(self.outcome, Some(Outcome::Done { .. }));
+            let failed = matches!(self.outcome, Some(Outcome::Failed { .. } | Outcome::Cancelled));
             for (i, page) in pages.iter().enumerate() {
                 let state = match i.cmp(&current) {
+                    // The last page tells how the step before it has ended.
+                    Ordering::Less if failed && i + 1 == current => StepState::Failed,
                     Ordering::Less => StepState::Done,
                     Ordering::Equal if all_done => StepState::Done,
                     Ordering::Equal => StepState::Current,
@@ -601,16 +605,10 @@ impl<H: Host> Wizard<H> {
             self.asking = false;
             return;
         }
-        let (yes, no) = widgets::modal(ctx, "cancel", |ui| {
+        let question = self.text(Msg::CancelQuestion);
+        let (yes, no) = widgets::modal(ctx, "cancel", question, |ui| {
             ui.spacing_mut().item_spacing.y = 16.0;
-            ui.add(
-                egui::Label::new(widgets::rich(
-                    self.text(Msg::CancelQuestion),
-                    regular(15.0),
-                    palette(ctx).text,
-                ))
-                .wrap(),
-            );
+            ui.add(egui::Label::new(widgets::rich(question, regular(15.0), palette(ctx).text)).wrap());
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                 let no = widgets::button(ui, Kind::Primary, self.text(Msg::No)).clicked();
                 let yes = widgets::button(ui, Kind::Secondary, self.text(Msg::Yes)).clicked();
@@ -633,12 +631,12 @@ impl<H: Host> Wizard<H> {
         }
         let p = palette(ctx);
         let closing = self.host.is_closing();
-        let (close, retry, cancel) = widgets::modal(ctx, "running", |ui| {
+        let title = self.fill(Msg::RunningTitle);
+        let (close, retry, cancel) = widgets::modal(ctx, "running", &title, |ui| {
             ui.spacing_mut().item_spacing.y = 10.0;
-            let title = self.fill(Msg::RunningTitle);
             widgets::title(ui, &title, 18.0);
             let text = if self.refused && !closing { Msg::RunningLost } else { Msg::RunningText };
-            widgets::paragraph(ui, self.text(text));
+            widgets::announce(&widgets::paragraph(ui, self.text(text)));
             widgets::small(ui, &self.open_programs.join(", "), p.muted);
             ui.add_space(6.0);
             if closing {
@@ -725,6 +723,7 @@ impl<H: Host> View for Wizard<H> {
         self.contents(ui);
         self.cancel_question(&ui.ctx().clone());
         self.running_question(&ui.ctx().clone());
+        widgets::end_of_dialogs(ui.ctx());
     }
 
     fn close_requested(&mut self) -> bool {

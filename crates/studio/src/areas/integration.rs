@@ -1,4 +1,5 @@
 use crate::{
+    catalog,
     controls::{self, small_button},
     form::Form,
     lang::t,
@@ -45,7 +46,7 @@ fn entries(
     if count == 0 {
         return;
     }
-    controls::title(ui, crate::catalog::label(list), crate::catalog::help(list));
+    controls::title(ui, catalog::label(list), catalog::help(list));
     ui.add_space(6.0);
     let mut remove = None;
     for i in 0..count {
@@ -105,7 +106,7 @@ fn terminal(form: &mut Form, ui: &mut Ui) {
         return;
     }
     let mut remove = None;
-    form.group(ui, crate::catalog::label(list), crate::catalog::help(list), |form, ui| {
+    form.group(ui, catalog::label(list), catalog::help(list), |form, ui| {
         for i in 0..count {
             let path = format!("{list}[{i}]");
             form.named_row(ui, &path, t("Program"), "", |form, ui| {
@@ -127,7 +128,7 @@ fn variables(form: &mut Form, ui: &mut Ui) {
     if names.is_empty() {
         return;
     }
-    form.group(ui, crate::catalog::label(list), crate::catalog::help(list), |form, ui| {
+    form.group(ui, catalog::label(list), catalog::help(list), |form, ui| {
         for (i, name) in names.iter().enumerate() {
             let path = format!("{list}.{name}");
             form.named_row(ui, &path, name, "", |form, ui| {
@@ -206,7 +207,7 @@ fn registry(form: &mut Form, ui: &mut Ui) {
             let kinds = [("text", t("Text")), ("number", t("Number"))];
             let current = if number.is_some() { "number" } else { "text" };
             let shown = number.map_or_else(|| form.text_of(&value).unwrap_or_default(), |n| n.to_string());
-            if let Some(kind) = controls::segmented(ui, &kinds, current) {
+            if let Some(kind) = controls::segmented(ui, catalog::label(&value), &kinds, current) {
                 let new = match kind {
                     "number" => Value::from(shown.trim().parse::<i64>().unwrap_or(0)),
                     _ => Value::from(shown.as_str()),

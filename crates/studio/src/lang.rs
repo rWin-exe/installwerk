@@ -97,6 +97,20 @@ pub fn t(english: &str) -> &str {
     table(code).and_then(|table| table.get(english)).map_or(english, String::as_str)
 }
 
+/// Texts with a shortcut at their end, like "Save (Ctrl+S)". A Mac has another key for it.
+pub fn shortcut(text: &str) -> String {
+    if cfg!(target_os = "macos") { with_mac_key(text) } else { text.to_owned() }
+}
+
+fn with_mac_key(text: &str) -> String {
+    let plus = text.rfind('+');
+    let open = plus.and_then(|plus| text[..plus].rfind(['(', '（']));
+    match (open.and_then(|open| text[open..].chars().next().map(|c| open + c.len_utf8())), plus) {
+        (Some(start), Some(plus)) => format!("{}Cmd{}", &text[..start], &text[plus..]),
+        _ => text.to_owned(),
+    }
+}
+
 /// Fills `{0}`, `{1}` and so on.
 pub fn fill(text: &str, values: &[&str]) -> String {
     values.iter().enumerate().fold(text.to_owned(), |t, (i, v)| t.replace(&format!("{{{i}}}"), v))
@@ -177,6 +191,19 @@ mod tests {
         all.remove("{}");
         all.remove("");
         all
+    }
+
+    #[test]
+    fn shortcuts_have_the_right_key_on_a_mac() {
+        assert_eq!(with_mac_key("Speichern (Strg+S)"), "Speichern (Cmd+S)");
+        for (code, _) in LANGUAGES {
+            set(&[(*code).to_owned()]);
+            for (text, key) in [("Save (Ctrl+S)", "S"), ("Search (Ctrl+F)", "F")] {
+                let text = with_mac_key(t(text));
+                assert!(text.contains(&format!("Cmd+{key}")) && !text.contains("trl"), "{code}: {text}");
+            }
+        }
+        set(&[]);
     }
 
     #[test]

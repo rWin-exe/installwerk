@@ -9,12 +9,14 @@ use crate::{
 use egui::{
     Align, Align2, Color32, Context, CornerRadius, CursorIcon, FontId, Id, Label, Layout, Margin, Rect,
     Response, RichText, Role, Sense, Stroke, StrokeKind, TextEdit, TextWrapMode, Ui, UiBuilder, Vec2,
-    WidgetInfo, WidgetText, accesskit::AriaCurrent, pos2, vec2,
+    WidgetInfo, WidgetText,
+    accesskit::{AriaCurrent, Invalid, Live},
+    pos2, vec2,
 };
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Kind {
-    /// The one thing most people want to do next.
+    /// The one thing most people want to do next. In a dialog, it has the focus at first.
     Primary,
     Secondary,
     /// For actions that delete something.
@@ -59,6 +61,32 @@ pub fn focus_frame(ui: &Ui, response: &Response, rect: Rect, radius: u8) {
     }
 }
 
+/// Lets screen readers say a text as soon as it appears or changes, no matter where people are.
+pub fn announce(response: &Response) {
+    response.ctx.accesskit_node_builder(response.id, |node| node.set_live(Live::Polite));
+}
+
+/// Adds an explanation to a control. Screen readers say it after the name.
+pub fn describe(response: &Response, text: &str) {
+    if !text.is_empty() {
+        response.ctx.accesskit_node_builder(response.id, |node| node.set_description(text));
+    }
+}
+
+/// Tells screen readers that some controls belong together, and what they are about.
+pub fn group<R>(ui: &mut Ui, role: Role, name: &str, add: impl FnOnce(&mut Ui) -> R) -> R {
+    ui.scope(|ui| {
+        ui.ctx().accesskit_node_builder(ui.unique_id(), |node| {
+            node.set_role(role);
+            if !name.is_empty() {
+                node.set_label(name);
+            }
+        });
+        add(ui)
+    })
+    .inner
+}
+
 pub fn button(ui: &mut Ui, kind: Kind, text: &str) -> Response {
     let p = palette(ui.ctx());
     let enabled = ui.is_enabled();
@@ -67,6 +95,9 @@ pub fn button(ui: &mut Ui, kind: Kind, text: &str) -> Response {
     let size = vec2(button_width(ui, kind, text), BUTTON_HEIGHT);
     let (rect, response) = ui.allocate_exact_size(size, Sense::click());
     response.widget_info(|| WidgetInfo::labeled(Role::Button, enabled, text));
+    if kind == Kind::Primary && enabled && is_in_new_dialog(ui) {
+        response.request_focus();
+    }
 
     let hover = ui.ctx().animate_bool(response.id, response.hovered() && enabled);
     let (fill, hovered, color) = match kind {
@@ -124,9 +155,10 @@ pub fn link(ui: &mut Ui, text: &str) -> Response {
 }
 
 /// A title that screen readers recognise as one.
-pub fn title(ui: &mut Ui, text: &str, size: f32) {
+pub fn title(ui: &mut Ui, text: &str, size: f32) -> Response {
     let label = ui.add(Label::new(rich(text, bold(size), palette(ui.ctx()).text)).wrap());
     label.widget_info(|| WidgetInfo::labeled(Role::Heading, true, text));
+    label
 }
 
 /// Heading of a page with an explanation below.
@@ -134,6 +166,7 @@ pub fn heading(ui: &mut Ui, title: &str, text: &str) {
     ui.spacing_mut().item_spacing.y = 6.0;
     let label = ui.add(Label::new(RichText::new(title).font(bold(24.0)).line_height(Some(30.0))).wrap());
     label.widget_info(|| WidgetInfo::labeled(Role::Heading, true, title));
+    announce(&label);
     if !text.is_empty() {
         paragraph(ui, text);
     }
@@ -188,6 +221,8 @@ pub fn check(ui: &mut Ui, checked: &mut bool, row: Check) -> Response {
     }
     let state = *checked;
     response.widget_info(|| WidgetInfo::selected(Role::CheckBox, row.enabled, state, row.label));
+    let about = [row.description, row.note].into_iter().filter(|text| !text.is_empty());
+    describe(&response, &about.collect::<Vec<_>>().join(" · "));
 
     let painter = ui.painter();
     let highlight = ui.ctx().animate_bool(response.id.with("hover"), response.hovered() && row.enabled);
@@ -227,9 +262,10 @@ pub fn card(ui: &mut Ui, selected: Option<bool>, icon: Icon, title: &str, text: 
     let (rect, response) = ui.allocate_exact_size(vec2(width, height + PAD.y * 2.0), Sense::click());
     let kind = if selected.is_some() { Role::RadioButton } else { Role::Button };
     response.widget_info(|| match selected {
-        Some(on) => WidgetInfo::selected(kind, true, on, format!("{title}. {text}")),
-        None => WidgetInfo::labeled(kind, true, format!("{title}. {text}")),
+        Some(on) => WidgetInfo::selected(kind, true, on, title),
+        None => WidgetInfo::labeled(kind, true, title),
     });
+    describe(&response, text);
 
     let on = ui.ctx().animate_bool(response.id, selected == Some(true));
     let hover = ui.ctx().animate_bool(response.id.with("hover"), response.hovered());
@@ -280,6 +316,8 @@ pub struct Field<'a> {
     pub width: f32,
     /// The contents are not acceptable.
     pub wrong: bool,
+    /// An explanation or the problem with the contents, for screen readers. Others see it next to the field.
+    pub about: &'a str,
     /// Shown as long as the field is empty.
     pub hint: &'a str,
     /// Only dots are shown.
@@ -318,6 +356,10 @@ pub fn text_field(ui: &mut Ui, text: &mut String, field: Field) -> Response {
     let response = ui.add(edit);
     mark.keep(ui, response.rect);
     response.widget_info(|| WidgetInfo::labeled(Role::TextInput, true, field.label));
+    describe(&response, field.about);
+    if field.wrong {
+        ui.ctx().accesskit_node_builder(response.id, |node| node.set_invalid(Invalid::True));
+    }
     response
 }
 
@@ -350,13 +392,24 @@ pub fn progress(ui: &mut Ui, fraction: Option<f32>, label: &str) -> Response {
     response
 }
 
-/// Small button that shows the current value and opens a list.
-pub fn menu<'a>(ui: &mut Ui, icon: Icon, current: &str, items: &[(&'a str, &str)]) -> Option<&'a str> {
+/// Small button that shows the current value and opens a list. The icon says to others what `name` says to screen
+/// readers.
+pub fn menu<'a>(
+    ui: &mut Ui,
+    icon: Icon,
+    name: &str,
+    current: &str,
+    items: &[(&'a str, &str)],
+) -> Option<&'a str> {
     let p = palette(ui.ctx());
     let galley = ui.painter().layout_no_wrap(current.to_owned(), regular(13.0), Color32::PLACEHOLDER);
     let size = vec2(galley.size().x + 60.0, 30.0);
     let (rect, response) = ui.allocate_exact_size(size, Sense::click());
-    response.widget_info(|| WidgetInfo::labeled(Role::ComboBox, true, current));
+    response.widget_info(|| {
+        let mut info = WidgetInfo::labeled(Role::ComboBox, true, name);
+        info.current_text_value = Some(current.to_owned());
+        info
+    });
     let hover = ui.ctx().animate_bool(response.id, response.hovered());
     ui.painter().rect_filled(rect, RADIUS, p.button_hover.gamma_multiply(hover));
     let square = |x: f32, size: f32| Rect::from_center_size(pos2(x, rect.center().y), Vec2::splat(size));
@@ -388,6 +441,8 @@ pub fn menu<'a>(ui: &mut Ui, icon: Icon, current: &str, items: &[(&'a str, &str)
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum StepState {
     Done,
+    /// It was tried, but did not work or was stopped.
+    Failed,
     Current,
     Later,
 }
@@ -408,17 +463,15 @@ pub fn step(ui: &mut Ui, text: &str, state: StepState, last: bool) {
         painter.vline(center.x, center.y + 11.0..=center.y + HEIGHT - 11.0, Stroke::new(1.5, color));
     }
     let amount = ui.ctx().animate_bool(response.id, state != StepState::Later);
-    let line = p.field_line.lerp_to_gamma(p.accent, amount);
-    painter.circle(center, 8.0, p.side.lerp_to_gamma(p.accent, amount), Stroke::new(1.5, line));
+    let color = if state == StepState::Failed { p.danger } else { p.accent };
+    let line = p.field_line.lerp_to_gamma(color, amount);
+    painter.circle(center, 8.0, p.side.lerp_to_gamma(color, amount), Stroke::new(1.5, line));
+    let mark = |icon, color| {
+        icons::paint(painter, icon, Rect::from_center_size(center, Vec2::splat(13.0)), color);
+    };
     match state {
-        StepState::Done => {
-            icons::paint(
-                painter,
-                Icon::Check,
-                Rect::from_center_size(center, Vec2::splat(13.0)),
-                p.on_accent,
-            );
-        }
+        StepState::Done => mark(Icon::Check, p.on_accent),
+        StepState::Failed => mark(Icon::Cross, if p.dark { p.background } else { Color32::WHITE }),
         StepState::Current => {
             painter.circle_filled(center, 3.0, p.on_accent);
         }
@@ -426,7 +479,7 @@ pub fn step(ui: &mut Ui, text: &str, state: StepState, last: bool) {
     }
     let (font, color) = match state {
         StepState::Current => (bold(13.5), p.text),
-        StepState::Done => (regular(13.5), p.text),
+        StepState::Done | StepState::Failed => (regular(13.5), p.text),
         StepState::Later => (regular(13.5), p.muted),
     };
     let galley = painter.layout(text.to_owned(), font, color, rect.width() - 28.0);
@@ -442,18 +495,68 @@ pub fn area<R>(ui: &mut Ui, rect: Rect, layout: Layout, add: impl FnOnce(&mut Ui
     .inner
 }
 
-/// Question in front of everything else.
-pub fn modal<R>(ctx: &Context, id: &str, add: impl FnOnce(&mut Ui) -> R) -> R {
+/// The dialog that is in front of everything else.
+#[derive(Clone, Copy)]
+struct Dialog {
+    id: Id,
+    /// When it appeared and when it was there for the last time.
+    first: u64,
+    last: u64,
+    /// The control that had the focus before.
+    opener: Option<Id>,
+}
+
+impl Dialog {
+    fn key() -> Id {
+        Id::unique("dialog")
+    }
+
+    fn get(ctx: &Context) -> Option<Dialog> {
+        ctx.data(|d| d.get_temp(Dialog::key()))
+    }
+}
+
+/// Whether the control belongs to a dialog that has just appeared. It takes a second pass until its place is known.
+pub fn is_in_new_dialog(ui: &Ui) -> bool {
+    let now = ui.ctx().cumulative_pass_nr();
+    let modal = ui.memory(|m| m.top_modal_layer());
+    modal == Some(ui.layer_id()) && Dialog::get(ui.ctx()).is_some_and(|d| d.last == now && now <= d.first + 1)
+}
+
+/// Call this after all dialogs. When the last one has disappeared, the control that opened it gets the focus back.
+pub fn end_of_dialogs(ctx: &Context) {
+    let Some(dialog) = Dialog::get(ctx).filter(|d| d.last != ctx.cumulative_pass_nr()) else { return };
+    ctx.data_mut(|d| d.remove::<Dialog>(Dialog::key()));
+    if let Some(opener) = dialog.opener {
+        ctx.memory_mut(|m| m.request_focus(opener));
+    }
+}
+
+/// Something in front of everything else. Screen readers call it by its `name`, for example the question. The
+/// first [`Kind::Primary`] button has the focus, so it has to be the harmless choice.
+pub fn modal<R>(ctx: &Context, id: &str, name: &str, add: impl FnOnce(&mut Ui) -> R) -> R {
     let p = palette(ctx);
+    let id = Id::unique(id);
+    let now = ctx.cumulative_pass_nr();
+    let dialog = match Dialog::get(ctx).filter(|d| d.id == id && d.last + 1 >= now) {
+        Some(known) => Dialog { last: now, ..known },
+        None => Dialog { id, first: now, last: now, opener: ctx.memory(|m| m.focused()) },
+    };
+    ctx.data_mut(|d| d.insert_temp(Dialog::key(), dialog));
     let frame = egui::Frame::new()
         .fill(p.background)
         .stroke(Stroke::new(1.0, p.line))
         .corner_radius(14.0)
         .inner_margin(Margin::same(24));
-    egui::Modal::new(Id::unique(id))
+    egui::Modal::new(id)
         .frame(frame)
         .backdrop_color(Color32::from_black_alpha(if p.dark { 150 } else { 90 }))
         .show(ctx, |ui| {
+            ui.ctx().accesskit_node_builder(ui.unique_id(), |node| {
+                node.set_role(Role::Dialog);
+                node.set_label(name);
+                node.set_modal();
+            });
             ui.set_width(380.0);
             add(ui)
         })

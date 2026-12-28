@@ -1,5 +1,5 @@
 use crate::{
-    controls,
+    catalog, controls,
     form::{Form, TEXTS},
     lang::{self, fill, t},
     picker::Wish,
@@ -141,7 +141,7 @@ fn targets(form: &mut Form, ui: &mut Ui) {
     form.row(ui, path, |form, ui| {
         let mut list = edit::texts(&form.document.toml, path);
         let chosen = chosen_targets(form);
-        controls::flow(ui, |ui| {
+        controls::chips(ui, catalog::label(path), |ui| {
             for target in TARGETS {
                 let on = chosen.contains(&target);
                 // One file for all Macs is what nearly everybody wants.
@@ -228,11 +228,13 @@ fn chips(form: &mut Form, ui: &mut Ui, path: &str, choices: &[(&str, &str)], usu
         if chosen.is_empty() && !usual.is_empty() {
             chosen.push(usual.to_owned());
         }
-        controls::flow(ui, |ui| {
+        controls::chips(ui, catalog::label(path), |ui| {
             for (key, name) in choices {
                 let on = chosen.iter().any(|c| c == key);
-                let help = crate::catalog::help_for_value(path, key);
-                if !controls::chip(ui, name, on).on_hover_text(help).clicked() {
+                let help = catalog::help_for_value(path, key);
+                let chip = controls::chip(ui, name, on).on_hover_text(help);
+                widgets::describe(&chip, help);
+                if !chip.clicked() {
                     continue;
                 }
                 if on {

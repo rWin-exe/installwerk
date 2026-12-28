@@ -1,4 +1,5 @@
 use crate::{
+    catalog,
     controls::{self, Entry, small_button},
     form::{Form, IMAGES},
     lang::{fill, t},
@@ -28,7 +29,7 @@ fn languages(form: &mut Form, ui: &mut Ui) {
     let path = "design.languages";
     form.row(ui, path, |form, ui| {
         let mut chosen = form.languages();
-        controls::flow(ui, |ui| {
+        controls::chips(ui, catalog::label(path), |ui| {
             for (code, name) in LANGUAGES {
                 let on = chosen.iter().any(|c| c == code);
                 if !controls::chip(ui, name, on).clicked() {

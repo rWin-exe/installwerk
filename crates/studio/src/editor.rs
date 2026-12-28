@@ -6,7 +6,7 @@ use crate::{
     controls::{self, icon_button, nav, segmented},
     document::Document,
     form::{self, Form, FormState, message_row},
-    lang::{self, fill, t},
+    lang::{self, fill, shortcut, t},
     picker::{Picker, relative},
     preview::Preview,
     search::{Found, Search},
@@ -350,22 +350,26 @@ impl Editor {
             });
             ui.add_space(8.0);
             let views = [("form", t("Form")), ("text", t("Text"))];
-            match segmented(ui, &views, if self.as_text { "text" } else { "form" }) {
+            match segmented(ui, "", &views, if self.as_text { "text" } else { "form" }) {
                 Some("text") => self.as_text = true,
                 Some(_) => self.as_text = false,
                 None => {}
             }
             ui.add_space(8.0);
-            if icon_button(ui, Icon::Search, t("Search (Ctrl+F)"), true).clicked() {
+            if icon_button(ui, Icon::Search, &shortcut(t("Search (Ctrl+F)")), true).clicked() {
                 self.open_search();
             }
-            if icon_button(ui, Icon::Redo, t("Redo (Ctrl+Y)"), self.document.can_redo()).clicked() {
+            if icon_button(ui, Icon::Redo, &shortcut(t("Redo (Ctrl+Y)")), self.document.can_redo()).clicked()
+            {
                 self.document.redo();
             }
-            if icon_button(ui, Icon::Undo, t("Undo (Ctrl+Z)"), self.document.can_undo()).clicked() {
+            if icon_button(ui, Icon::Undo, &shortcut(t("Undo (Ctrl+Z)")), self.document.can_undo()).clicked()
+            {
                 self.document.undo();
             }
-            if icon_button(ui, Icon::Save, t("Save (Ctrl+S)"), self.document.is_changed()).clicked() {
+            if icon_button(ui, Icon::Save, &shortcut(t("Save (Ctrl+S)")), self.document.is_changed())
+                .clicked()
+            {
                 action = Some(Action::Save);
             }
             // The name gets whatever space is left.
@@ -389,7 +393,9 @@ impl Editor {
             let found: Vec<&Diagnostic> = self.report.messages.iter().filter(here).filter(serious).collect();
             let worst = found.iter().map(|d| d.severity).min();
             let badge = worst.map(|s| (found.len(), color_of(s, &p)));
-            if nav(ui, area.icon(), area.name(), self.area == area && !self.as_text, badge).clicked() {
+            let entry = nav(ui, area.icon(), area.name(), self.area == area && !self.as_text, badge);
+            widgets::describe(&entry, &summary(&found));
+            if entry.clicked() {
                 self.show_area(area);
             }
         }
@@ -462,7 +468,7 @@ impl Editor {
                 bold(14.0),
                 p.text,
             )));
-            message_row(ui, problem, true);
+            message_row(ui, problem, true, false);
             if widgets::link(ui, t("Show in the text")).clicked() {
                 self.as_text = true;
                 self.text.jump = problem.place.map(|p| p.line);
@@ -490,7 +496,7 @@ impl Editor {
                             let width = ui.available_width() - 110.0;
                             ui.vertical(|ui| {
                                 ui.set_width(width);
-                                if let Some(wanted) = message_row(ui, message, self.as_text) {
+                                if let Some(wanted) = message_row(ui, message, self.as_text, false) {
                                     fix = Some(wanted);
                                 }
                             });
@@ -515,27 +521,15 @@ impl Editor {
     fn status_bar(&mut self, ui: &mut Ui, rect: Rect) {
         let p = palette(ui.ctx());
         ui.painter().rect_filled(rect, 0.0, p.background);
-        let count = |s: Severity| self.report.messages.iter().filter(|m| m.severity == s).count();
-        let mut parts = Vec::new();
-        for (severity, one, many) in [
-            (Severity::Error, t("1 error"), t("{0} errors")),
-            (Severity::Warning, t("1 warning"), t("{0} warnings")),
-            (Severity::Hint, t("1 hint"), t("{0} hints")),
-        ] {
-            match count(severity) {
-                0 => {}
-                1 => parts.push(one.to_owned()),
-                n => parts.push(fill(many, &[&n.to_string()])),
-            }
-        }
-        let worst = self.report.messages.iter().map(|m| m.severity).min();
+        let messages: Vec<&Diagnostic> = self.report.messages.iter().collect();
+        let worst = messages.iter().map(|m| m.severity).min();
         let (icon, color, text) = match worst {
             _ if self.report.manifest.is_none() && worst.is_none() => {
                 (Icon::Search, p.muted, t("Checking…").to_owned())
             }
             None => (Icon::Check, p.success, t("Everything is fine").to_owned()),
-            Some(Severity::Hint) => (Icon::Info, p.accent_text, parts.join(", ")),
-            Some(s) => (Icon::Warning, color_of(s, &p), parts.join(", ")),
+            Some(Severity::Hint) => (Icon::Info, p.accent_text, summary(&messages)),
+            Some(s) => (Icon::Warning, color_of(s, &p), summary(&messages)),
         };
         let galley = ui.painter().layout_no_wrap(text.clone(), regular(13.0), p.text);
         let button = Rect::from_min_size(
@@ -576,4 +570,21 @@ impl Editor {
             }
         });
     }
+}
+
+/// How many messages there are of each kind, for example "3 errors, 1 hint".
+fn summary(messages: &[&Diagnostic]) -> String {
+    let kinds = [
+        (Severity::Error, t("1 error"), t("{0} errors")),
+        (Severity::Warning, t("1 warning"), t("{0} warnings")),
+        (Severity::Hint, t("1 hint"), t("{0} hints")),
+    ];
+    let parts = kinds.into_iter().filter_map(|(severity, one, many)| {
+        match messages.iter().filter(|m| m.severity == severity).count() {
+            0 => None,
+            1 => Some(one.to_owned()),
+            n => Some(fill(many, &[&n.to_string()])),
+        }
+    });
+    parts.collect::<Vec<_>>().join(", ")
 }

@@ -98,6 +98,7 @@ messages! {
     Retry "retry"
     Yes "yes"
     No "no"
+    Language "language"
     Continue "continue"
     Remove "remove"
     Repair "repair"

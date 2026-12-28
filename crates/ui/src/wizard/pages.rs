@@ -7,13 +7,29 @@ use crate::{
     theme::palette,
     widgets::{self, Check, Field, Kind as ButtonKind},
 };
-use egui::{Align, Key, Label, Layout, Margin, ScrollArea, Sense, Stroke, Ui, Vec2, vec2};
+use egui::{Align, Key, Label, Layout, Margin, Role, ScrollArea, Sense, Stroke, Ui, Vec2, vec2};
 use installwerk_core::{
     lang::Msg,
     manifest::{Kind, Question, Scope},
     record::Stage,
 };
 use std::path::Path;
+
+/// What there is to say about the space on the disk.
+struct Space {
+    text: String,
+    enough: bool,
+}
+
+impl Space {
+    fn show(&self, ui: &mut Ui) {
+        let p = palette(ui.ctx());
+        let label = widgets::small(ui, &self.text, if self.enough { hint(&p) } else { p.danger });
+        if !self.enough {
+            widgets::announce(&label);
+        }
+    }
+}
 
 impl<H: Host> Wizard<H> {
     pub(super) fn body(&mut self, ui: &mut Ui) {
@@ -219,7 +235,7 @@ impl<H: Host> Wizard<H> {
                     let (rect, _) = ui.allocate_exact_size(Vec2::splat(22.0), Sense::hover());
                     icons::paint(ui.painter(), icon, rect, color);
                     ui.add_space(4.0);
-                    ui.vertical(|ui| widgets::paragraph(ui, text));
+                    ui.vertical(|ui| widgets::announce(&widgets::paragraph(ui, text)));
                 });
             });
     }
@@ -302,27 +318,12 @@ impl<H: Host> Wizard<H> {
         let scopes = self.manifest.install.scopes.clone();
         if scopes.len() > 1 {
             ui.spacing_mut().item_spacing.y = 10.0;
-            for scope in [Scope::User, Scope::Machine] {
-                let (icon, title, text) = match scope {
-                    Scope::User => (Icon::Person, Msg::ScopeUser, Msg::ScopeUserText),
-                    Scope::Machine => (Icon::People, Msg::ScopeMachine, Msg::ScopeMachineText),
-                };
-                let selected = self.choices.scope == scope;
-                let clicked =
-                    widgets::card(ui, Some(selected), icon, self.text(title), self.text(text)).clicked();
-                if clicked && !selected {
-                    // Keep a folder that was chosen by hand.
-                    let suggested = self.host.default_folder(self.choices.scope);
-                    if Path::new(self.folder.trim()) == suggested {
-                        self.folder = self.host.default_folder(scope).display().to_string();
-                    }
-                    self.choices.scope = scope;
-                }
-            }
+            widgets::group(ui, Role::RadioGroup, &title, |ui| self.scopes(ui));
             ui.add_space(10.0);
         }
         let p = palette(ui.ctx());
         let problem = self.folder_problem();
+        let space = self.space(true);
         if self.manifest.install.ask_folder {
             let label = self.text(Msg::FolderLabel).to_owned();
             ui.add(Label::new(widgets::rich(&label, bold(13.0), p.text)));
@@ -335,7 +336,9 @@ impl<H: Host> Wizard<H> {
                     0.0
                 };
                 let width = ui.available_width() - room;
-                let field = Field { label: &label, width, wrong: problem.is_some(), ..Default::default() };
+                let about = problem.as_ref().unwrap_or(&space.text);
+                let wrong = problem.is_some();
+                let field = Field { label: &label, width, wrong, about, ..Default::default() };
                 widgets::text_field(ui, &mut self.folder, field);
                 if browse && widgets::button(ui, ButtonKind::Secondary, &button).clicked() {
                     self.browsing = None;
@@ -344,31 +347,46 @@ impl<H: Host> Wizard<H> {
             });
         }
         match problem {
-            Some(problem) => drop(widgets::small(ui, &problem, p.danger)),
-            None => self.space(ui, true),
+            Some(problem) => widgets::announce(&widgets::small(ui, &problem, p.danger)),
+            None => space.show(ui),
+        }
+    }
+
+    /// For whom the program is installed.
+    fn scopes(&mut self, ui: &mut Ui) {
+        for scope in [Scope::User, Scope::Machine] {
+            let (icon, title, text) = match scope {
+                Scope::User => (Icon::Person, Msg::ScopeUser, Msg::ScopeUserText),
+                Scope::Machine => (Icon::People, Msg::ScopeMachine, Msg::ScopeMachineText),
+            };
+            let selected = self.choices.scope == scope;
+            let card = widgets::card(ui, Some(selected), icon, self.text(title), self.text(text));
+            if card.clicked() && !selected {
+                // Keep a folder that was chosen by hand.
+                let suggested = self.host.default_folder(self.choices.scope);
+                if Path::new(self.folder.trim()) == suggested {
+                    self.folder = self.host.default_folder(scope).display().to_string();
+                }
+                self.choices.scope = scope;
+            }
         }
     }
 
     /// How much space is needed. What is available only matters for choosing the folder, unless it is not enough.
-    fn space(&self, ui: &mut Ui, both: bool) {
-        let p = palette(ui.ctx());
+    fn space(&self, both: bool) -> Space {
         let needed = self.needed_space();
         let free = self.host.free_space(Path::new(self.folder.trim()));
         let size = |bytes| self.language.size(bytes);
         if let Some(free) = free.filter(|free| *free < needed) {
             let values = [("needed", size(needed)), ("free", size(free))];
             let values = values.each_ref().map(|(name, size)| (*name, size.as_str()));
-            widgets::small(ui, &self.language.fill(Msg::ErrorSpace, &values), p.danger);
-            return;
+            return Space { text: self.language.fill(Msg::ErrorSpace, &values), enough: false };
         }
         let needed = self.language.fill(Msg::SpaceNeeded, &[("size", &size(needed))]);
         let free =
             free.filter(|_| both).map(|free| self.language.fill(Msg::SpaceFree, &[("size", &size(free))]));
-        widgets::small(
-            ui,
-            &[Some(needed), free].into_iter().flatten().collect::<Vec<_>>().join("  ·  "),
-            hint(&p),
-        );
+        let text = [Some(needed), free].into_iter().flatten().collect::<Vec<_>>().join("  ·  ");
+        Space { text, enough: true }
     }
 
     fn components(&mut self, ui: &mut Ui) {
@@ -409,7 +427,7 @@ impl<H: Host> Wizard<H> {
             });
         });
         ui.with_layout(Layout::bottom_up(Align::LEFT), |ui| {
-            self.space(ui, false);
+            self.space(false).show(ui);
             if let Some(software) = software {
                 widgets::small(ui, &software, hint(&p));
             }
@@ -470,13 +488,17 @@ impl<H: Host> Wizard<H> {
         }
         ui.add(Label::new(widgets::rich(label, bold(13.0), p.text)).wrap());
         let problem = question.problem(&answer).filter(|_| self.touched.contains(&question.id));
+        let problem = problem.map(|(msg, value)| self.language.fill(msg, &[("value", &value)]));
+        let help = question.help.get(code);
         if question.kind == Kind::Choice {
-            for choice in &question.choices {
-                let selected = choice.value == answer;
-                if widgets::radio(ui, selected, choice.label.get(code)).clicked() {
-                    answer.clone_from(&choice.value);
+            widgets::group(ui, Role::RadioGroup, label, |ui| {
+                for choice in &question.choices {
+                    let selected = choice.value == answer;
+                    if widgets::radio(ui, selected, choice.label.get(code)).clicked() {
+                        answer.clone_from(&choice.value);
+                    }
                 }
-            }
+            });
         } else {
             let path = matches!(question.kind, Kind::Folder | Kind::File) && self.host.can_browse();
             ui.horizontal(|ui| {
@@ -488,6 +510,7 @@ impl<H: Host> Wizard<H> {
                     label,
                     width: if question.kind == Kind::Number { width.min(180.0) } else { width },
                     wrong: problem.is_some(),
+                    about: problem.as_deref().unwrap_or(help),
                     secret: question.kind == Kind::Password,
                     ..Default::default()
                 };
@@ -506,12 +529,8 @@ impl<H: Host> Wizard<H> {
             self.choices.answers.insert(question.id.clone(), answer);
         }
         match problem {
-            Some((msg, value)) => {
-                widgets::small(ui, &self.language.fill(msg, &[("value", &value)]), p.danger);
-            }
-            None if !question.help.is_empty() => {
-                widgets::small(ui, question.help.get(code), hint(&p));
-            }
+            Some(problem) => widgets::announce(&widgets::small(ui, &problem, p.danger)),
+            None if !help.is_empty() => drop(widgets::small(ui, help, hint(&p))),
             None => {}
         }
     }
@@ -537,7 +556,7 @@ impl<H: Host> Wizard<H> {
         let p = palette(ui.ctx());
         ui.horizontal(|ui| {
             ui.set_width(ui.available_width());
-            widgets::small(ui, &label, hint(&p));
+            widgets::announce(&widgets::small(ui, &label, hint(&p)));
             if !busy {
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                     widgets::small(ui, &format!("{:.0} %", work.fraction * 100.0), hint(&p));
@@ -583,10 +602,10 @@ impl<H: Host> Wizard<H> {
         icons::paint_badge(ui.painter(), icon, rect.center(), 34.0 * grown, color, on_badge);
         ui.add_space(16.0);
         ui.spacing_mut().item_spacing.y = 8.0;
-        widgets::title(ui, &title, 24.0);
+        widgets::announce(&widgets::title(ui, &title, 24.0));
         ui.scope(|ui| {
             ui.set_max_width(420.0);
-            widgets::paragraph(ui, &text);
+            widgets::announce(&widgets::paragraph(ui, &text));
         });
         if matches!(outcome, Outcome::Done { restart: false }) && self.can_launch() {
             ui.add_space(14.0);

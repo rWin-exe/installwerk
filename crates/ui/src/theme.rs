@@ -20,6 +20,7 @@ pub struct Palette {
     pub text: Color32,
     pub muted: Color32,
     pub field: Color32,
+    /// Edges that show where a control is.
     pub field_line: Color32,
     pub button: Color32,
     pub button_hover: Color32,
@@ -41,7 +42,13 @@ impl Palette {
         let (background, text) = if dark { (c(0x17191e), c(0xeceef2)) } else { (c(0xffffff), c(0x1a1f2b)) };
         // The accent must be visible as a surface and readable as text.
         let accent = until_contrast(accent, text, background, 2.2);
-        let on_accent = if contrast(accent, Color32::WHITE) >= 3.0 { Color32::WHITE } else { c(0x14161a) };
+        // White writing suits most colours. Those of medium brightness get a little darker, so that it can be read.
+        let (accent, on_accent, away) = if contrast(accent, Color32::WHITE) >= 3.0 {
+            let darker = until_contrast(accent, Color32::BLACK, Color32::WHITE, 4.5);
+            (darker, Color32::WHITE, Color32::BLACK)
+        } else {
+            (accent, c(0x14161a), Color32::WHITE)
+        };
         let mut palette = Palette {
             dark,
             background,
@@ -50,11 +57,11 @@ impl Palette {
             line: c(0xe3e7ed),
             muted: c(0x5c6675),
             field: c(0xffffff),
-            field_line: c(0xc5cdd8),
+            field_line: c(0x848e9d),
             button: c(0xf0f3f7),
             button_hover: c(0xe4e9f0),
             accent,
-            accent_hover: mix(accent, if dark { Color32::WHITE } else { Color32::BLACK }, 0.12),
+            accent_hover: mix(accent, away, 0.12),
             on_accent,
             accent_text: until_contrast(accent, text, background, 4.5),
             accent_soft: mix(background, accent, 0.08),
@@ -67,7 +74,7 @@ impl Palette {
                 line: c(0x2c3038),
                 muted: c(0xa1a8b4),
                 field: c(0x1f2229),
-                field_line: c(0x3f4550),
+                field_line: c(0x6b7381),
                 button: c(0x2a2e36),
                 button_hover: c(0x353a44),
                 accent_soft: mix(background, accent, 0.18),
@@ -195,7 +202,8 @@ mod tests {
                     for dark in [false, true] {
                         let p = Palette::new(dark, accent);
                         assert!(contrast(p.accent_text, p.background) >= 4.5, "{accent:?} as text");
-                        assert!(contrast(p.on_accent, p.accent) >= 3.0, "text on {accent:?}");
+                        assert!(contrast(p.on_accent, p.accent) >= 4.5, "text on {accent:?}");
+                        assert!(contrast(p.on_accent, p.accent_hover) >= 4.5, "text below the mouse");
                         assert!(contrast(p.accent, p.background) >= 2.2, "{accent:?} on the background");
                     }
                 }
@@ -211,6 +219,7 @@ mod tests {
                 assert!(contrast(p.text, background) >= 12.0);
                 assert!(contrast(p.muted, background) >= 4.5);
                 assert!(contrast(p.danger, background) >= 4.5);
+                assert!(contrast(p.field_line, background) >= 3.0, "the edges of controls");
             }
         }
     }

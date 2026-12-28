@@ -24,11 +24,11 @@ impl<H: Host> Wizard<H> {
         }
         ui.spacing_mut().item_spacing.y = 6.0;
         let (title, text) = self.express_heading();
-        widgets::title(ui, &title, 24.0);
+        widgets::announce(&widgets::title(ui, &title, 24.0));
         ui.scope(|ui| {
             ui.set_max_width(400.0);
             if !text.is_empty() {
-                widgets::paragraph(ui, &text);
+                widgets::announce(&widgets::paragraph(ui, &text));
             }
         });
         ui.add_space(20.0);
@@ -185,10 +185,11 @@ impl<H: Host> Wizard<H> {
         if !self.reading {
             return;
         }
-        let close = widgets::modal(ui.ctx(), "license", |ui| {
+        let title = self.text(Msg::LicenseTitle);
+        let close = widgets::modal(ui.ctx(), "license", title, |ui| {
             ui.set_width(460.0);
             ui.spacing_mut().item_spacing.y = 14.0;
-            widgets::title(ui, self.text(Msg::LicenseTitle), 18.0);
+            widgets::title(ui, title, 18.0);
             ScrollArea::vertical().max_height(280.0).show(ui, |ui| {
                 let text = self.manifest.license.as_ref().map_or("", |l| l.get(&self.language.code));
                 widgets::paragraph(ui, text);
