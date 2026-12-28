@@ -33,8 +33,9 @@ Updates switch on as soon as the key exists; signatures still need the certifica
 
 - **Signatures:** add `[signing]` to `setup/installwerk.toml` and store the certificate as secret of the
   repository. The packages are put together on Linux, so the program for signing has to run there.
-- **Updates:** `installwerk key setup` creates the key. Store the contents of the key file as the secret
-  `INSTALLWERK_KEY`, and keep a copy in a safe place: without it, installed programs cannot be updated any more. The
+- **Updates:** the public half of the key is in `setup/installwerk.toml`, and the contents of the key file are the secret
+  `INSTALLWERK_KEY`. Keep a copy of this file in a safe place: installed programs only accept updates with this key, so
+  it cannot be replaced. If the secret does not belong to the public half, the release workflow stops. The
   release workflow imports it, switches updates to `"daily"`, takes the news from the changelog, and uploads the
   `.update.json` feed together with the installers. Without the secret, updates stay off, and the run shows a warning.
   To try it, start the workflow *Release* by hand on another branch than `main`; that never creates a draft.
