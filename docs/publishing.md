@@ -54,6 +54,9 @@ pacman = ["ffmpeg"]
 **Versions.** `2.0.0-beta.1` is older than `2.0.0` for every package manager. Some of them do not allow such a name, so
 it is written differently in their packages, for example `2.0.0_beta1`.
 
+**Commands.** `on = "install"` and `on = "upgrade"` work in packages as well. The package managers of Fedora, openSUSE
+and FreeBSD do not tell whether the same version is installed once more, so that counts as an upgrade there.
+
 **Alpine Linux** has another C library than all other distributions. Programs that were built elsewhere do not start
 there, and neither does the installer. Whether that concerns you depends on your program:
 

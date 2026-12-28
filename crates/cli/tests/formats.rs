@@ -388,6 +388,115 @@ fn freebsd_packages_are_complete() {
     }
 }
 
+/// Runs the scripts of every package the way its package manager does it, and looks at what the commands have written.
+#[test]
+fn packages_tell_new_installations_from_upgrades() {
+    let project = Project::new("");
+    project.write("app/notes", b"#!/bin/sh\n");
+    let diary = project.path("diary");
+    let mut settings = fs::read_to_string(project.path("installwerk.toml")).unwrap();
+    for (name, when) in [
+        ("ground", "on = \"install\"\nmoment = \"before\""),
+        ("always", ""),
+        ("first", "on = \"install\""),
+        ("later", "on = \"upgrade\""),
+    ] {
+        let line = format!("echo {name} >> \"{}\"", diary.display());
+        settings += &format!("\n[[commands]]\nrun = \"sh\"\nargs = [\"-c\", '{line}']\n{when}\n");
+    }
+    project.write("installwerk.toml", settings.as_bytes());
+    fs::create_dir_all(project.path("run")).unwrap();
+
+    // Each script comes with the values that it gets.
+    let check = |what: &str, scripts: [(&str, &str); 2], variable: Option<&str>, expected: &str| {
+        for (script, values) in scripts {
+            // The real place for notes belongs to the administrator.
+            let script = script.replace("/run/", &format!("{}/", project.path("run").display()));
+            let mut command = Command::new("sh");
+            command
+                .args(["-c", &script, "sh"])
+                .args(values.split(' '))
+                .envs(variable.map(|name| (name, "true")));
+            assert!(command.status().unwrap().success(), "{what}: {values}\n{script}");
+        }
+        let ran = fs::read_to_string(&diary).unwrap_or_default();
+        let _ = fs::remove_file(&diary);
+        assert_eq!(ran.lines().collect::<Vec<_>>().join(" "), expected, "{what}: {scripts:#?}");
+    };
+    let (new, upgrade, repair) = ("ground always first", "always later", "always");
+
+    if cfg!(target_os = "linux") && has("dpkg-deb") {
+        let package = project.build("linux-x64", "deb");
+        run("dpkg-deb", &["-e", package.to_str().unwrap(), "deb"], project.0.path());
+        let script = |name: &str| fs::read_to_string(project.path("deb").join(name)).unwrap();
+        let (pre, post) = (script("preinst"), script("postinst"));
+        for (what, first, second, expected) in [
+            ("deb, new", "install", "configure ", new),
+            ("deb, upgrade", "upgrade 1.0 2.0.0~beta.1", "configure 1.0", upgrade),
+            ("deb, repair", "upgrade 2.0.0~beta.1 2.0.0~beta.1", "configure 2.0.0~beta.1", repair),
+            // The package had been removed, but its settings were still there, and with them the version.
+            ("deb, again", "install 2.0.0~beta.1 2.0.0~beta.1", "configure 2.0.0~beta.1", new),
+            ("deb, repair", "upgrade 2.0.0~beta.1 2.0.0~beta.1", "configure 2.0.0~beta.1", repair),
+        ] {
+            check(what, [(&pre, first), (&post, second)], None, expected);
+        }
+    }
+    if cfg!(target_os = "linux") && has("rpm") {
+        let package = project.build("linux-x64", "rpm");
+        let file = package.to_str().unwrap();
+        let script = |tag: &str| run("rpm", &["-qp", "--nosignature", "--qf", tag, file], project.0.path());
+        let (pre, post) = (script("%{PREIN}"), script("%{POSTIN}"));
+        check("rpm, new", [(&pre, "1"), (&post, "1")], None, new);
+        check("rpm, upgrade", [(&pre, "2"), (&post, "2")], None, upgrade);
+    }
+    for (target, format, name) in [
+        ("linux-x64", "pacman", "acme-notes-2.0.0beta1-1-x86_64.pkg.tar.zst"),
+        ("linux-x64", "xbps", "acme-notes-2.0.0beta1_1.x86_64.xbps"),
+        ("linux-x64", "apk", "acme-notes-2.0.0_beta1-r0.x86_64.apk"),
+        ("freebsd-x64", "pkg", "acme-notes-2.0.0.beta1-freebsd-x64.pkg"),
+    ] {
+        let _ = fs::remove_dir_all(project.path("content"));
+        let Some(folder) = unpacked(&project, target, format, name) else { return };
+        let text = |path: &str| fs::read_to_string(folder.join(path)).unwrap();
+        match format {
+            "pacman" => {
+                let call = |name: &str| format!("{}\n{name} \"$@\"\n", text(".INSTALL"));
+                let (pre, post) = (call("pre_install"), call("post_install"));
+                check("pacman, new", [(&pre, "2-1"), (&post, "2-1")], None, new);
+                let (pre, post) = (call("pre_upgrade"), call("post_upgrade"));
+                check("pacman, upgrade", [(&pre, "2-1 1-1"), (&post, "2-1 1-1")], None, upgrade);
+                check("pacman, repair", [(&pre, "2-1 2-1"), (&post, "2-1 2-1")], None, repair);
+            }
+            "xbps" => {
+                let script = text("INSTALL");
+                for (what, replaces, expected) in
+                    [("xbps, new", "no", new), ("xbps, upgrade", "yes", upgrade)]
+                {
+                    let values = |step: &str| format!("{step} acme-notes 2_1 {replaces} no x86_64");
+                    check(what, [(&script, &values("pre")), (&script, &values("post"))], None, expected);
+                }
+            }
+            "apk" => {
+                let (pre, post) = (text(".pre-install"), text(".post-install"));
+                check("apk, new", [(&pre, "2-r0"), (&post, "2-r0")], None, new);
+                let (pre, post) = (text(".pre-upgrade"), text(".post-upgrade"));
+                check("apk, upgrade", [(&pre, "2-r0 1-r0"), (&post, "2-r0 1-r0")], None, upgrade);
+                check("apk, repair", [(&pre, "2-r0 2-r0"), (&post, "2-r0 2-r0")], None, repair);
+            }
+            _ => {
+                let about: serde_json::Value = serde_json::from_str(&text("+MANIFEST")).unwrap();
+                // The settings are copied from their sample.
+                let place = format!("{}/usr/local/", folder.display());
+                let script =
+                    |name: &str| about["scripts"][name].as_str().unwrap().replace("/usr/local/", &place);
+                let (pre, post) = (script("pre-install"), script("post-install"));
+                check("pkg, new", [(&pre, ""), (&post, "")], None, new);
+                check("pkg, upgrade", [(&pre, ""), (&post, "")], Some("PKG_UPGRADE"), upgrade);
+            }
+        }
+    }
+}
+
 /// An application for the Mac, with everything that is easily lost on the way.
 fn application() -> Project {
     let project = Project(tempfile::tempdir().unwrap());
