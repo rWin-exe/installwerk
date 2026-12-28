@@ -4,8 +4,12 @@ All notable changes are listed here. The project follows [Semantic Versioning](h
 
 ## Unreleased
 
-- The wizard speaks Indonesian, Vietnamese, Slovak and Bulgarian as well. Installers of projects that do not list
-  their `languages` offer them after the next build.
+- **44 languages, also from right to left.** New are Arabic, Bengali, Bulgarian, Catalan, Croatian, Estonian,
+  Hebrew, Hindi, Indonesian, Latvian, Lithuanian, Malay, Persian, European Portuguese, Serbian (in both
+  alphabets), Slovak, Slovenian, Thai, Urdu and Vietnamese. Installers of projects that do not list their
+  `languages` offer them after the next build.
+- **The Studio speaks all of them too.** Before, it knew English, German and Spanish.
+- For Arabic, Persian, Hebrew and Urdu, the text is written from right to left and the whole window is mirrored.
 
 ## 1.4.0 – 28 December 2026
 

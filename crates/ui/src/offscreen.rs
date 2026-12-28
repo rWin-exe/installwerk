@@ -1,6 +1,9 @@
 //! Draws without a window: for tests and for pictures in the documentation.
 
-use crate::raster::{Canvas, Renderer};
+use crate::{
+    mirror,
+    raster::{Canvas, Renderer},
+};
 use egui::{Context, Event, RawInput, Rect, Theme, Ui, Vec2, ViewportId};
 
 pub struct Offscreen {
@@ -12,6 +15,8 @@ pub struct Offscreen {
     pixels: Vec<u32>,
     /// How soon the contents change by themselves.
     pub repaint_after: std::time::Duration,
+    /// Whether pixels are drawn. A test that only asks where things are saves a lot of time without them.
+    pub paint: bool,
 }
 
 impl Offscreen {
@@ -27,6 +32,7 @@ impl Offscreen {
             time: 0.0,
             pixels,
             repaint_after: Default::default(),
+            paint: true,
         }
     }
 
@@ -45,20 +51,22 @@ impl Offscreen {
             ..Default::default()
         };
         input.viewports.entry(ViewportId::ROOT).or_default().native_pixels_per_point = Some(self.scale);
-        let mut output = self.ctx.run_ui(input, |root| ui(root));
+        let mut output = mirror::run(&self.ctx, input, |root| ui(root));
         self.repaint_after = output
             .viewport_output
             .get(&ViewportId::ROOT)
             .map_or(std::time::Duration::MAX, |v| v.repaint_delay);
         self.renderer.update(&mut output.textures_delta);
-        let primitives = self.ctx.tessellate(output.shapes, output.pixels_per_point);
-        let [width, height] = Self::resolution(self.size, self.scale);
-        self.pixels.fill(0);
-        self.renderer.paint(
-            &mut Canvas { pixels: &mut self.pixels, width, height },
-            output.pixels_per_point,
-            &primitives,
-        );
+        if self.paint {
+            let primitives = self.ctx.tessellate(output.shapes, output.pixels_per_point);
+            let [width, height] = Self::resolution(self.size, self.scale);
+            self.pixels.fill(0);
+            self.renderer.paint(
+                &mut Canvas { pixels: &mut self.pixels, width, height },
+                output.pixels_per_point,
+                &primitives,
+            );
+        }
         self.renderer.free(output.textures_delta);
         output.platform_output
     }

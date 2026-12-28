@@ -1,6 +1,7 @@
 //! The window: connects egui, the renderer and the operating system.
 
 use crate::{
+    mirror,
     raster::{Canvas, Renderer},
     screen::{self, Area},
 };
@@ -166,7 +167,7 @@ impl App {
         };
         let input = open.input.take_egui_input(&open.window);
         let view = &mut self.view;
-        let mut output = self.ctx.run_ui(input, |ui| view.ui(ui));
+        let mut output = mirror::run(&self.ctx, input, |ui| view.ui(ui));
         open.input.handle_platform_output(&open.window, output.platform_output);
         if let Some(title) = self.view.title() {
             open.window.set_title(&title);

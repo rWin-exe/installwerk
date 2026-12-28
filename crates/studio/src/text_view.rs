@@ -12,6 +12,7 @@ use installwerk_ui::{
         self, Align, Align2, Color32, Frame, Galley, Rect, ScrollArea, Stroke, TextBuffer, TextEdit,
         TextFormat, Ui, pos2, text::CCursor, text::LayoutJob, vec2,
     },
+    mirror,
     theme::{Palette, palette, parse_color},
 };
 use std::sync::Arc;
@@ -41,6 +42,9 @@ impl TextView {
             job.wrap.max_width = f32::INFINITY;
             ui.painter().layout_job(job)
         };
+        // Code reads from left to right in every language.
+        let area = ui.available_rect_before_wrap();
+        let mark = mirror::mark(ui);
         ScrollArea::both().auto_shrink(false).show(ui, |ui| {
             let mut text = document.text.clone();
             let lines = text.matches('\n').count() + 1;
@@ -65,7 +69,7 @@ impl TextView {
                 output
                     .response
                     .widget_info(|| egui::WidgetInfo::labeled(egui::Role::MultilineTextInput, true, name));
-                self.numbers(ui, gutter, output.galley_pos.y, lines, &marks);
+                self.numbers(ui, area, gutter, output.galley_pos.y, lines, &marks);
                 if let Some(line) = self.jump.take() {
                     let start: usize = text.split('\n').take(line - 1).map(|l| l.chars().count() + 1).sum();
                     let rect = output.galley.pos_from_cursor(CCursor::new(start));
@@ -74,9 +78,18 @@ impl TextView {
             });
             document.type_text(text);
         });
+        mark.keep(ui, area);
     }
 
-    fn numbers(&self, ui: &Ui, gutter: Rect, top: f32, lines: usize, marks: &[(Place, Severity, String)]) {
+    fn numbers(
+        &self,
+        ui: &Ui,
+        code: Rect,
+        gutter: Rect,
+        top: f32,
+        lines: usize,
+        marks: &[(Place, Severity, String)],
+    ) {
         let p = palette(ui.ctx());
         ui.painter().vline(gutter.right(), gutter.y_range(), Stroke::new(1.0, p.line));
         let visible = ui.clip_rect();
@@ -92,8 +105,12 @@ impl TextView {
             if let Some((_, _, message)) = mark {
                 ui.painter().circle_filled(pos2(gutter.left() + 10.0, y), 3.5, color);
                 let area = Rect::from_center_size(pos2(gutter.center().x, y), vec2(GUTTER, LINE));
-                ui.interact(area, ui.scope_id().with(("mark", line)), egui::Sense::hover())
-                    .on_hover_text(crate::form::capital(message));
+                let response = ui.interact(area, ui.scope_id().with(("mark", line)), egui::Sense::hover());
+                let mut tooltip = egui::Tooltip::for_enabled(&response);
+                tooltip.popup = tooltip.popup.anchor(mirror::anchor_in_kept(ui.ctx(), code, area));
+                tooltip.show(|ui| {
+                    ui.label(crate::form::capital(message));
+                });
             }
         }
     }

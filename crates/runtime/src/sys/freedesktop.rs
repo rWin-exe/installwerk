@@ -62,7 +62,11 @@ pub fn languages() -> Vec<String> {
     list.split(':')
         .map(str::to_owned)
         .chain(single)
-        .map(|l| l.split(['.', '@']).next().unwrap_or_default().replace('_', "-"))
+        .map(|l| {
+            let name = l.split(['.', '@']).next().unwrap_or_default().replace('_', "-");
+            // The alphabet, as in `sr_RS.UTF-8@latin`, matters.
+            if l.ends_with("@latin") { format!("{name}-Latn") } else { name }
+        })
         .filter(|l| !l.is_empty() && l != "C" && l != "POSIX")
         .collect()
 }

@@ -1,6 +1,8 @@
 [workspace]
 resolver = "3"
 members = ["crates/*"]
+# Code of others that was changed for this project; it follows its own rules.
+exclude = ["vendor"]
 
 [workspace.package]
 version = "1.4.0"
@@ -22,6 +24,10 @@ serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 sha2 = "0.11"
 tempfile = "3"
+
+# egui cannot write from right to left. This copy of its text engine can; see vendor/epaint/INSTALLWERK.md.
+[patch.crates-io]
+epaint = { path = "vendor/epaint" }
 
 [workspace.lints.rust]
 unsafe_op_in_unsafe_fn = "warn"

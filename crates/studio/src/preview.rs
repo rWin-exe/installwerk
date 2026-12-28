@@ -21,6 +21,7 @@ use installwerk_ui::{
     },
     fonts::regular,
     icons::{self, Icon},
+    mirror,
     offscreen::Offscreen,
     shell::View,
     theme::palette,
@@ -437,10 +438,12 @@ impl Preview {
         );
         let cross = Rect::from_center_size(bar.right_center() - vec2(18.0, 0.0), Vec2::splat(14.0));
         icons::paint(ui.painter(), Icon::Cross, cross, p.muted);
+        let mark = mirror::mark(ui);
         if let Some(texture) = &self.texture {
             let full = Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0));
             ui.painter().image(texture.id(), area, full, Color32::WHITE);
         }
+        mark.keep(ui, area);
         ui.painter().rect_stroke(outline, round, Stroke::new(1.0, p.line), StrokeKind::Outside);
         let hint =
             Rect::from_min_max(area.left_bottom() + vec2(0.0, 12.0), pos2(area.right(), room.bottom()));

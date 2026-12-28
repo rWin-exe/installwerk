@@ -109,7 +109,7 @@ fn results(form: &mut Form, ui: &mut Ui, build: &Build, jobs: &[Job]) {
             Ok(managers) if managers.is_empty() => {}
             Ok(managers) => {
                 ui.add_space(8.0);
-                let text = t("The descriptions for {} are in the same folder.");
+                let text = t("The descriptions for {0} are in the same folder.");
                 widgets::small(ui, &fill(text, &[&managers.join(", ")]), palette(ui.ctx()).muted);
             }
             Err(e) => {

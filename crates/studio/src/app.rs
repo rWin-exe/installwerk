@@ -12,13 +12,11 @@ use installwerk_builder::load::FILE_NAME;
 use installwerk_ui::{
     dialogs::Pick,
     egui::{
-        self, Align, Align2, Context, FontData, FontFamily, Id, Key, Label, Layout, Modifiers, Order,
-        ThemePreference, Ui,
-        accesskit::Live,
-        epaint::text::{FontInsert, FontPriority, InsertFontFamily},
-        vec2,
+        self, Align, Align2, Context, Id, Key, Label, Layout, Modifiers, Order, ThemePreference, Ui,
+        accesskit::Live, vec2,
     },
-    fonts::{self, bold, regular},
+    fonts::{self, SystemFonts, bold, regular},
+    mirror,
     picture::Picture,
     shell::View,
     theme::{self, palette},
@@ -26,6 +24,7 @@ use installwerk_ui::{
 };
 use std::{
     path::{Path, PathBuf},
+    sync::Arc,
     time::{Duration, Instant},
 };
 
@@ -52,14 +51,13 @@ pub struct Studio {
     title: String,
     focused: bool,
     logo: Option<Picture>,
+    fonts: Arc<SystemFonts>,
 }
 
 impl Studio {
     /// `start` is a project file or a folder from the command line.
     pub fn new(ctx: &Context, preferences: Preferences, logo: Option<Picture>, start: Option<&Path>) -> Self {
-        fonts::install(ctx);
-        let family = InsertFontFamily { family: FontFamily::Monospace, priority: FontPriority::Highest };
-        ctx.add_font(FontInsert::new("mono", FontData::from_static(MONO), vec![family]));
+        let fonts = fonts::install_with(ctx, Some(MONO));
         theme::apply(ctx, None);
         let mut studio = Studio {
             preferences,
@@ -72,6 +70,7 @@ impl Studio {
             title: String::new(),
             focused: true,
             logo,
+            fonts,
         };
         studio.apply_preferences(ctx);
         if let Some(path) = start {
@@ -326,7 +325,7 @@ impl Studio {
             widgets::title(ui, t("Preferences"), 18.0);
             ui.add_space(4.0);
             ui.add(Label::new(rich(t("Language"), bold(14.0), p.text)));
-            if let Some(code) = crate::controls::segmented(ui, LANGUAGES, lang::code()) {
+            if let Some(code) = crate::controls::alternatives(ui, t("Language"), LANGUAGES, lang::code()) {
                 self.preferences.language = Some(code.to_owned());
             }
             ui.add_space(6.0);
@@ -389,6 +388,9 @@ impl Studio {
 impl View for Studio {
     fn ui(&mut self, ui: &mut Ui) {
         let ctx = ui.ctx().clone();
+        mirror::set(&ctx, installwerk_core::lang::is_right_to_left(lang::code()));
+        self.fonts.set_language(lang::code());
+        self.fonts.prepare(&ctx);
         let quiet = self.question.is_none() && self.picker.typing().is_none() && !self.show_preferences;
         if quiet {
             self.keys(&ctx);

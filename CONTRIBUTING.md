@@ -52,12 +52,18 @@ in all languages into `target/languages`, where texts that are too long are easy
 cargo test -p installwerk-ui --test wizard -- --ignored every_language
 ```
 
-The Studio has files of its own in `crates/studio/lang`, and the languages are listed in `crates/studio/src/lang.rs`. A
-new language needs all texts. This prints those that are still missing:
+The Studio has files of its own in `crates/studio/lang`, and the languages are listed in `crates/studio/src/lang.rs`.
+It speaks every language of the wizard, so a new language needs all texts of both. This prints those of the Studio
+that are still missing:
 
 ```sh
 LIST_TEXTS=1 cargo test -p installwerk-studio --lib every_text -- --nocapture
 ```
+
+A language written from right to left also needs an entry in `is_right_to_left` in `crates/core/src/lang.rs`. The
+interface is mirrored by `crates/ui/src/mirror.rs`; anything that must keep its inside, such as a text field,
+calls `mirror::keep`. egui cannot write from right to left, so `vendor/epaint` holds a copy of its text engine that
+can; [what it changes](vendor/epaint/INSTALLWERK.md).
 
 ## Conduct
 

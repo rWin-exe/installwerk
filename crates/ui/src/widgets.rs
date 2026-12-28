@@ -3,6 +3,7 @@
 use crate::{
     fonts::{bold, regular},
     icons::{self, Icon},
+    mirror,
     theme::{RADIUS, palette},
 };
 use egui::{
@@ -310,8 +311,12 @@ pub fn text_field(ui: &mut Ui, text: &mut String, field: Field) -> Response {
         .hint_text(hint)
         .password(field.secret)
         .frame(frame)
+        .align(if mirror::is_right_to_left(ui.ctx()) { Align2::RIGHT_CENTER } else { Align2::LEFT_CENTER })
         .desired_width(field.width);
+    // What is typed must not be turned around.
+    let mark = mirror::mark(ui);
     let response = ui.add(edit);
+    mark.keep(ui, response.rect);
     response.widget_info(|| WidgetInfo::labeled(Role::TextInput, true, field.label));
     response
 }
