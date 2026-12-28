@@ -11,6 +11,7 @@ All notable changes are listed here. The project follows [Semantic Versioning](h
 - Packages for Linux and FreeBSD respect `on` as well. Before, these commands ran every time.
 - Projects whose file types or links have no application bundle on macOS can be built again; there is only a hint. Signed
   applications that already contain them no longer get a warning.
+- The project only warns about file names that are really the same. Files with different endings are no problem.
 
 ## 1.3.0 – 27 December 2026
 
