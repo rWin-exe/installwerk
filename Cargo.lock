@@ -1520,6 +1520,7 @@ dependencies = [
  "egui-winit",
  "installwerk-core",
  "installwerk-testing",
+ "lzma-rust2",
  "png",
  "rfd",
  "skrifa",

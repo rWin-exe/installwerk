@@ -23,6 +23,9 @@ rfd = { version = "0.18", default-features = false }
 [target.'cfg(windows)'.dependencies]
 windows-sys = { version = "0.101", features = ["Win32_Globalization"] }
 
+[build-dependencies]
+lzma-rust2 = { workspace = true, features = ["encoder"] }
+
 [dev-dependencies]
 installwerk-core = { workspace = true, features = ["write"] }
 installwerk-testing.workspace = true
