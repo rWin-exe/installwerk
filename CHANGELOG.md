@@ -4,6 +4,9 @@ All notable changes are listed here. The project follows [Semantic Versioning](h
 
 ## 1.3.1 – 28 December 2026
 
+- Installwerk looks for new versions of itself once a day and offers them in a window. Nothing is installed without
+  asking, and people can switch it off when they install Installwerk. Packages are still updated by their package
+  manager. Whoever has an older version installs this one by hand.
 - Several programs can be installed at the same moment. Before, most of the installers failed if they needed the same
   new folder, for example the one for menu entries of a fresh account, and in rare cases also because another one was
   just ending.

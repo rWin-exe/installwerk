@@ -130,7 +130,10 @@ jobs:
             printf '%s\n' "$INSTALLWERK_KEY" > "$RUNNER_TEMP/installwerk-key.txt"
             target/release/installwerk key setup --import "$RUNNER_TEMP/installwerk-key.txt"
             rm -f "$RUNNER_TEMP/installwerk-key.txt"
-            sed -i '/^\[publish\]/a updates = "manual"' setup/installwerk.toml
+            sh setup/changes.sh "$INSTALLWERK_VERSION" plain > setup/news.txt
+            sed -i '/^\[publish\]/a updates = "daily"\nnews = "news.txt"' setup/installwerk.toml
+          else
+            echo "::warning::The secret INSTALLWERK_KEY is missing, so this version cannot look for updates."
           fi
           target/release/installwerk build setup
       # Alpine Linux has a C library of its own, so its packages contain programs that were built for it.
