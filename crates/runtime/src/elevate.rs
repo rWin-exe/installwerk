@@ -118,7 +118,8 @@ fn follow(
     loop {
         if cancelled() && !told {
             told = true;
-            send(&writer, &Order::Cancel)?;
+            // If the engine has just finished, nobody listens any more, but its answer is on the way.
+            let _ = send(&writer, &Order::Cancel);
         }
         match receiver.recv_timeout(Duration::from_millis(50)) {
             Ok(Ok(

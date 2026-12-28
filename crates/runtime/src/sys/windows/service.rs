@@ -219,6 +219,11 @@ pub fn is_service_running(name: &str, _: bool) -> bool {
     matches!(open(name, SERVICE_QUERY_STATUS), Ok(Some(s)) if state(&s).is_ok_and(|s| s == SERVICE_RUNNING))
 }
 
+/// Services that run have nothing to wait for on Windows.
+pub fn is_service_awake(name: &str, everyone: bool) -> bool {
+    is_service_running(name, everyone)
+}
+
 pub fn start_service(name: &str, _: bool) -> Result<()> {
     let service = open(name, SERVICE_ALL_ACCESS)?.context("the service does not exist")?;
     // SAFETY: no arguments are passed.

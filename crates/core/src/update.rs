@@ -67,13 +67,12 @@ impl Release {
         Ok(serde_json::to_string_pretty(&Signed { content, signature })? + "\n")
     }
 
-    /// The installer for a system. Computers with ARM processors also run programs for others.
-    pub fn installer(&self, platform: Platform) -> Option<&Download> {
-        let general = Platform::new(platform.os, None);
-        let other = Platform::new(platform.os, Some(Arch::X64));
-        let arm = platform.arch == Some(Arch::Arm64);
-        let candidates = [Some(platform), Some(general), arm.then_some(other)];
-        candidates.into_iter().flatten().find_map(|p| self.files.get(&p.to_string()))
+    /// The installer for a system: its own one, one for all processors, or one that the system can translate.
+    pub fn installer(&self, computer: Platform) -> Option<&Download> {
+        let general = Platform::new(computer.os, None);
+        let translated = Platform::new(computer.os, Some(Arch::X64));
+        let fitting = [computer, general, translated].into_iter().filter(|p| p.runs_on(computer));
+        fitting.into_iter().find_map(|p| self.files.get(&p.to_string()))
     }
 }
 
@@ -110,7 +109,7 @@ mod tests {
             id: "acme.notes".into(),
             version: "2.0".into(),
             notes: "Now with ünicode".into(),
-            files: ["windows-x64", "macos"].map(|p| (p.to_owned(), file(p))).into(),
+            files: ["windows-x64", "macos", "linux-x64"].map(|p| (p.to_owned(), file(p))).into(),
         }
     }
 
@@ -134,7 +133,9 @@ mod tests {
         assert_eq!(find("windows-x64").unwrap(), "https://a.example/windows-x64");
         assert_eq!(find("windows-arm64").unwrap(), "https://a.example/windows-x64", "it runs there as well");
         assert_eq!(find("macos-arm64").unwrap(), "https://a.example/macos");
-        assert_eq!(find("linux-x64"), None);
+        assert_eq!(find("linux-x64").unwrap(), "https://a.example/linux-x64");
+        assert_eq!(find("linux-arm64"), None, "nothing translates programs there");
+        assert_eq!(find("freebsd-x64"), None);
     }
 
     #[test]

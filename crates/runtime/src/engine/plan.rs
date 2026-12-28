@@ -1,17 +1,16 @@
 //! Working out what has to be done, without doing it.
 
 use super::{
-    action::Action,
+    action::{Action, Setting},
     journal::{Change, is_missing},
     reason::{Reason, explain},
 };
-use crate::{folders::Folders, sys};
+use crate::sys;
 use anyhow::{Result, ensure};
 use installwerk_core::{
-    Manifest, Os, Platform,
     container::file_hash,
     manifest::Data,
-    record::{Choices, Item, Record},
+    record::{Item, Record},
 };
 use std::{
     collections::{BTreeMap, BTreeSet},
@@ -79,27 +78,25 @@ enum Present {
 }
 
 impl Plan {
+    /// `others` are the records of all other programs.
     pub fn new(
-        manifest: &Manifest,
-        choices: &Choices,
+        setting: &Setting,
         previous: Option<&Record>,
         others: &[Record],
         actions: &[Action],
     ) -> Result<Plan> {
-        let folders = Folders::of(choices);
-        let platform = Platform::new(Os::current(), Some(sys::native_arch()));
         let mut plan = Plan::default();
         let mut needed = BTreeSet::new();
         let mut wanted: BTreeMap<PathBuf, Item> = BTreeMap::new();
         // Folders at places where files should go.
         let mut occupied = Vec::new();
 
-        for entry in &manifest.entries {
+        for entry in &setting.manifest.entries {
             // Files with placeholders are made on this computer and arrive as actions.
-            if entry.fill || !entry.when.allows(platform, &choices.components, &choices.options) {
+            if entry.fill || !setting.allows(&entry.when) {
                 continue;
             }
-            let path = folders.resolve(&entry.path)?;
+            let path = setting.folders.resolve(&entry.path)?;
             if entry.data.is_none() && entry.link.is_none() {
                 // Pretend there is a file inside; then the folder is handled like all others.
                 needed.insert(path.join("_"));
@@ -145,6 +142,8 @@ impl Plan {
         for path in made.iter().filter_map(Item::path) {
             needed.insert(path.to_owned());
         }
+        // So does the record.
+        needed.insert(setting.state.clone());
         plan.files.sort_by(|a, b| (a.data.order(), &a.path).cmp(&(b.data.order(), &b.path)));
 
         // What the old version had and the new one does not.

@@ -221,7 +221,9 @@ fn shells_find_commands_until_the_last_program_is_gone() {
 
     let start = PROJECT.find("[shortcuts]").unwrap();
     let project = |id: &str, command: &str| {
+        // Without the icon, only the records of both programs share a folder in some places.
         let head = PROJECT[..start].replace("ID", id).replace("Acme Notes", command);
+        let head = head.replace("icon = \"icon.png\"\n", "");
         let variables = "variables = { ACME_TEXT = \"one\\ntwo\" }\n";
         format!(
             "{head}[shortcuts]\nmenu = false\ndesktop = false\n[environment]\ncommands = [\"{command}\"]\n{variables}"

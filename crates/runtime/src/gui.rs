@@ -184,9 +184,9 @@ impl Search {
     }
 
     fn fail(&self, error: &Error) {
-        self.log.write(format!("no update: {error:#}"));
+        self.log.write(format!("{error:#}"));
         let language = Language::new(&self.record.choices.language, &self.manifest.texts);
-        self.change(State::Failed(language.get(Msg::ErrorDownload).to_owned()));
+        self.change(State::Failed(describe(error, &self.manifest, &language)));
     }
 
     fn release(&self) -> Option<Release> {
@@ -613,13 +613,17 @@ fn message(reason: &Reason, manifest: &Manifest, language: &Language) -> String 
         }
         Reason::Command(text) => text.clone(),
         Reason::Software(name, trouble) => {
-            let reason = match trouble {
-                Trouble::Download => language.get(Msg::ErrorDownload).to_owned(),
-                Trouble::Signature => language.get(Msg::ErrorSignature).to_owned(),
-                Trouble::Code(code) => code.to_string(),
-            };
-            language.fill(Msg::ErrorSoftware, &[("name", name), ("reason", &reason)])
+            language.fill(Msg::ErrorSoftware, &[("name", name), ("reason", &explain(*trouble, language))])
         }
+        Reason::Update(trouble) => explain(*trouble, language),
+    }
+}
+
+fn explain(trouble: Trouble, language: &Language) -> String {
+    match trouble {
+        Trouble::Download => language.get(Msg::ErrorDownload).to_owned(),
+        Trouble::Signature => language.get(Msg::ErrorSignature).to_owned(),
+        Trouble::Code(code) => code.to_string(),
     }
 }
 

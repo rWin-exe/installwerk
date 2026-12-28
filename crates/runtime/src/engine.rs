@@ -105,7 +105,7 @@ impl Installer<'_> {
         }
         let choices = &with_known_folder(choices, previous.as_ref());
         let actions = self.actions(choices, &state, previous.as_ref())?;
-        Plan::new(self.manifest(), choices, previous.as_ref(), &Record::others(&state), &actions)
+        Plan::new(&self.setting(choices, &state), previous.as_ref(), &Record::others(&state), &actions)
     }
 
     fn setting<'a>(&'a self, choices: &'a Choices, state: &Path) -> Setting<'a> {
@@ -246,7 +246,7 @@ impl Installer<'_> {
         let choices = &with_known_folder(choices, previous.as_ref());
         let actions = self.actions(choices, state, previous.as_ref())?;
         let others = Record::others(state);
-        let mut plan = Plan::new(self.manifest(), choices, previous.as_ref(), &others, &actions)?;
+        let mut plan = Plan::new(&self.setting(choices, state), previous.as_ref(), &others, &actions)?;
         plan.check_space(&choices.folder)?;
         self.log.write(format!(
             "{} files to write, {} unchanged, {} obsolete",
@@ -268,10 +268,12 @@ impl Installer<'_> {
         self.checkpoint()?;
 
         // Services hold on to their files, and commands may prepare the ground.
+        let mut stopped = Vec::new();
         for item in owned {
             if let Item::Service { name, everyone } = item
                 && crate::sys::is_service_running(name, *everyone)
             {
+                stopped.extend(crate::sys::is_service_awake(name, *everyone).then_some(item));
                 journal.announce([journal::Change::Stopped { name: name.clone(), everyone: *everyone }])?;
                 crate::sys::stop_service(name, *everyone).with_context(|| format!("cannot stop {name}"))?;
             }
@@ -316,6 +318,15 @@ impl Installer<'_> {
         for action in &actions {
             restart |= action.apply(journal, &mut plan.items, owned, self.log)?;
             self.checkpoint()?;
+        }
+        // Not every service starts by itself, but whoever has started this one still wants it.
+        for item in stopped.into_iter().filter(|item| is_among(item, &plan.items)) {
+            if let Item::Service { name, everyone } = item
+                && !crate::sys::is_service_awake(name, *everyone)
+            {
+                crate::sys::start_service(name, *everyone)
+                    .with_context(|| format!("cannot start {name} again"))?;
+            }
         }
         restart |= crate::sys::wants_restart(start);
         for aside in &plan.obsolete {

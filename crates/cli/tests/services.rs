@@ -25,6 +25,7 @@ label = "Installwerk test"
 description = "Does nothing"
 program = "service"
 args = ["--ignored", "--exact", "serve"]
+start = "START"
 
 [environment]
 variables = { INSTALLWERK_TEST = "{app}" }
@@ -135,8 +136,8 @@ fn services_come_and_go() {
     let runtimes = env::var_os("INSTALLWERK_RUNTIMES").expect("the runtimes are needed for this test");
     let dir = tempfile::tempdir().unwrap();
     fs::create_dir(dir.path().join("dist")).unwrap();
-    let build = |version: &str| {
-        let text = PROJECT.replace("VERSION", version);
+    let build = |version: &str, start: &str| {
+        let text = PROJECT.replace("VERSION", version).replace("START", start);
         fs::write(dir.path().join("installwerk.toml"), text).unwrap();
         // The service is a real program, so that it could be mistaken for an open one.
         let program = dir.path().join(format!("dist/service{EXE}"));
@@ -170,8 +171,9 @@ fn services_come_and_go() {
 
     assert!(!service_exists(), "left over from an earlier test");
     // The service keeps running while the next version is installed and while everything is removed.
-    for version in ["1.0", "2.0"] {
-        let (ok, text) = admin(build(version), &["--silent"]);
+    // The last version does not start it by itself any more, but it was running.
+    for (version, start) in [("1.0", "automatic"), ("2.0", "automatic"), ("3.0", "manual")] {
+        let (ok, text) = admin(build(version, start), &["--silent"]);
         assert!(ok, "{version}: {text}");
         assert!(service_runs(), "the service of version {version} runs");
     }
@@ -182,7 +184,7 @@ fn services_come_and_go() {
         _ => "/var/lib/installwerk".into(),
     };
     let record = fs::read_to_string(state.join(SERVICE).join("record.json")).unwrap();
-    assert!(record.contains("\"version\": \"2.0\""));
+    assert!(record.contains("\"version\": \"3.0\""));
     let (ok, text) = admin(state.join(SERVICE).join(format!("uninstall{EXE}")), &["--silent"]);
     assert!(ok, "{text}");
     assert!(!service_exists(), "the service is gone");

@@ -85,6 +85,11 @@ pub fn native_arch() -> installwerk_core::Arch {
     installwerk_core::Arch::compiled()
 }
 
+/// Services that run have nothing to wait for on these systems.
+pub fn is_service_awake(name: &str, everyone: bool) -> bool {
+    super::platform::is_service_running(name, everyone)
+}
+
 /// Integration according to the freedesktop specifications.
 pub fn integrate(setting: &Setting, read: &mut dyn FnMut(&Data) -> Result<Vec<u8>>) -> Result<Vec<Action>> {
     let m = setting.manifest;

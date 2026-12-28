@@ -31,6 +31,8 @@ pub enum Reason {
     System(String, String),
     /// Software of others could not be installed: its name and what went wrong.
     Software(String, Trouble),
+    /// A new version of the program could not be loaded.
+    Update(Trouble),
     /// A command of the project has explained in its own words why it failed.
     Command(String),
 }
@@ -64,14 +66,18 @@ impl fmt::Display for Reason {
             }
             Reason::System(needed, found) => write!(f, "{needed} is needed, but this is {found}"),
             Reason::Command(text) => f.write_str(text),
-            Reason::Software(name, trouble) => {
-                write!(f, "cannot install {name}: ")?;
-                match trouble {
-                    Trouble::Download => f.write_str("the download failed"),
-                    Trouble::Signature => f.write_str("the file is not genuine"),
-                    Trouble::Code(code) => write!(f, "its installer ended with {code}"),
-                }
-            }
+            Reason::Software(name, trouble) => write!(f, "cannot install {name}: {trouble}"),
+            Reason::Update(trouble) => write!(f, "no update: {trouble}"),
+        }
+    }
+}
+
+impl fmt::Display for Trouble {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Trouble::Download => f.write_str("the download failed"),
+            Trouble::Signature => f.write_str("the file is not genuine"),
+            Trouble::Code(code) => write!(f, "its installer ended with {code}"),
         }
     }
 }

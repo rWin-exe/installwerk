@@ -232,11 +232,24 @@ pub fn restore_service(name: &str, everyone: bool, _: &str) -> Result<()> {
     start_service(name, everyone)
 }
 
+/// Whether launchd knows the service. It may still wait until somebody needs it.
 pub fn is_service_running(name: &str, everyone: bool) -> bool {
     launchctl(&["print", &format!("{}/{name}", domain(everyone))]).unwrap_or(false)
 }
 
+/// Whether the program of the service runs.
+pub fn is_service_awake(name: &str, everyone: bool) -> bool {
+    let place = format!("{}/{name}", domain(everyone));
+    let output = std::process::Command::new("/bin/launchctl").args(["print", &place]).output();
+    output.is_ok_and(|o| String::from_utf8_lossy(&o.stdout).contains("state = running"))
+}
+
 pub fn start_service(name: &str, everyone: bool) -> Result<()> {
+    if is_service_running(name, everyone) {
+        let started = launchctl(&["kickstart", &format!("{}/{name}", domain(everyone))])?;
+        ensure!(started, "the service does not start");
+        return Ok(());
+    }
     let file = service_file(name, everyone);
     ensure!(
         launchctl(&["bootstrap", &domain(everyone), &file.to_string_lossy()])?,

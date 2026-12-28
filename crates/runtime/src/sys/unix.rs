@@ -378,6 +378,11 @@ pub fn fetch(url: &str, target: &Path, step: &mut dyn FnMut(u64, u64) -> Result<
         "2",
         "--connect-timeout",
         "20",
+        // A connection that has fallen silent is given up after a minute.
+        "--speed-limit",
+        "1",
+        "--speed-time",
+        "60",
     ]);
     curl.args(["--proto", allowed, "--proto-redir", allowed, "--output"]).arg(target).arg(url);
     let mut wget = Command::new("wget");
@@ -418,6 +423,12 @@ pub fn registry_text(_: &str, _: &str) -> Option<String> {
 /// The folder in which temporary files are created.
 pub fn private_base() -> PathBuf {
     std::env::temp_dir()
+}
+
+/// Creates a file that only the current user can read. Nothing may be at this place, not even a link.
+pub fn create_private_file(path: &Path) -> io::Result<File> {
+    use std::os::unix::fs::OpenOptionsExt;
+    File::options().write(true).create_new(true).mode(0o600).open(path)
 }
 
 /// Only the current user can enter this folder.

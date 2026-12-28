@@ -126,17 +126,20 @@ impl Layout<'_> {
 
     /// Description of a background service for systemd. `user` services only run while somebody is logged in.
     pub fn unit(&self, service: &Service, user: bool) -> Result<String> {
-        let args = service.args.iter().map(|a| (self.fill)(a));
-        let command: Vec<String> = std::iter::once((self.fill)(&service.target))
-            .chain(args)
-            .map(|part| {
-                Ok(format!("\"{}\"", part?.replace('\\', "\\\\").replace('"', "\\\"").replace('%', "%%")))
-            })
-            .collect::<Result<_>>()?;
+        let quote = |part: &str| {
+            let part =
+                part.replace('\\', "\\\\").replace('"', "\\\"").replace('\n', "\\n").replace('%', "%%");
+            format!("\"{part}\"")
+        };
+        let mut command = quote(&(self.fill)(&service.target)?);
+        for arg in &service.args {
+            // Behind the program, `$` stands for variables.
+            command.push_str(&format!(" {}", quote(&(self.fill)(arg)?.replace('$', "$$"))));
+        }
         Ok(format!(
-            "[Unit]\nDescription={}\n\n[Service]\nExecStart={}\nRestart=on-failure\n\n[Install]\nWantedBy={}\n",
-            service.label,
-            command.join(" "),
+            "[Unit]\nDescription={}\n\n[Service]\nExecStart={command}\nRestart=on-failure\n\n[Install]\nWantedBy={}\n",
+            // A backslash at the end would add the next line.
+            service.label.replace('\n', " ").replace('%', "%%").trim_end_matches('\\'),
             if user { "default.target" } else { "multi-user.target" }
         ))
     }
@@ -246,30 +249,46 @@ mod tests {
         assert_eq!(shell_quote("it's"), r"'it'\''s'");
     }
 
-    #[test]
-    fn services_for_freebsd_survive_the_shell() {
-        let service = Service {
+    fn service(label: &str, args: &[&str]) -> Service {
+        Service {
             name: "acme-sync".into(),
-            label: "It's Acme".into(),
+            label: label.into(),
             description: String::new(),
             target: "{app}/sync".into(),
-            args: vec!["--quiet".into(), "a b".into()],
+            args: args.iter().map(|a| a.to_string()).collect(),
             automatic: true,
             when: When::default(),
-        };
-        let m = Manifest::default();
-        let layout = Layout {
-            manifest: &m,
-            share: String::new(),
-            autostart: String::new(),
+        }
+    }
+
+    fn with_layout<T>(m: &Manifest, app: &str, use_it: impl FnOnce(&Layout) -> T) -> T {
+        use_it(&Layout {
+            manifest: m,
+            share: "/usr/share".into(),
+            autostart: "/etc/xdg/autostart".into(),
             desktop: None,
             icon: false,
             uninstaller: None,
             language: "en",
-            fill: &|t| Ok(t.replace("{app}", "/usr/local/lib/notes")),
+            fill: &|t| Ok(t.replace("{app}", app)),
             allows: &|_| true,
-        };
-        let script = layout.rc_script(&service).unwrap();
+        })
+    }
+
+    #[test]
+    fn services_for_systemd_get_exactly_their_arguments() {
+        let service = service("100 %\nAcme\\", &["$HOME", "50%", "a \"b\"", "c\\d", "two\nlines"]);
+        let unit = with_layout(&Manifest::default(), "/opt/$notes", |l| l.unit(&service, false)).unwrap();
+        assert!(unit.contains("Description=100 %% Acme\n"), "{unit}");
+        let command = r#"ExecStart="/opt/$notes/sync" "$$HOME" "50%%" "a \"b\"" "c\\d" "two\nlines""#;
+        assert!(unit.lines().any(|l| l == command), "{unit}");
+    }
+
+    #[test]
+    fn services_for_freebsd_survive_the_shell() {
+        let service = service("It's Acme", &["--quiet", "a b"]);
+        let m = Manifest::default();
+        let script = with_layout(&m, "/usr/local/lib/notes", |l| l.rc_script(&service)).unwrap();
         for line in [
             "# PROVIDE: acme_sync",
             r"desc='It'\''s Acme'",
@@ -304,18 +323,7 @@ mod tests {
             target: target(),
             when: always(),
         });
-        let layout = Layout {
-            manifest: &m,
-            share: "/usr/share".into(),
-            autostart: "/etc/xdg/autostart".into(),
-            desktop: None,
-            icon: false,
-            uninstaller: None,
-            language: "en",
-            fill: &|t| Ok(t.replace("{app}", "/opt/notes")),
-            allows: &|_| true,
-        };
-        let files = layout.files().unwrap();
+        let files = with_layout(&m, "/opt/notes", |l| l.files()).unwrap();
         let paths: Vec<_> = files.iter().map(|f| f.path.as_str()).collect();
         assert_eq!(
             paths,

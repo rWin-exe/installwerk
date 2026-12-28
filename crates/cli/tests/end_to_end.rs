@@ -52,6 +52,40 @@ fn questions_can_be_answered_beforehand() {
     assert!(wait_until_gone(&app) && wait_until_gone(&t.state()));
 }
 
+/// Finished installers only know English and what the builder has put into them.
+#[test]
+fn the_terminal_speaks_the_language_of_the_user() {
+    let t = Test::new("terminal");
+    t.write("dist/notes", "#!/bin/sh\n");
+    let args = if cfg!(windows) {
+        fs::copy("C:\\Windows\\System32\\cmd.exe", t.path("driver.exe")).unwrap();
+        "[\"/d\", \"/c\", \"exit 0\"]"
+    } else {
+        t.write("driver.exe", "#!/bin/sh\nexit 0\n");
+        "[]"
+    };
+    t.write(
+        "installwerk.toml",
+        &format!(
+            "[app]\nid = \"{}\"\nname = \"Terminal\"\nversion = \"1.0\"\n[[files]]\nfrom = \"dist\"\n\
+             [[software]]\nname = \"Driver\"\nfound = {{ command = \"installwerk-missing\" }}\n\
+             from = \"driver.exe\"\nargs = {args}\n",
+            t.id
+        ),
+    );
+    let setup = t.build("1.0");
+    let folder = t.path("app");
+    let options = ["--text", "--yes", "--language", "de", "--folder", folder.to_str().unwrap()];
+    let out = t.command(&setup, &options);
+    let text = String::from_utf8_lossy(&out.stdout);
+    assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+    for expected in ["Driver wird installiert…", "Terminal ist startklar"] {
+        assert!(text.contains(expected), "{expected} is missing in {text}");
+    }
+    let out = t.command(t.state().join(format!("uninstall{EXE}")), &["--text", "--yes"]);
+    assert!(String::from_utf8_lossy(&out.stdout).contains("Terminal wurde entfernt"), "{out:?}");
+}
+
 fn is_native(runtime: &Path) -> bool {
     let arch = if cfg!(target_arch = "aarch64") { "arm64" } else { "x64" };
     let name = runtime.file_stem().unwrap().to_string_lossy().into_owned();
@@ -101,6 +135,25 @@ fn from_folder_to_installer_and_back() {
     assert!(t.command(&installed, &["--version"]).status.success(), "the installed program runs");
     assert!(t.state().join("record.json").exists());
 
+    // Whoever only wants to look at something does not lose the program.
+    let uninstaller = t.state().join(format!("uninstall{EXE}"));
+    for (options, code) in [
+        (&["--dry-run"][..], 0),
+        (&["--dry-run", "--uninstall"], 0),
+        (&["--list"], 2),
+        (&["--verify"], 2),
+        (&["--licenses"], 2),
+        (&["--extract", "unpacked"], 2),
+        (&["--update", "--dry-run"], 2),
+        (&["--uninstall", "--verify"], 2),
+    ] {
+        assert_eq!(t.run(&uninstaller, &[&["--silent"], options].concat()), code, "{options:?}");
+        assert!(installed.is_file(), "{options:?}");
+    }
+    assert_eq!(t.run(&one, &["--silent", "--dry-run", "--uninstall"]), 0);
+    let plan = t.command(&uninstaller, &["--dry-run"]).stdout;
+    assert!(String::from_utf8_lossy(&plan).contains(&format!("delete   {}", installed.display())));
+
     // Second version, installed over the first one without naming the folder again.
     fs::remove_file(t.path("dist/data/old.txt")).unwrap();
     t.write("dist/data/shared.txt", "two");
@@ -112,7 +165,6 @@ fn from_folder_to_installer_and_back() {
     assert_eq!(t.run(&one, &["--silent"]), 5, "older versions are refused");
 
     // And away.
-    let uninstaller = t.state().join(format!("uninstall{EXE}"));
     assert_eq!(t.run(&uninstaller, &["--silent"]), 0);
     assert!(!app.exists(), "the program folder is gone");
     assert!(wait_until_gone(&t.state()), "the uninstaller is gone");

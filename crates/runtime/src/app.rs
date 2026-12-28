@@ -3,7 +3,11 @@
 use crate::{
     args::{Action, Args, HELP, Mode},
     elevate,
-    engine::{self, Failed, Installer, Observer, action::Setting, reason::Reason},
+    engine::{
+        self, Failed, Installer, Observer,
+        action::{Setting, is_shared},
+        reason::Reason,
+    },
     folders::Folders,
     gui::{self, NoWindow, Session},
     log::Log,
@@ -18,10 +22,11 @@ use installwerk_core::{
     container::Package,
     lang::{self, Language, Msg, size},
     manifest::Scope,
-    record::{Choices, RECORD_FILE, Record},
+    record::{Choices, Item, RECORD_FILE, Record},
 };
 use installwerk_ui::wizard::Outcome;
 use std::{
+    ffi::OsString,
     io::{IsTerminal, Write},
     path::{Path, PathBuf},
 };
@@ -44,10 +49,11 @@ pub mod code {
 pub fn main() -> u8 {
     sys::prepare_process();
     // Internal, see `elevate`.
-    let mut raw = std::env::args().skip(1);
-    if raw.next().as_deref() == Some("--engine") {
+    let mut raw = std::env::args_os().skip(1);
+    if raw.next().is_some_and(|first| first == "--engine") {
         let exe = std::env::current_exe().unwrap_or_default();
-        return elevate::serve(&raw.next().unwrap_or_default(), find_package(&exe).ok().flatten(), &exe);
+        let address = raw.next().unwrap_or_default().to_string_lossy().into_owned();
+        return elevate::serve(&address, find_package(&exe).ok().flatten(), &exe);
     }
     let args = match Args::parse(std::env::args_os().skip(1)) {
         Ok(args) => args,
@@ -57,7 +63,8 @@ pub fn main() -> u8 {
             return code::USAGE;
         }
     };
-    if args.mode != Mode::Auto || !matches!(args.action, Action::Install | Action::Uninstall) {
+    let has_window = matches!(args.action, Action::Install | Action::Uninstall) && !args.dry_run;
+    if args.mode != Mode::Auto || !has_window {
         sys::attach_console();
     }
     run(&args).unwrap_or_else(|e| {
@@ -110,8 +117,16 @@ fn run(args: &Args) -> Result<u8> {
                 println!("{} {}", package.manifest.app.name, package.manifest.app.version);
                 Ok(code::OK)
             }
+            Action::Update if args.dry_run => {
+                anyhow::bail!(Usage(
+                    "only the new installer knows what it would do; use --check-update".into()
+                ))
+            }
             Action::Update | Action::CheckUpdate | Action::OfferUpdate => update(args, package, &state),
-            _ => uninstall(args, package, exe, &state),
+            Action::Install | Action::Uninstall => uninstall(args, package, exe, &state),
+            Action::List | Action::Verify | Action::Extract(_) | Action::Licenses => {
+                anyhow::bail!(Usage("this is the uninstaller; only the installer can do that".into()))
+            }
         };
     }
     let manifest = &package.manifest;
@@ -142,7 +157,7 @@ fn run(args: &Args) -> Result<u8> {
         Action::CheckUpdate | Action::OfferUpdate => {
             anyhow::bail!(Usage("only the uninstaller on the computer looks for updates".into()))
         }
-        Action::DryRun | Action::Install | Action::Update => return install(args, package, exe),
+        Action::Install | Action::Update => return install(args, package, exe),
     }
     Ok(code::OK)
 }
@@ -260,6 +275,10 @@ pub fn language(args: &Args, offered: &[String], previous: Option<&Record>) -> S
         .unwrap_or_else(|| "en".into())
 }
 
+fn log_of(args: &Args, id: &str) -> Log {
+    args.log.clone().map_or_else(|| Log::of_program(id), Log::create)
+}
+
 struct Quiet;
 impl Observer for Quiet {}
 
@@ -282,7 +301,7 @@ fn install(args: &Args, package: Package, exe: PathBuf) -> Result<u8> {
     let manifest = &package.manifest;
     let previous = engine::installed(manifest)?;
     let choices = choices(args, manifest, previous.as_ref())?;
-    let log = Log::create(args.log.clone().unwrap_or_else(|| Log::default_path(&manifest.app.id)));
+    let log = log_of(args, &manifest.app.id);
     let save_answers = args.save_answers.clone();
     let at_once = args.action == Action::Update;
     let mut session =
@@ -290,7 +309,7 @@ fn install(args: &Args, package: Package, exe: PathBuf) -> Result<u8> {
     // The same file is started again with administrator rights later. Windows makes sure that nobody
     // exchanges it until then.
     let _guard = sys::protect(&session.exe);
-    if args.action == Action::DryRun {
+    if args.dry_run {
         session.save_answers(&session.choices)?;
         print_plan(&session)?;
         return Ok(code::OK);
@@ -311,7 +330,6 @@ fn install(args: &Args, package: Package, exe: PathBuf) -> Result<u8> {
             );
         }
     }
-    let line = Line::new(&session.choices.language);
     let quiet = args.mode == Mode::Silent;
     requirements::ensure_system(&session.package.manifest.requirements)?;
     if !quiet && !args.yes {
@@ -331,10 +349,10 @@ fn install(args: &Args, package: Package, exe: PathBuf) -> Result<u8> {
         let folder = PrivateFolder::new()?;
         let file = folder.0.join("answers.json");
         std::fs::write(&file, serde_json::to_vec(&session.choices)?)?;
-        let args = ["--yes".to_owned(), format!("--answers={}", file.display())];
-        return again_as_admin(&session.exe, &args);
+        return again_as_admin(&session.exe, args, ["--yes".into(), "--answers".into(), file.into()].into());
     }
     close_programs(&session)?;
+    let line = Line::new(Language::new(&session.choices.language, &session.package.manifest.texts));
     let observer: &dyn Observer = if quiet { &Quiet } else { &line };
     let installer =
         Installer { package: &session.package, runtime: &session.exe, observer, log: &session.log };
@@ -385,13 +403,37 @@ fn print_plan(session: &Session) -> Result<()> {
     Ok(())
 }
 
+/// What uninstalling would do, in the same order.
+fn print_removal(record: &Record, state: &Path, delete_settings: bool) {
+    let others = Record::others(state);
+    for item in record.items.iter().rev() {
+        match item {
+            Item::Keep(path) if !delete_settings => println!("keep     {}", path.display()),
+            Item::File(path) | Item::Keep(path) => println!("delete   {}", path.display()),
+            Item::Folder(path) => println!("delete   {} (if it is empty)", path.display()),
+            Item::Registry { key, name } => println!("delete   {key}\\{name}"),
+            Item::RegistryKey(key) => println!("delete   {key} (if it is empty)"),
+            Item::SearchPath { folder, .. } => println!("change   search path without {}", folder.display()),
+            Item::Line { .. } if is_shared(item, &others) => {}
+            Item::Line { file, text } => println!("change   {} without {text}", file.display()),
+            Item::Service { name, .. } => println!("delete   service {name}"),
+            Item::Undo(run) => println!("run      {} {}", run.program, run.args.join(" ")),
+        }
+    }
+    println!("Nothing was changed.");
+}
+
 fn uninstall(args: &Args, package: Package, exe: PathBuf, state: &Path) -> Result<u8> {
     let record = Record::load(state)?.context("the program is not installed")?;
+    if args.dry_run {
+        print_removal(&record, state, args.delete_settings);
+        return Ok(code::OK);
+    }
     let choices = Choices {
         language: language(args, &package.manifest.languages, Some(&record)),
         ..record.choices.clone()
     };
-    let log = Log::create(args.log.clone().unwrap_or_else(|| Log::default_path(&record.app.id)));
+    let log = log_of(args, &record.app.id);
     let mut session = Session {
         package,
         exe,
@@ -428,9 +470,9 @@ fn uninstall(args: &Args, package: Package, exe: PathBuf, state: &Path) -> Resul
         if quiet {
             return Err(Reason::NeedsAdmin.into());
         }
-        let mut again = vec!["--uninstall".to_owned(), "--yes".into()];
+        let mut again = vec!["--uninstall".into(), "--yes".into()];
         again.extend(delete_settings.then(|| "--delete-settings".into()));
-        return again_as_admin(&session.exe, &again);
+        return again_as_admin(&session.exe, args, again);
     }
     close_programs(&session)?;
     let left = engine::uninstall(state, delete_settings, &Quiet, &session.log)?;
@@ -448,7 +490,7 @@ fn uninstall(args: &Args, package: Package, exe: PathBuf, state: &Path) -> Resul
 fn update(args: &Args, package: Package, state: &Path) -> Result<u8> {
     let record = Record::load(state)?.context("the program is not installed")?;
     let language = language(args, &package.manifest.languages, Some(&record));
-    let log = Log::create(args.log.clone().unwrap_or_else(|| Log::default_path(&record.app.id)));
+    let log = log_of(args, &record.app.id);
     let personal = Folders::new(Scope::User, PathBuf::new()).state(&record.app.id);
     let mut memory = Memory::load(&personal);
     let mut found = None;
@@ -461,17 +503,17 @@ fn update(args: &Args, package: Package, state: &Path) -> Result<u8> {
             return Ok(if release.is_some() { code::UPDATE } else { code::OK });
         }
         Action::OfferUpdate => {
-            // Nobody has asked for this search, so nobody hears about its problems either.
             if !has_screen() || !memory.is_due() {
                 return Ok(code::OK);
             }
-            match update::search(&package.manifest, &record) {
-                Ok(Some(release)) if !memory.is_skipped(&release.version) => found = Some(release),
-                Ok(_) => return Ok(code::OK),
-                Err(e) => {
-                    log.write(format!("no answer about updates: {e:#}"));
-                    return Ok(code::OK);
-                }
+            // Nobody has asked for this search, so nobody hears about its problems either.
+            let Some(answer) = update::search_patiently(&package.manifest, &record, &log) else {
+                return Ok(code::OK);
+            };
+            memory.remember_search();
+            found = answer.filter(|release| !memory.is_skipped(&release.version));
+            if found.is_none() {
+                return Ok(code::OK);
             }
         }
         _ => {}
@@ -494,7 +536,6 @@ fn update(args: &Args, package: Package, state: &Path) -> Result<u8> {
         }
         return Ok(code::OK);
     };
-    let line = Line::new(&language);
     if !quiet {
         let values = [("name", app.name.as_str()), ("version", &release.version)];
         println!("{}\n\n{}\n", texts.fill(Msg::NewsTitle, &values), release.notes.get(&language));
@@ -502,6 +543,7 @@ fn update(args: &Args, package: Package, state: &Path) -> Result<u8> {
             return Ok(code::CANCELLED);
         }
     }
+    let line = Line::new(texts);
     let observer: &dyn Observer = if quiet { &Quiet } else { &line };
     let loaded = update::load(&package.manifest, &release, observer, &log)?;
     line.end();
@@ -524,12 +566,16 @@ fn close_programs(session: &Session) -> Result<()> {
     Ok(())
 }
 
-/// In the terminal, `sudo` asks for the password, or its smaller relative that some systems have instead.
-fn again_as_admin(exe: &Path, args: &[String]) -> Result<u8> {
+/// Starts this program once more with administrator rights. In the terminal, `sudo` asks for the password, or its
+/// smaller relative that some systems have instead. `orders` comes in addition to what `args` says about language and
+/// log.
+fn again_as_admin(exe: &Path, args: &Args, mut orders: Vec<OsString>) -> Result<u8> {
     if cfg!(windows) {
         return Err(Reason::NeedsAdmin.into());
     }
-    let start = |program: &str| std::process::Command::new(program).arg(exe).args(args).status();
+    orders.extend(args.language.iter().flat_map(|language| ["--language".into(), language.into()]));
+    orders.extend(args.log.iter().flat_map(|log| ["--log".into(), log.into()]));
+    let start = |program: &str| std::process::Command::new(program).arg(exe).args(&orders).status();
     let status = start("sudo").or_else(|_| start("doas")).map_err(|_| Reason::NeedsAdmin)?;
     Ok(status.code().and_then(|c| u8::try_from(c).ok()).unwrap_or(code::FAILED))
 }

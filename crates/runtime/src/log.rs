@@ -2,7 +2,7 @@
 
 use std::{
     fs::File,
-    io::Write,
+    io::{self, Write},
     path::{Path, PathBuf},
     sync::Mutex,
     time::{SystemTime, UNIX_EPOCH},
@@ -21,16 +21,34 @@ enum Target {
 }
 
 impl Log {
-    /// Starts a new log. A file that cannot be created is no reason to stop.
+    /// Starts a new log in this file. One that cannot be created is no reason to stop.
     pub fn create(path: PathBuf) -> Log {
-        let open = |path: &Path| {
-            path.parent().map(std::fs::create_dir_all).transpose().and_then(|_| File::create(path)).ok()
-        };
-        // The file may belong to another user of the computer; then this one gets a name of its own.
+        Log::start(path, &|path| {
+            path.parent().map(std::fs::create_dir_all).transpose()?;
+            File::create(path)
+        })
+    }
+
+    /// Starts a new log at the usual place: one per program in the folder for temporary files. Administrators use a
+    /// folder where nobody else can prepare anything.
+    pub fn of_program(id: &str) -> Log {
+        let shared = Path::new(if cfg!(target_os = "macos") { "/Library/Logs" } else { "/var/log" });
+        let admin = cfg!(unix) && crate::sys::is_admin() && shared.is_dir();
+        let folder = if admin { shared.to_owned() } else { std::env::temp_dir() };
+        // Everybody can create files in the folder for temporary files, for example a link to something that belongs
+        // to this user. So the old log goes, and only a new file will do.
+        Log::start(folder.join(format!("{id}-setup.log")), &|path| {
+            let _ = std::fs::remove_file(path);
+            crate::sys::create_private_file(path)
+        })
+    }
+
+    /// The file may belong to another user of the computer; then this one gets a name of its own.
+    fn start(path: PathBuf, open: &dyn Fn(&Path) -> io::Result<File>) -> Log {
         let own = path.with_extension(format!("{}.log", std::process::id()));
         let (path, file) = match open(&path) {
-            Some(file) => (path, Some(file)),
-            None => (own.clone(), open(&own)),
+            Ok(file) => (path, Some(file)),
+            Err(_) => (own.clone(), open(&own).ok()),
         };
         Log { path, target: Mutex::new(file.map_or(Target::Nowhere, Target::File)) }
     }
@@ -38,18 +56,6 @@ impl Log {
     /// A log that another process writes.
     pub fn remote(send: impl Fn(&str) + Send + 'static) -> Log {
         Log { path: PathBuf::new(), target: Mutex::new(Target::Remote(Box::new(send))) }
-    }
-
-    /// The usual place: one log per program in the folder for temporary files. Administrators use a folder
-    /// where nobody else can prepare anything.
-    pub fn default_path(id: &str) -> PathBuf {
-        let shared = if cfg!(target_os = "macos") { "/Library/Logs" } else { "/var/log" };
-        let folder = if cfg!(unix) && crate::sys::is_admin() && Path::new(shared).is_dir() {
-            PathBuf::from(shared)
-        } else {
-            std::env::temp_dir()
-        };
-        folder.join(format!("{id}-setup.log"))
     }
 
     pub fn path(&self) -> &Path {
@@ -88,6 +94,26 @@ pub fn timestamp(time: SystemTime) -> String {
 mod tests {
     use super::*;
     use std::time::Duration;
+
+    #[cfg(unix)]
+    #[test]
+    fn nobody_can_redirect_the_log_or_read_it() {
+        use std::os::unix::fs::{MetadataExt, symlink};
+        let dir = tempfile::tempdir().unwrap();
+        let precious = dir.path().join("precious");
+        std::fs::write(&precious, "mine").unwrap();
+        let id = format!("installwerk-test-log-{}", std::process::id());
+        let usual = Log::of_program(&id).path().to_owned();
+        assert!(usual.ends_with(format!("{id}-setup.log")), "the old log is replaced");
+        std::fs::remove_file(&usual).unwrap();
+        symlink(&precious, &usual).unwrap();
+        let log = Log::of_program(&id);
+        log.write("hello");
+        assert_eq!(std::fs::read_to_string(&precious).unwrap(), "mine");
+        assert!(std::fs::read_to_string(log.path()).unwrap().ends_with("hello\n"));
+        assert_eq!(log.path().metadata().unwrap().mode() & 0o777, 0o600);
+        std::fs::remove_file(log.path()).unwrap();
+    }
 
     #[test]
     fn timestamps_are_correct() {
