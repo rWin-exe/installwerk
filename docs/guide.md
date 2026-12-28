@@ -54,11 +54,11 @@ suggestions and explanations if the first line of the file is
 #:schema https://raw.githubusercontent.com/rWin-exe/installwerk/main/schema/installwerk.schema.json
 ```
 
-Shell completion and a manual page for `installwerk` itself are one command away:
+Your shell can complete the commands of `installwerk`, and there is a manual page about all of them:
 
 ```sh
-installwerk completions bash
-installwerk man > installwerk.1
+installwerk completions bash > ~/.local/share/bash-completion/completions/installwerk
+installwerk man > installwerk.1 && man ./installwerk.1
 ```
 
 ## For several systems

@@ -2,20 +2,40 @@
 
 All notable changes are listed here. The project follows [Semantic Versioning](https://semver.org).
 
-## Unreleased
+## 1.3.1 – 28 December 2026
 
+- Installwerk looks for new versions of itself once a day and offers them in a window. Nothing is installed without
+  asking, and people can switch it off when they install Installwerk. Packages are still updated by their package
+  manager. Whoever has an older version installs this one by hand.
+- Several programs can be installed at the same moment. Before, most of the installers failed if they needed the same
+  new folder, for example the one for menu entries of a fresh account, and in rare cases also because another one was
+  just ending.
 - What commands with `on = "install"` have done is taken back when uninstalling, even after upgrades and repairs.
   Before, the first upgrade or repair forgot about it.
 - Commands with `on = "upgrade"` no longer run for a repair. A component or an option that is chosen later counts as a
   new installation for its commands.
 - Packages for Linux and FreeBSD respect `on` as well. Before, these commands ran every time.
-- Projects whose file types or links have no application bundle on macOS can be built again; there is only a hint. Signed
-  applications that already contain them no longer get a warning.
-- The project only warns about file names that are really the same. Files with different endings are no problem.
-- A part of a project with updates can be built alone, for example packages for Alpine Linux in a second step. Without
-  that, the release workflow failed as soon as the secret `INSTALLWERK_KEY` was set.
+- Whoever has waited for another installation of the same program always has a journal of its own, so that everything
+  can be undone after a power failure.
 - On Linux, macOS and FreeBSD, installers of required software also start if another program is being started at the same
   moment.
+- Projects whose file types or links have no application bundle on macOS can be built again; there is only a hint. Signed
+  applications that already contain them no longer get a warning.
+- On macOS, file types and links that depend on a component or an option are left out with a hint, unless the whole
+  application depends on the same choice. Before, people got them no matter what they had chosen.
+- The project only warns about file names that are really the same. Files with different endings are no problem.
+- The project no longer warns about an unused component that only matters for another system.
+- The Studio is completely available in Spanish. Before, more than half of the texts were still in English.
+- In the Studio, the form of a project with commands no longer covers the preview. Alternatives that need more space
+  than there is are shown as a list.
+- `installwerk man` prints a single page about all commands. Before, it referred to pages that do not exist. Like
+  `installwerk completions`, it no longer fails if only the beginning of the output is read.
+- A part of a project with updates can be built alone, for example packages for Alpine Linux in a second step. Without
+  that, the release workflow failed as soon as the secret `INSTALLWERK_KEY` was set.
+- `zbus`, which the Studio and the installers for Linux use for screen readers, is updated to 5.19.1 because of
+  [RUSTSEC-2026-0724](https://rustsec.org/advisories/RUSTSEC-2026-0724). They no longer contain `skrifa` twice.
+- The release workflow only has the secret `INSTALLWERK_KEY` after everything is compiled, so no dependency can read it
+  at that point.
 
 ## 1.3.0 – 27 December 2026
 

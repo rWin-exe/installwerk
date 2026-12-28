@@ -20,7 +20,7 @@ cargo clippy --workspace --all-targets --all-features -- -D warnings
 ```
 
 Continuous integration also runs `cargo deny check` (with `cargo-deny`) to look for security advisories,
-licence problems, duplicate crates and unknown sources.
+licence problems and unknown sources.
 
 If your change is about packages or FreeBSD, two scripts try the result on the real system. The first one needs Docker,
 the second one QEMU; it starts FreeBSD in a virtual machine.
@@ -50,6 +50,13 @@ in all languages into `target/languages`, where texts that are too long are easy
 
 ```sh
 cargo test -p installwerk-ui --test wizard -- --ignored every_language
+```
+
+The Studio has files of its own in `crates/studio/lang`, and the languages are listed in `crates/studio/src/lang.rs`. A
+new language needs all texts. This prints those that are still missing:
+
+```sh
+LIST_TEXTS=1 cargo test -p installwerk-studio --lib every_text -- --nocapture
 ```
 
 ## Conduct

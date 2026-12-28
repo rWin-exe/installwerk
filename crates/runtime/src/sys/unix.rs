@@ -8,10 +8,11 @@ use installwerk_core::{
 };
 use std::{
     ffi::{CStr, CString, OsStr},
+    fs::{File, Metadata},
     io,
     os::unix::{
         ffi::OsStrExt,
-        fs::{DirBuilderExt, PermissionsExt},
+        fs::{DirBuilderExt, MetadataExt, PermissionsExt},
         net::{UnixListener, UnixStream},
     },
     path::{Path, PathBuf},
@@ -108,6 +109,15 @@ pub fn discard_program(path: &Path) -> io::Result<()> {
 }
 
 pub fn clean_discarded(_: &Path) {}
+
+/// Whether an open file is still the one at this place, and not a deleted or replaced one.
+pub fn is_at(file: &File, path: &Path) -> bool {
+    let place = |about: Metadata| (about.dev(), about.ino());
+    match (file.metadata(), path.metadata()) {
+        (Ok(open), Ok(there)) => place(open) == place(there),
+        _ => false,
+    }
+}
 
 /// Whether this process may create something in a folder.
 pub fn is_writable(folder: &Path) -> bool {

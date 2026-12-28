@@ -54,11 +54,11 @@ zeigen Vorschläge und Erklärungen, wenn die erste Zeile der Datei so lautet:
 #:schema https://raw.githubusercontent.com/rWin-exe/installwerk/main/schema/installwerk.schema.json
 ```
 
-Vervollständigung für die Shell und eine Handbuchseite für `installwerk` selbst sind einen Befehl entfernt:
+Deine Shell kann die Befehle von `installwerk` vervollständigen, und es gibt eine Handbuchseite zu allen:
 
 ```sh
-installwerk completions bash
-installwerk man > installwerk.1
+installwerk completions bash > ~/.local/share/bash-completion/completions/installwerk
+installwerk man > installwerk.1 && man ./installwerk.1
 ```
 
 ## Für mehrere Systeme

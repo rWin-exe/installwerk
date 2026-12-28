@@ -43,11 +43,5 @@ package "Alpine Linux" "$name-r0.x86_64.apk" "$name-r0.aarch64.apk" \
   '`sudo apk add --allow-untrusted ./installwerk-*.apk`'
 package "FreeBSD" "$name-freebsd-x64.pkg" "$name-freebsd-arm64.pkg" 'as `root`: `pkg install ./installwerk-*.pkg`'
 
-# The section of this version. The page shows line breaks as they are, so wrapped lines get joined.
-awk -v version="$version" '
-  /^## / { wanted = ($2 == version); next }
-  !wanted { next }
-  /^  [^ ]/ { sub(/^ +/, ""); line = line " " $0; next }
-  { if (started) print line; line = $0; started = 1 }
-  END { if (started) print line }
-' CHANGELOG.md
+# The page shows line breaks as they are, so every change has to be in one line.
+sh "$(dirname "$0")/changes.sh" "$version"

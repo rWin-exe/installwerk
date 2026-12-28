@@ -7,7 +7,11 @@ use installwerk_studio::{
 };
 use installwerk_testing::Person;
 use installwerk_ui::{
-    egui::{Key, Modifiers, Theme, accesskit::Live, vec2},
+    egui::{
+        Key, Modifiers, Theme,
+        accesskit::{Live, Rect, Role},
+        vec2,
+    },
     offscreen::Offscreen,
     shell::View,
 };
@@ -25,6 +29,10 @@ struct Desk {
 impl Desk {
     /// Starts the Studio with a project or, without any text, on its start page.
     fn new(text: Option<&str>) -> Desk {
+        Desk::speaking("en", text)
+    }
+
+    fn speaking(language: &str, text: Option<&str>) -> Desk {
         let dir = tempfile::tempdir().unwrap();
         for (name, contents) in [
             ("dist/notes", "#!/bin/sh\n"),
@@ -42,7 +50,7 @@ impl Desk {
         }
         let screen = Offscreen::new(vec2(1320.0, 2600.0), 1.0, Theme::Light);
         let mut preferences = Preferences::default();
-        (preferences.language, preferences.look) = (Some("en".into()), Look::Light);
+        (preferences.language, preferences.look) = (Some(language.into()), Look::Light);
         let studio = Studio::new(&screen.ctx, preferences, None, text.map(|_| file.as_path()));
         let mut desk = Desk { dir, person: Person::new(screen, studio) };
         desk.think();
@@ -356,4 +364,117 @@ fn a_missing_file_is_reported_on_the_start_page() {
     let mut person = Person::new(screen, studio);
     person.look();
     assert!(person.view.editor().is_none());
+}
+
+/// One entry of every kind, and every setting with several alternatives next to each other.
+const EVERYTHING: &str = "\
+[app]
+id = \"acme.notes\"
+name = \"Notes\"
+version = \"1.0\"
+publisher = \"Acme\"
+main = \"notes\"
+
+[install]
+scope = \"machine\"
+
+[[files]]
+from = \"dist\"
+
+[[components]]
+id = \"program\"
+name = \"Program\"
+
+[[options]]
+id = \"extra\"
+label = \"Extra\"
+
+[[shortcuts.extra]]
+name = \"Help\"
+target = \"readme.txt\"
+
+[[file_types]]
+extension = \"note\"
+name = \"Note\"
+
+[[links]]
+scheme = \"acme\"
+
+[environment]
+commands = [\"notes\"]
+variables = { ACME = \"x\" }
+
+[[registry]]
+key = \"Software\\\\Acme\"
+value = 1
+
+[[services]]
+name = \"acme-sync\"
+program = \"notes\"
+
+[[commands]]
+run = \"notes\"
+on = \"install\"
+undo = { run = \"notes\" }
+
+[requirements]
+memory = 4
+
+[[software]]
+name = \"Driver\"
+found = { command = \"driver\" }
+url = \"https://acme.example/driver\"
+sha256 = \"0000000000000000000000000000000000000000000000000000000000000000\"
+
+[[pages]]
+title = \"Server\"
+
+[[pages.fields]]
+id = \"port\"
+label = \"Port\"
+type = \"number\"
+
+[build]
+targets = [\"windows-x64\", \"linux-x64\"]
+
+[publish]
+url = \"https://acme.example\"
+updates = \"manual\"
+";
+
+/// Texts have different lengths in every language, and the preview begins right next to the form.
+#[test]
+fn nothing_is_wider_than_the_form() {
+    let areas =
+        [Area::App, Area::Files, Area::Installation, Area::Integration, Area::Appearance, Area::Build];
+    let mut wide = Vec::new();
+    for (language, preview) in
+        [("en", "Page of the preview"), ("de", "Seite der Vorschau"), ("es", "Página de la vista previa")]
+    {
+        let mut desk = Desk::speaking(language, Some(EVERYTHING));
+        // The usual width, and one that only just leaves room for the preview.
+        for (width, area) in [1320.0, 1080.0].into_iter().flat_map(|w| areas.map(|a| (w, a))) {
+            desk.person.screen.resize(vec2(width, 5000.0), 1.0);
+            desk.person.view.editor().unwrap().show_area(area);
+            desk.think();
+            // The margins on both sides of the line between the form and the preview.
+            let edge = desk.person.find_control(preview).unwrap().bounds().unwrap().x0 - 18.0 - 28.0;
+            for node in &desk.person.nodes {
+                // A long text scrolls inside its field.
+                if node.role() == Role::TextRun {
+                    continue;
+                }
+                let name = node.label().or(node.value()).unwrap_or_default();
+                // The bar at the top belongs to both sides.
+                let across = |b: &Rect| b.y0 > 60.0 && b.x0 < edge && b.x1 > edge + 0.5;
+                if let Some(place) = node.bounds().filter(|b| !name.is_empty() && across(b)) {
+                    wide.push(format!(
+                        "{language} {width} {area:?}: \"{name}\" to {:.0}, not {edge:.0}",
+                        place.x1
+                    ));
+                }
+            }
+        }
+    }
+    assert!(wide.is_empty(), "{wide:#?}");
 }

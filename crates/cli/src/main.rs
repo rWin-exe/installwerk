@@ -2,6 +2,7 @@
 
 use anyhow::{Context, Result, bail};
 use clap::{CommandFactory, Parser, Subcommand};
+use clap_mangen::Man;
 use installwerk_builder::{
     Diagnostic, Loaded, Severity,
     build::{self, Runtimes},
@@ -138,17 +139,46 @@ fn run(args: Args) -> Result<bool> {
             Ok(true)
         }
         Command::Completions { shell } => {
-            let mut command = Args::command();
-            let name = command.get_name().to_owned();
-            clap_complete::generate(shell, &mut command, name, &mut std::io::stdout());
+            let mut script = Vec::new();
+            clap_complete::generate(shell, &mut Args::command(), "installwerk", &mut script);
+            let _ = std::io::stdout().write_all(&script);
             Ok(true)
         }
         Command::Man => {
-            let mut out = std::io::stdout();
-            clap_mangen::Man::new(Args::command()).render(&mut out)?;
+            let _ = std::io::stdout().write_all(manual()?.as_bytes());
             Ok(true)
         }
     }
+}
+
+/// A single page about all commands. On its own, the library would refer to a page for each of them.
+fn manual() -> Result<String> {
+    let text = |write: &dyn Fn(&mut dyn Write) -> std::io::Result<()>| -> Result<String> {
+        let mut out = Vec::new();
+        write(&mut out)?;
+        // Every part begins with the same two lines about apostrophes.
+        let text = String::from_utf8(out)?;
+        let lines = text.lines().filter(|l| !l.starts_with(".ie ") && !l.starts_with(".el "));
+        Ok(lines.map(|line| format!("{line}\n")).collect())
+    };
+    // The same option in every command would only be in the way.
+    let mut all = Args::command().mut_subcommands(|command| command.disable_help_flag(true));
+    all.build();
+    let page = Man::new(all.clone());
+    let mut out = String::from(".ie \\n(.g .ds Aq \\(aq\n.el .ds Aq '\n");
+    out += &text(&|w| page.render_title(w))?;
+    out += &text(&|w| page.render_name_section(w))?;
+    out += &text(&|w| page.render_synopsis_section(w))?;
+    out += &text(&|w| page.render_options_section(w))?;
+    out += ".SH COMMANDS\n";
+    for command in all.get_subcommands() {
+        let page = Man::new(command.clone());
+        let heading = format!(".SS {}\n", command.get_bin_name().unwrap_or_else(|| command.get_name()));
+        out += &text(&|w| page.render_synopsis_section(w))?.replace(".SH SYNOPSIS\n", &heading);
+        out += &text(&|w| page.render_description_section(w))?.replace(".SH DESCRIPTION\n", ".PP\n");
+        out += &text(&|w| page.render_options_section(w))?.replace(".SH OPTIONS\n", "");
+    }
+    Ok(out)
 }
 
 fn new(folder: Option<String>, yes: bool, force: bool) -> Result<bool> {

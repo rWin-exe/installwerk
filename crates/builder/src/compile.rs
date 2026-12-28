@@ -886,7 +886,7 @@ impl Compiler<'_> {
             let mime = t.mime.clone().unwrap_or_else(|| {
                 format!("application/x-{}-{extension}", some(slug(&project.app.name), "file"))
             });
-            let Some(target) = self.opener(m, &t.open_with, &main, &field) else { continue };
+            let Some(target) = self.opener(m, &t.open_with, &main, &when, &field) else { continue };
             m.file_types.push(manifest::FileType { extension, name: t.name.clone(), mime, target, when });
         }
         for (i, l) in project.links.iter().enumerate() {
@@ -914,7 +914,7 @@ impl Compiler<'_> {
                     .help(say!("choose a name of your own, for example \"acme-notes\"")),
                 );
             }
-            let Some(target) = self.opener(m, &l.open_with, &main, &field) else { continue };
+            let Some(target) = self.opener(m, &l.open_with, &main, &when, &field) else { continue };
             m.url_schemes.push(manifest::UrlScheme { scheme, target, when });
         }
         for (i, command) in project.environment.commands.iter().enumerate() {
@@ -1156,10 +1156,11 @@ impl Compiler<'_> {
         m: &Manifest,
         own: &Option<PerSystem>,
         main: &Option<String>,
+        when: &When,
         field: &str,
     ) -> Option<String> {
         if self.target.os == Os::Macos {
-            return self.bundle(m, own, main, field);
+            return self.bundle(m, own, main, when, field);
         }
         if let Some(own) = own {
             return self.program(m, own, &format!("{field}.open_with"));
@@ -1181,20 +1182,39 @@ impl Compiler<'_> {
         m: &Manifest,
         own: &Option<PerSystem>,
         main: &Option<String>,
+        when: &When,
         field: &str,
     ) -> Option<String> {
         let count = self.messages.len();
         let program = own.as_ref().map_or_else(|| main.clone(), |own| self.program(m, own, field));
         self.messages.truncate(count);
-        let bundle = program.filter(|p| application_bundle(p).is_some());
-        if bundle.is_none() {
+        let Some((program, bundle)) = program.and_then(|p| application_bundle(&p).map(|bundle| (p, bundle)))
+        else {
             self.messages.push(
                 Diagnostic::hint(field, say!("on macOS this needs an application bundle"))
                     .help(say!("set the main program or open_with to the .app bundle"))
                     .notation(say!("add only = [\"windows\", \"linux\"] if they are not meant for macOS")),
             );
+            return None;
+        };
+        // Everybody gets the same application, unless all of it depends on the same choice.
+        let info = format!("{bundle}/Contents/Info.plist");
+        let application = m.entries.iter().find(|e| e.path.eq_ignore_ascii_case(&info)).map(|e| &e.when);
+        let required = |id: &String| self.loaded.project.components.iter().any(|c| c.required && c.id == *id);
+        let by_choice = application.is_some_and(|its| {
+            let component = when.component.as_ref().filter(|id| !required(id));
+            component.is_some() && component != its.component.as_ref()
+                || when.option.is_some() && when.option != its.option
+        });
+        if by_choice {
+            self.messages.push(
+                Diagnostic::hint(field, say!("on macOS this cannot depend on a choice"))
+                    .help(say!("the application is the same for everybody, and so is what it opens"))
+                    .notation(say!("leave out component and option, or add only = [\"windows\", \"linux\"]")),
+            );
+            return None;
         }
-        bundle
+        Some(program)
     }
 
     /// A program of the project or, if there is none of that name, one of the system.
@@ -1302,10 +1322,20 @@ impl Compiler<'_> {
         };
         let components: BTreeSet<String> = whens().filter_map(|w| w.component.clone()).collect();
         let options: BTreeSet<String> = whens().filter_map(|w| w.option.clone()).collect();
-        for (i, c) in self.loaded.project.components.iter().enumerate() {
-            // A files section may still be wrong or meant for another system; it still names the component.
-            let named = self.loaded.project.files.iter().any(|f| f.component.as_ref() == Some(&c.id));
-            if !components.contains(&c.id) && !named && !c.id.is_empty() {
+        // Entries may be wrong or meant for another system; they still name the component.
+        let p = &self.loaded.project;
+        let mut named: Vec<&Option<String>> = p.files.iter().map(|e| &e.component).collect();
+        named.extend(p.shortcuts.extra.iter().map(|e| &e.component));
+        named.extend(p.file_types.iter().map(|e| &e.component));
+        named.extend(p.links.iter().map(|e| &e.component));
+        named.extend(p.registry.iter().map(|e| &e.component));
+        named.extend(p.services.iter().map(|e| &e.component));
+        named.extend(p.commands.iter().map(|e| &e.component));
+        named.extend(p.software.iter().map(|e| &e.component));
+        named.extend(p.pages.iter().map(|e| &e.component));
+        let named: BTreeSet<&String> = named.into_iter().flatten().collect();
+        for (i, c) in p.components.iter().enumerate() {
+            if !named.contains(&c.id) && !c.id.is_empty() {
                 self.messages.push(
                     Diagnostic::warning(
                         format!("components[{i}]"),
@@ -1566,6 +1596,17 @@ mod tests {
         let compiled = compiled.unwrap_or_else(|| panic!("{messages:?}"));
         assert!(messages.iter().all(|m| m.severity != Severity::Warning), "{messages:?}");
         assert!(compiled.manifest.components.iter().any(|c| c.id == "service"));
+        // Some entries are only meant for other systems.
+        for entry in [
+            "[[registry]]\nkey = \"Software\\\\Acme\"\nvalue = 1\n",
+            "[[links]]\nscheme = \"acme\"\nonly = \"windows\"\n",
+        ] {
+            let toml = format!(
+                "{APP}main = \"notes\"\n[[files]]\nfrom = \"dist\"\n[[components]]\nid = \"extra\"\nname = \"Extra\"\n\
+                 {entry}component = \"extra\"\n"
+            );
+            assert_eq!(run(&["dist/notes"], &toml, "linux").1, [], "{toml}");
+        }
         let unused = format!(
             "{APP}main = \"notes\"\n[[files]]\nfrom = \"dist\"\n[[components]]\nid = \"unused\"\nname = \"Unused\"\n"
         );
@@ -1696,6 +1737,40 @@ mod tests {
                 assert!(compiled.is_some(), "{toml}\n{messages:?}");
                 assert!(messages.iter().any(|m| m.message.to_string().contains(expected)), "{messages:?}");
             }
+        }
+    }
+
+    #[test]
+    fn choices_of_people_cannot_change_an_application_for_macos() {
+        let option = "[[options]]\nid = \"open\"\nlabel = \"Open notes\"\n";
+        let part = |more: &str| format!("[[components]]\nid = \"notes\"\nname = \"Notes\"\n{more}");
+        for (more, on_files, on_type, expected) in [
+            (option.to_owned(), "", "option = \"open\"\n", false),
+            (part(""), "", "component = \"notes\"\n", false),
+            // The whole application depends on the same choice, or nobody can choose anything.
+            (part(""), "component = \"notes\"\n", "component = \"notes\"\n", true),
+            (part("required = true\n"), "", "component = \"notes\"\n", true),
+            (part(""), "component = \"notes\"\n", "", true),
+        ] {
+            let dir = tempfile::tempdir().unwrap();
+            fs::create_dir_all(dir.path().join("dist/Notes.app/Contents")).unwrap();
+            fs::write(dir.path().join("dist/Notes.app/Contents/Info.plist"), "<plist><dict/></plist>")
+                .unwrap();
+            let toml = format!(
+                "{APP}main = \"Notes.app\"\n[[files]]\nfrom = \"dist\"\n{on_files}{more}\
+                 [[file_types]]\nextension = \"note\"\nname = \"Note\"\n{on_type}[[links]]\nscheme = \"acme\"\n{on_type}"
+            );
+            let loaded = Loaded::from_text(&dir.path().join("installwerk.toml"), toml.clone()).unwrap();
+            let (compiled, messages) = compile(&loaded, "macos".parse().unwrap());
+            let compiled = compiled.unwrap_or_else(|| panic!("{toml}\n{messages:?}"));
+            let hints =
+                messages.iter().filter(|m| m.message.to_string().contains("cannot depend on a choice"));
+            assert_eq!(hints.count(), if expected { 0 } else { 2 }, "{toml}\n{messages:?}");
+            let changed =
+                compiled.groups.iter().flatten().any(|(_, s)| matches!(s.content, Content::Bytes(_)));
+            assert_eq!(changed, expected, "{toml}");
+            // Nobody is asked about something that makes no difference.
+            assert!(compiled.manifest.options.iter().all(|o| o.id != "open"), "{toml}");
         }
     }
 

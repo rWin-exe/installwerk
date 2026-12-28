@@ -81,29 +81,34 @@ impl Journal {
     /// Opens the journal of an installation and makes sure that nobody else is working on it. If the last
     /// run was interrupted, its changes are undone first.
     pub fn open(state: &Path, log: &Log) -> Result<Journal> {
-        let mut new_folders: Vec<PathBuf> =
-            state.ancestors().skip(1).take_while(|p| !p.exists()).map(Path::to_owned).collect();
-        new_folders.reverse();
-        fs::create_dir_all(state).with_context(|| format!("cannot create {}", state.display()))?;
-        if let Some(shared) = state.parent() {
-            sys::clean_discarded(shared);
-        }
         let path = state.join(NAME);
-        let mut file = File::options()
-            .create(true)
-            .truncate(false)
-            .read(true)
-            .write(true)
-            .open(&path)
-            .with_context(|| format!("cannot write {}", path.display()))?;
-        // A program that is just being started has copies of all open files for a moment, and with them the
-        // lock. Only whoever keeps it for longer is another installation.
+        let mut new_folders = Vec::new();
         let start = Instant::now();
-        while file.try_lock().is_err() {
-            if start.elapsed() > PATIENCE {
-                bail!("another installation of this program is still running");
+        let mut file = loop {
+            let missing = state.ancestors().skip(1).take_while(|p| !p.exists()).map(Path::to_owned);
+            let missing: Vec<PathBuf> = missing.collect();
+            if missing.len() > new_folders.len() {
+                new_folders = missing;
+            }
+            let too_late = start.elapsed() > PATIENCE;
+            match create(state, &path) {
+                // Whoever had the lock before may have deleted this journal at the end.
+                Ok(file) if file.try_lock().is_ok() => {
+                    if too_late || sys::is_at(&file, &path) {
+                        break file;
+                    }
+                }
+                // A program that is just being started has copies of all open files for a moment, and with them the
+                // lock. Only whoever keeps it for longer is another installation.
+                Ok(_) if too_late => bail!("another installation of this program is still running"),
+                Err(e) if too_late || !has_vanished(&e) => return Err(e),
+                _ => {}
             }
             thread::sleep(Duration::from_millis(10));
+        };
+        new_folders.reverse();
+        if let Some(shared) = state.parent() {
+            sys::clean_discarded(shared);
         }
         let mut text = String::new();
         io::Read::read_to_string(&mut file, &mut text).context("cannot read the journal")?;
@@ -186,8 +191,9 @@ impl Journal {
     /// Deletes the journal and the folders that were only created for it.
     pub fn remove(self) -> Result<()> {
         let Journal { file, path, new_folders, .. } = self;
-        drop(file);
+        // Without the lock, this could already be the journal of somebody else.
         remove_file(&path).with_context(|| format!("cannot delete {}", path.display()))?;
+        drop(file);
         let state = path.parent().into_iter();
         let shared = path.parent().and_then(Path::parent).into_iter();
         for folder in state.chain(shared).chain(new_folders.iter().rev().map(PathBuf::as_path)) {
@@ -196,6 +202,22 @@ impl Journal {
         }
         Ok(())
     }
+}
+
+/// Opens the journal of the last run or creates a new one.
+fn create(state: &Path, path: &Path) -> Result<File> {
+    fs::create_dir_all(state).with_context(|| format!("cannot create {}", state.display()))?;
+    let mut options = File::options();
+    options.create(true).truncate(false).read(true).write(true);
+    options.open(path).with_context(|| format!("cannot write {}", path.display()))
+}
+
+/// Whether a folder may have disappeared while something was created in it: installers that end at the same moment
+/// delete the folders that they leave empty. macOS calls such a folder invalid.
+fn has_vanished(error: &anyhow::Error) -> bool {
+    use io::ErrorKind::{AlreadyExists, InvalidInput, NotFound};
+    let error = error.downcast_ref::<io::Error>();
+    error.is_some_and(|e| sys::may_pass(e) || matches!(e.kind(), NotFound | AlreadyExists | InvalidInput))
 }
 
 fn undo(change: &Change, log: &Log) -> Result<()> {
