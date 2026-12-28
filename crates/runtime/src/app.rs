@@ -378,8 +378,8 @@ fn print_plan(session: &Session) -> Result<()> {
     for link in &plan.links {
         println!("link     {} -> {}", link.path.display(), link.target);
     }
-    for path in &plan.obsolete {
-        println!("delete   {}", path.display());
+    for aside in plan.in_the_way.iter().chain(&plan.obsolete) {
+        println!("delete   {}", aside.path.display());
     }
     println!("{} to write, {} files unchanged. Nothing was changed.", size(plan.bytes, "en"), plan.unchanged);
     Ok(())
@@ -433,7 +433,7 @@ fn uninstall(args: &Args, package: Package, exe: PathBuf, state: &Path) -> Resul
         return again_as_admin(&session.exe, &again);
     }
     close_programs(&session)?;
-    let left = engine::uninstall(record, state, delete_settings, &Quiet, &session.log)?;
+    let left = engine::uninstall(state, delete_settings, &Quiet, &session.log)?;
     for path in &left {
         eprintln!("not deleted: {}", path.display());
     }

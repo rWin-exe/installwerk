@@ -279,15 +279,33 @@ pub fn clean_discarded(shared: &Path) {
 
 /// Whether an open file is still the one at this place, and not a deleted or replaced one.
 pub fn is_at(file: &File, path: &Path) -> bool {
+    File::open(path).is_ok_and(|there| place(file) == place(&there))
+}
+
+/// The drive and the number of a file on it.
+fn place(file: &File) -> Option<(u64, u64)> {
     use std::os::windows::io::AsRawHandle;
     use windows_sys::Win32::Storage::FileSystem::{BY_HANDLE_FILE_INFORMATION, GetFileInformationByHandle};
-    let place = |file: &File| {
-        let mut about = BY_HANDLE_FILE_INFORMATION::default();
-        // SAFETY: the handle belongs to an open file, and the structure has the expected size.
-        let known = unsafe { GetFileInformationByHandle(file.as_raw_handle(), &mut about) } != 0;
-        known.then_some((about.dwVolumeSerialNumber, about.nFileIndexHigh, about.nFileIndexLow))
-    };
-    File::open(path).is_ok_and(|there| place(file) == place(&there))
+    let mut about = BY_HANDLE_FILE_INFORMATION::default();
+    // SAFETY: the handle belongs to an open file, and the structure has the expected size.
+    let known = unsafe { GetFileInformationByHandle(file.as_raw_handle(), &mut about) } != 0;
+    let number = u64::from(about.nFileIndexHigh) << 32 | u64::from(about.nFileIndexLow);
+    known.then_some((about.dwVolumeSerialNumber.into(), number))
+}
+
+/// What a name on the disk stands for. Two names with the same result lead to the same file, folder or link.
+pub fn identity(path: &Path) -> Option<(u64, u64)> {
+    use std::os::windows::fs::OpenOptionsExt;
+    use windows_sys::Win32::Storage::FileSystem::{FILE_FLAG_BACKUP_SEMANTICS, FILE_FLAG_OPEN_REPARSE_POINT};
+    // Asking for no rights at all also works with files that another program has opened exclusively.
+    let mut options = File::options();
+    options.access_mode(0).custom_flags(FILE_FLAG_BACKUP_SEMANTICS | FILE_FLAG_OPEN_REPARSE_POINT);
+    options.open(path).ok().as_ref().and_then(place)
+}
+
+/// Whether a file can be started. That depends only on its name here.
+pub fn is_executable(_: &std::fs::Metadata) -> bool {
+    true
 }
 
 /// Whether this process may create something in a folder. Windows only knows after trying.

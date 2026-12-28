@@ -149,13 +149,24 @@ impl Journal {
         self.file.write_all(text).and_then(|_| self.file.sync_data()).context("cannot write the journal")
     }
 
-    /// Declares the new state valid and removes the backups.
-    pub fn finish(mut self, log: &Log) -> Result<Vec<PathBuf>> {
+    /// Declares the new state valid. From here on nothing is undone any more, not even after a power failure.
+    pub fn commit(&mut self) -> Result<()> {
         sys::flush();
-        self.append(b"\"done\"\n")?;
+        let len = self.file.metadata().context("cannot read the journal")?.len();
+        self.append(b"\"done\"\n").inspect_err(|_| {
+            // Undoing comes next, and if that is interrupted as well, the next run has to go on with it.
+            let _ = self.file.set_len(len);
+        })
+    }
+
+    /// Removes the backups after a [`commit`](Self::commit). Returns those that are still in use. The new state is
+    /// valid already, so problems are only noted; the next run tries again.
+    pub fn clean_up(mut self, log: &Log) -> Vec<PathBuf> {
         let left = self.delete_backups(log);
-        self.remove()?;
-        Ok(left)
+        if let Err(e) = self.remove() {
+            log.write(format!("{e:#}"));
+        }
+        left
     }
 
     /// Undoes everything, newest first. Returns descriptions of what could not be undone.
@@ -174,7 +185,10 @@ impl Journal {
         let mut left = Vec::new();
         for change in std::mem::take(&mut self.changes) {
             let Change::Aside { backup, .. } = change else { continue };
-            if let Err(e) = remove_file(&backup) {
+            // A whole folder is only put aside if everything in it belongs to the old version.
+            let folder = backup.symlink_metadata().is_ok_and(|m| m.is_dir());
+            let result = if folder { fs::remove_dir_all(&backup) } else { remove_file(&backup) };
+            if let Err(e) = result {
                 log.write(format!("cannot delete {} yet: {e}", backup.display()));
                 sys::delete_later(&backup);
                 left.push(backup);
@@ -255,12 +269,12 @@ fn undo(change: &Change, log: &Log) -> Result<()> {
 
 fn undo_file(change: &Change) -> io::Result<()> {
     match change {
+        // The old version has a folder here that was not put aside yet.
+        Change::NewFile(path) if path.symlink_metadata().is_ok_and(|m| m.is_dir()) => Ok(()),
         Change::NewFile(path) => remove_file(path),
         Change::NewFolder(path) => match fs::remove_dir(path) {
             // Somebody else may have put something into it; then it has to stay.
-            Err(e) if matches!(e.kind(), io::ErrorKind::NotFound | io::ErrorKind::DirectoryNotEmpty) => {
-                Ok(())
-            }
+            Err(e) if is_missing(&e) || e.kind() == io::ErrorKind::DirectoryNotEmpty => Ok(()),
             result => result,
         },
         Change::Aside { path, backup } => {
@@ -293,9 +307,14 @@ pub fn remove_file(path: &Path) -> io::Result<()> {
         result = retry(|| fs::remove_file(path));
     }
     match result {
-        Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(()),
+        Err(e) if is_missing(&e) => Ok(()),
         result => result,
     }
+}
+
+/// Whether nothing is at a place, or a file where there would have to be a folder.
+pub fn is_missing(error: &io::Error) -> bool {
+    matches!(error.kind(), io::ErrorKind::NotFound | io::ErrorKind::NotADirectory)
 }
 
 /// Virus scanners open new files for a moment, and programs keep theirs until they have really ended. Waiting
@@ -310,5 +329,47 @@ pub fn retry<T>(mut action: impl FnMut() -> io::Result<T>) -> io::Result<T> {
             }
             result => return result,
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The disk may be full just before the end. Then the old state remains, now and after the next start.
+    #[test]
+    fn whatever_cannot_be_completed_is_undone() {
+        let dir = tempfile::tempdir().unwrap();
+        let (state, new) = (dir.path().join("state/notes"), dir.path().join("new"));
+        let log = Log::create(dir.path().join("setup.log"));
+        let mut journal = Journal::open(&state, &log).unwrap();
+        journal.announce([Change::NewFile(new.clone())]).unwrap();
+        fs::write(&new, "").unwrap();
+        // Nothing can be written through this one.
+        journal.file = File::open(&journal.path).unwrap();
+        journal.commit().unwrap_err();
+        assert_eq!(journal.undo(&log), Vec::<String>::new());
+        assert!(!new.exists());
+
+        fs::write(&new, "").unwrap();
+        drop(journal);
+        Journal::open(&state, &log).unwrap().remove().unwrap();
+        assert!(!new.exists() && !state.exists());
+    }
+
+    #[test]
+    fn after_the_end_only_the_backups_disappear() {
+        let dir = tempfile::tempdir().unwrap();
+        let (state, new, old) = (dir.path().join("notes"), dir.path().join("new"), dir.path().join("old"));
+        let log = Log::create(dir.path().join("setup.log"));
+        let mut journal = Journal::open(&state, &log).unwrap();
+        fs::write(&new, "new").unwrap();
+        fs::write(&old, "old").unwrap();
+        journal.announce([Change::Aside { path: new.clone(), backup: old.clone() }]).unwrap();
+        journal.commit().unwrap();
+        // As if the computer had been switched off now.
+        drop(journal);
+        Journal::open(&state, &log).unwrap().remove().unwrap();
+        assert!(new.exists() && !old.exists());
     }
 }

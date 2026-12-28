@@ -112,11 +112,18 @@ pub fn clean_discarded(_: &Path) {}
 
 /// Whether an open file is still the one at this place, and not a deleted or replaced one.
 pub fn is_at(file: &File, path: &Path) -> bool {
-    let place = |about: Metadata| (about.dev(), about.ino());
-    match (file.metadata(), path.metadata()) {
-        (Ok(open), Ok(there)) => place(open) == place(there),
-        _ => false,
-    }
+    let place = |about: io::Result<Metadata>| about.ok().map(|m| (m.dev(), m.ino()));
+    place(file.metadata()).is_some_and(|open| place(path.metadata()) == Some(open))
+}
+
+/// What a name on the disk stands for. Two names with the same result lead to the same file, folder or link.
+pub fn identity(path: &Path) -> Option<(u64, u64)> {
+    path.symlink_metadata().ok().map(|m| (m.dev(), m.ino()))
+}
+
+/// Whether a file can be started.
+pub fn is_executable(about: &Metadata) -> bool {
+    about.permissions().mode() & 0o100 != 0
 }
 
 /// Whether this process may create something in a folder.

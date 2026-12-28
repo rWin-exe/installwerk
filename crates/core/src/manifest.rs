@@ -537,6 +537,14 @@ pub struct Data {
     pub sha256: String,
 }
 
+impl Data {
+    /// Sorted by this, all files come out of the package in one go. An empty file has the same position as the next
+    /// one. It goes first, so that identical files stay next to each other.
+    pub fn order(&self) -> (usize, u64, u64) {
+        (self.group, self.offset, self.size)
+    }
+}
+
 /// Files that are always needed together, compressed as a sequence of independent blocks.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Group {

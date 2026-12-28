@@ -17,7 +17,7 @@ use anyhow::{Context, Result, bail};
 use installwerk_core::{
     container::Package,
     lang::Language,
-    record::{Choices, Record, Stage},
+    record::{Choices, Stage},
 };
 use serde::{Deserialize, Serialize};
 use std::{
@@ -208,10 +208,7 @@ fn work((reader, writer): (Reader, Writer), package: &Package, exe: &Path) -> Re
             let language = Language::new(&language, &manifest.texts);
             let state = Folders::new(installwerk_core::manifest::Scope::Machine, PathBuf::new());
             let state = state.state(&manifest.app.id);
-            let result = Record::load(&state)
-                .and_then(|r| r.context("the program is not installed"))
-                .and_then(|record| engine::uninstall(&record, &state, delete_settings, &observer, &log));
-            match result {
+            match engine::uninstall(&state, delete_settings, &observer, &log) {
                 Ok(left) if left.is_empty() => Answer::Done { restart: false },
                 Ok(left) => Answer::Left(left),
                 Err(e) => Answer::Failed { message: describe(&e, manifest, &language), undone: true },

@@ -523,7 +523,7 @@ fn work(session: &Session, shared: &Shared, job: Job, language: &Language) -> Ou
         Job::Remove { delete_settings } => {
             let Some(record) = &session.previous else { return Outcome::Done { restart: false } };
             let state = Folders::new(record.choices.scope, PathBuf::new()).state(&record.app.id);
-            match engine::uninstall(record, &state, delete_settings, shared, &session.log) {
+            match engine::uninstall(&state, delete_settings, shared, &session.log) {
                 Ok(left) if left.is_empty() => Outcome::Done { restart: false },
                 Ok(left) => Outcome::Left(left.iter().map(|p| p.display().to_string()).collect()),
                 Err(e) => failed(&e, true),

@@ -2,7 +2,7 @@
 
 use super::{
     action::Action,
-    journal::Change,
+    journal::{Change, is_missing},
     reason::{Reason, explain},
 };
 use crate::{folders::Folders, sys};
@@ -22,13 +22,15 @@ use std::{
 /// Everything an installation will change, in the order in which it happens.
 #[derive(Clone, Debug, Default)]
 pub struct Plan {
+    /// Files of the installed version where the new one has a folder, and folders where it has a file.
+    pub in_the_way: Vec<Aside>,
     /// Folders to create, parents first.
     pub folders: Vec<PathBuf>,
     /// Files to write, in the order of the package.
     pub files: Vec<PlannedFile>,
     pub links: Vec<PlannedLink>,
     /// Files of the installed version that the new one no longer contains.
-    pub obsolete: Vec<PathBuf>,
+    pub obsolete: Vec<Aside>,
     /// Folders of the installed version that are deleted if nothing is left in them, deepest first.
     pub old_folders: Vec<PathBuf>,
     /// Files that are already there with the right contents.
@@ -37,6 +39,19 @@ pub struct Plan {
     pub bytes: u64,
     /// The installation afterwards.
     pub items: Vec<Item>,
+}
+
+/// Something of the installed version that goes. Until everything has worked out, it is kept under another name.
+#[derive(Clone, Debug)]
+pub struct Aside {
+    pub path: PathBuf,
+    pub backup: PathBuf,
+}
+
+impl From<PathBuf> for Aside {
+    fn from(path: PathBuf) -> Self {
+        Aside { backup: free_name(&path), path }
+    }
 }
 
 #[derive(Clone, Debug)]
@@ -60,6 +75,7 @@ enum Present {
     Nothing,
     File(Box<fs::Metadata>),
     Link,
+    Folder,
 }
 
 impl Plan {
@@ -74,6 +90,8 @@ impl Plan {
         let mut plan = Plan::default();
         let mut needed = BTreeSet::new();
         let mut wanted: BTreeMap<PathBuf, Item> = BTreeMap::new();
+        // Folders at places where files should go.
+        let mut occupied = Vec::new();
 
         for entry in &manifest.entries {
             // Files with placeholders are made on this computer and arrive as actions.
@@ -90,13 +108,16 @@ impl Plan {
             let present = present(&path)?;
             let item = if entry.keep { Item::Keep(path.clone()) } else { Item::File(path.clone()) };
             wanted.insert(path.clone(), item);
-            if entry.keep && !matches!(present, Present::Nothing) {
+            if matches!(present, Present::Folder) {
+                occupied.push(path.clone());
+            } else if entry.keep && !matches!(present, Present::Nothing) {
                 plan.unchanged += 1;
                 continue;
             }
             if let Some(data) = &entry.data {
                 if let Present::File(meta) = &present
                     && meta.len() == data.size
+                    && (!entry.executable || sys::is_executable(meta))
                     && file_hash(&path).is_ok_and(|h| h == data.sha256)
                 {
                     plan.unchanged += 1;
@@ -123,46 +144,16 @@ impl Plan {
         for path in made.iter().filter_map(Item::path) {
             needed.insert(path.to_owned());
         }
-        plan.files.sort_by(|a, b| {
-            (a.data.group, a.data.offset, &a.path).cmp(&(b.data.group, b.data.offset, &b.path))
-        });
-
-        // Folders that do not exist yet, and those that an earlier version created.
-        let ours: BTreeSet<&Path> = previous
-            .iter()
-            .flat_map(|r| &r.items)
-            .filter_map(|i| if let Item::Folder(p) = i { Some(p.as_path()) } else { None })
-            .collect();
-        let mut kept = BTreeSet::new();
-        let mut create = BTreeSet::new();
-        for path in &needed {
-            for folder in path.ancestors().skip(1) {
-                if kept.contains(folder) || create.contains(folder) {
-                    break;
-                }
-                match fs::metadata(folder) {
-                    Ok(meta) => {
-                        ensure!(meta.is_dir(), Reason::Occupied(folder.to_owned()));
-                        if !ours.contains(folder) {
-                            break;
-                        }
-                        kept.insert(folder.to_owned());
-                    }
-                    Err(e) if e.kind() == io::ErrorKind::NotFound => {
-                        create.insert(folder.to_owned());
-                    }
-                    Err(e) => return Err(explain(e, "open", folder)),
-                }
-            }
-        }
-        plan.folders = create.iter().cloned().collect();
+        plan.files.sort_by(|a, b| (a.data.order(), &a.path).cmp(&(b.data.order(), &b.path)));
 
         // What the old version had and the new one does not.
-        for item in previous.iter().flat_map(|r| &r.items) {
+        let old = || previous.iter().flat_map(|r| &r.items);
+        let mut gone = BTreeSet::new();
+        for item in old() {
             match item {
                 Item::File(path) if !wanted.contains_key(path) && !made.contains(item) => {
                     if matches!(present(path), Ok(Present::File(_) | Present::Link)) {
-                        plan.obsolete.push(path.clone());
+                        gone.insert(path.clone());
                     }
                 }
                 // Settings stay, and stay known, so that uninstalling can offer to delete them.
@@ -172,9 +163,56 @@ impl Plan {
                 _ => {}
             }
         }
+        // Two names can mean the same file: Windows and macOS ignore case, and folders can have links to them. If the
+        // new version needs the file, it is not gone.
+        if !gone.is_empty() {
+            let needed: BTreeSet<_> = needed.iter().filter_map(|p| sys::identity(p)).collect();
+            gone.retain(|p| sys::identity(p).is_none_or(|id| !needed.contains(&id)));
+        }
+
+        let ours: BTreeSet<&Path> =
+            old().filter_map(|i| if let Item::Folder(p) = i { Some(p.as_path()) } else { None }).collect();
+        for folder in &occupied {
+            ensure!(is_left_over(folder, &gone, &ours), Reason::Occupied(folder.clone()));
+        }
+        gone.retain(|path| !occupied.iter().any(|folder| path.starts_with(folder)));
+
+        // Folders that do not exist yet, and those that an earlier version created.
+        let mut kept = BTreeSet::new();
+        let mut create = BTreeSet::new();
+        for path in &needed {
+            for folder in path.ancestors().skip(1) {
+                if kept.contains(folder) || create.contains(folder) {
+                    break;
+                }
+                match fs::metadata(folder) {
+                    // The old version has a file here.
+                    _ if gone.contains(folder) => {
+                        create.insert(folder.to_owned());
+                    }
+                    Ok(meta) => {
+                        ensure!(meta.is_dir(), Reason::Occupied(folder.to_owned()));
+                        if !ours.contains(folder) {
+                            break;
+                        }
+                        kept.insert(folder.to_owned());
+                    }
+                    Err(e) if is_missing(&e) => {
+                        create.insert(folder.to_owned());
+                    }
+                    Err(e) => return Err(explain(e, "open", folder)),
+                }
+            }
+        }
+        plan.folders = create.iter().cloned().collect();
+
+        let left: BTreeSet<_> = gone.extract_if(.., |path| !create.contains(path)).collect();
+        plan.in_the_way = gone.into_iter().chain(occupied.iter().cloned()).map(Aside::from).collect();
+        plan.obsolete = left.into_iter().map(Aside::from).collect();
 
         let mut folders: BTreeSet<PathBuf> = kept.into_iter().chain(create).collect();
-        for folder in ours.iter().filter(|f| !folders.contains(**f) && f.is_dir()).rev() {
+        let replaced = |folder: &Path| occupied.iter().any(|o| folder.starts_with(o));
+        for folder in ours.iter().filter(|f| !folders.contains(**f) && f.is_dir() && !replaced(f)).rev() {
             plan.old_folders.push(folder.to_path_buf());
         }
         // They stay known until they are really gone.
@@ -189,11 +227,13 @@ impl Plan {
             Some(backup) => Change::Aside { path: path.clone(), backup: backup.clone() },
             None => Change::NewFile(path.clone()),
         };
+        let aside = |a: &Aside| Change::Aside { path: a.path.clone(), backup: a.backup.clone() };
+        let first = self.in_the_way.iter().map(aside);
         let folders = self.folders.iter().cloned().map(Change::NewFolder);
         let files = self.files.iter().map(|f| place(&f.path, &f.backup));
         let links = self.links.iter().map(|l| place(&l.path, &l.backup));
-        let obsolete = self.obsolete.iter().map(|p| Change::Aside { path: p.clone(), backup: free_name(p) });
-        folders.chain(files).chain(links).chain(obsolete).collect()
+        let last = self.obsolete.iter().map(aside);
+        first.chain(folders).chain(files).chain(links).chain(last).collect()
     }
 
     /// Checks whether there is enough space. A small reserve covers the file system itself.
@@ -211,16 +251,26 @@ fn present(path: &Path) -> Result<Present> {
     match path.symlink_metadata() {
         Ok(meta) if meta.is_symlink() => Ok(Present::Link),
         Ok(meta) if meta.is_file() => Ok(Present::File(Box::new(meta))),
+        Ok(meta) if meta.is_dir() => Ok(Present::Folder),
         Ok(_) => Err(Reason::Occupied(path.to_owned()).into()),
-        Err(e) if matches!(e.kind(), io::ErrorKind::NotFound | io::ErrorKind::NotADirectory) => {
-            Ok(Present::Nothing)
-        }
+        Err(e) if is_missing(&e) => Ok(Present::Nothing),
         Err(e) => Err(explain(e, "open", path)),
     }
 }
 
+/// Whether a folder of the installed version contains nothing but files that are gone.
+fn is_left_over(path: &Path, gone: &BTreeSet<PathBuf>, ours: &BTreeSet<&Path>) -> bool {
+    if !matches!(present(path), Ok(Present::Folder)) {
+        return gone.contains(path);
+    }
+    let left_over =
+        |entry: io::Result<fs::DirEntry>| entry.is_ok_and(|e| is_left_over(&e.path(), gone, ours));
+    ours.contains(path) && fs::read_dir(path).is_ok_and(|mut entries| entries.all(left_over))
+}
+
+/// Folders are out of the way before files arrive.
 fn backup(path: &Path, present: &Present) -> Option<PathBuf> {
-    (!matches!(present, Present::Nothing)).then(|| free_name(path))
+    matches!(present, Present::File(_) | Present::Link).then(|| free_name(path))
 }
 
 /// A name in the same folder that is not taken. Staying in the folder means staying on the same drive,

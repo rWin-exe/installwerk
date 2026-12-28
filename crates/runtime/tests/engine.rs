@@ -155,7 +155,8 @@ impl Fixture {
     }
 
     fn uninstall(&self, delete_settings: bool) -> Vec<PathBuf> {
-        engine::uninstall(&self.record().unwrap(), &self.state(), delete_settings, &Quiet, &self.log).unwrap()
+        assert!(self.record().is_some(), "there is something to uninstall");
+        engine::uninstall(&self.state(), delete_settings, &Quiet, &self.log).unwrap()
     }
 
     /// Everything on the disk that an installation could have touched.
@@ -300,17 +301,120 @@ fn upgrades_in_place() {
     assert_eq!(f.snapshot(), BTreeMap::new());
 }
 
+/// Whether this drive takes `a` and `A` for the same name, like those of Windows and macOS usually do.
+fn ignores_case(folder: &Path) -> bool {
+    fs::write(folder.join("probe"), "").unwrap();
+    folder.join("PROBE").exists()
+}
+
+/// The folder of the program under another name.
+fn alias(f: &Fixture) -> Option<PathBuf> {
+    #[cfg(unix)]
+    {
+        let link = f.dir.path().join("link");
+        std::os::unix::fs::symlink(&f.app, &link).unwrap();
+        Some(link)
+    }
+    #[cfg(not(unix))]
+    ignores_case(f.dir.path()).then(|| f.dir.path().join("Place/OF/Notes"))
+}
+
+#[test]
+fn another_name_of_the_same_folder_does_not_move_the_program() {
+    let f = Fixture::new("alias");
+    f.install(&f.package("1.0", ONE), &Quiet).unwrap();
+    let Some(folder) = alias(&f) else { return };
+    let package = f.package("2.0", TWO);
+    let choices = Choices { folder, ..f.choices(&package) };
+    f.install_with(&package, &choices, &Quiet).unwrap();
+    assert_eq!((f.read("notes").as_str(), f.read("lib/core.so").as_str()), ("program 2, larger", "library"));
+    assert!(!f.app.join("lib/copy.so").exists());
+    assert_eq!(f.record().unwrap().choices.folder, f.app);
+    f.uninstall(true);
+    assert_eq!(f.snapshot(), BTreeMap::new());
+}
+
+#[test]
+fn a_program_can_move_to_another_folder() {
+    let f = Fixture::new("move");
+    f.install(&f.package("1.0", ONE), &Quiet).unwrap();
+    fs::write(f.app.join("settings.ini"), "mine").unwrap();
+    let package = f.package("2.0", TWO);
+    let folder = f.dir.path().join("place/elsewhere");
+    let choices = Choices { folder: folder.clone(), ..f.choices(&package) };
+    f.install_with(&package, &choices, &Quiet).unwrap();
+    assert_eq!(fs::read_to_string(folder.join("notes")).unwrap(), "program 2, larger");
+    assert!(!f.app.join("notes").exists());
+    assert_eq!(f.read("settings.ini"), "mine");
+    f.uninstall(true);
+    assert_eq!(f.snapshot(), BTreeMap::new());
+}
+
+#[test]
+fn files_that_are_only_written_differently_stay() {
+    let f = Fixture::new("case");
+    let old = &[("{app}/Notes.txt", "one", ""), ("{app}/Lib/core.so", "same", ""), ("{app}/OLD.txt", "", "")];
+    let new = &[("{app}/notes.txt", "two", ""), ("{app}/lib/core.so", "same", "")];
+    f.install(&f.package("1.0", old), &Quiet).unwrap();
+    f.install(&f.package("2.0", new), &Quiet).unwrap();
+    assert_eq!((f.read("notes.txt").as_str(), f.read("lib/core.so").as_str()), ("two", "same"));
+    assert_eq!(f.app.join("Notes.txt").exists(), ignores_case(f.dir.path()));
+    assert!(!f.app.join("OLD.txt").exists());
+    f.uninstall(true);
+    assert_eq!(f.snapshot(), BTreeMap::new());
+}
+
+/// Versions where a file takes the place of a folder, and the other way round.
+const FILE: &[TestFile] = &[("{app}/notes", "program 1", "x"), ("{app}/data", "one file", "")];
+const FOLDER: &[TestFile] = &[
+    ("{app}/notes/notes", "program 2", "x"),
+    ("{app}/notes/lib/core.so", "library", ""),
+    ("{app}/data", "one file", ""),
+];
+
+#[test]
+fn files_can_become_folders_and_folders_files() {
+    let f = Fixture::new("exchange");
+    f.install(&f.package("1.0", FILE), &Quiet).unwrap();
+    f.install(&f.package("2.0", FOLDER), &Quiet).unwrap();
+    assert_eq!(
+        (f.read("notes/notes").as_str(), f.read("notes/lib/core.so").as_str()),
+        ("program 2", "library")
+    );
+    f.install(&f.package("3.0", FILE), &Quiet).unwrap();
+    assert_eq!(f.read("notes"), "program 1");
+    assert!(!f.snapshot().keys().any(|k| k.contains("iw-old")), "no backups are left");
+    f.uninstall(true);
+    assert_eq!(f.snapshot(), BTreeMap::new());
+
+    // Whatever others have put into the folder must not disappear with it.
+    f.install(&f.package("4.0", FOLDER), &Quiet).unwrap();
+    fs::write(f.app.join("notes/lib/precious"), "mine").unwrap();
+    let before = f.snapshot();
+    let failed = f.install(&f.package("5.0", FILE), &Quiet).unwrap_err();
+    assert_eq!(failed.error.downcast_ref(), Some(&Reason::Occupied(f.app.join("notes"))));
+    assert_eq!(f.snapshot(), before);
+}
+
 #[test]
 fn interrupting_after_any_step_changes_nothing() {
+    let versions = [
+        (None, TWO, "notes", "program 2, larger"),
+        (Some(ONE), TWO, "notes", "program 2, larger"),
+        (Some(FILE), FOLDER, "notes/notes", "program 2"),
+        (Some(FOLDER), FILE, "notes", "program 1"),
+    ];
     for (name, crash) in [("cancel", false), ("crash", true)] {
-        for upgrade in [false, true] {
-            let f = Fixture::new(&format!("{name}-{upgrade}"));
-            if upgrade {
-                f.install(&f.package("1.0", ONE), &Quiet).unwrap();
+        for (number, (old, new, program, contents)) in versions.into_iter().enumerate() {
+            let f = Fixture::new(&format!("{name}-{number}"));
+            if let Some(old) = old {
+                f.install(&f.package("1.0", old), &Quiet).unwrap();
+            }
+            if f.app.join("settings.ini").exists() {
                 fs::write(f.app.join("settings.ini"), "mine").unwrap();
             }
             let before = f.snapshot();
-            let package = f.package("2.0", TWO);
+            let package = f.package("2.0", new);
             let mut step = 0;
             loop {
                 let observer = StopAt::new(step, crash);
@@ -330,11 +434,11 @@ fn interrupting_after_any_step_changes_nothing() {
                         journal.remove().unwrap();
                     }
                 }
-                assert_eq!(f.snapshot(), before, "{name}, upgrade: {upgrade}, step {step}");
+                assert_eq!(f.snapshot(), before, "{name}, version {number}, step {step}");
                 step += 1;
             }
-            assert!(step > 12, "only {step} steps were tested");
-            assert_eq!(f.read("notes"), "program 2, larger");
+            assert!(step > new.len() + 5, "only {step} steps were tested");
+            assert_eq!(f.read(program), contents);
             f.uninstall(true);
             assert_eq!(f.snapshot(), BTreeMap::new());
         }
@@ -348,6 +452,33 @@ fn an_interrupted_installation_is_undone_by_the_next_one() {
     assert!(catch_unwind(AssertUnwindSafe(|| f.install(&package, &StopAt::new(12, true)))).is_err());
     f.install(&package, &Quiet).unwrap();
     f.uninstall(true);
+    assert_eq!(f.snapshot(), BTreeMap::new());
+}
+
+/// The new version is complete, but the computer was switched off before the end. Uninstalling first brings the old
+/// version back and then has to remove that one.
+#[test]
+fn uninstalling_after_an_interrupted_upgrade_leaves_nothing_behind() {
+    for step in 0..200 {
+        let f = Fixture::new("interrupted");
+        f.install(&f.package("1.0", ONE), &Quiet).unwrap();
+        let package = f.package("2.0", TWO);
+        let result = catch_unwind(AssertUnwindSafe(|| f.install(&package, &StopAt::new(step, true))));
+        assert!(result.is_err(), "the record was never written before the end");
+        if f.record().unwrap().app.version == "2.0" {
+            f.uninstall(true);
+            assert_eq!(f.snapshot(), BTreeMap::new());
+            return;
+        }
+    }
+}
+
+#[test]
+fn an_interrupted_installation_can_be_uninstalled() {
+    let f = Fixture::new("half");
+    let package = f.package("1.0", ONE);
+    assert!(catch_unwind(AssertUnwindSafe(|| f.install(&package, &StopAt::new(12, true)))).is_err());
+    assert_eq!(engine::uninstall(&f.state(), true, &Quiet, &f.log).unwrap(), Vec::<PathBuf>::new());
     assert_eq!(f.snapshot(), BTreeMap::new());
 }
 
@@ -384,6 +515,18 @@ fn repairing_touches_only_what_is_broken() {
     assert_eq!(time("lib/core.so"), untouched);
     f.uninstall(true);
     assert_eq!(f.snapshot(), BTreeMap::new());
+}
+
+/// A new version may only differ in the right to start a file.
+#[cfg(unix)]
+#[test]
+fn the_right_to_start_a_file_is_restored() {
+    let f = Fixture::new("rights");
+    let mode = |f: &Fixture| f.snapshot()["app/of/notes/tool.sh"][..3].to_owned();
+    f.install(&f.package("1.0", &[("{app}/tool.sh", "#!/bin/sh\n", "")]), &Quiet).unwrap();
+    assert_eq!(mode(&f), "644");
+    f.install(&f.package("2.0", &[("{app}/tool.sh", "#!/bin/sh\n", "x")]), &Quiet).unwrap();
+    assert_eq!(mode(&f), "755");
 }
 
 #[test]
@@ -608,6 +751,21 @@ fn a_damaged_package_is_noticed_and_undone() {
     let failed = f.install(&package, &Quiet).unwrap_err();
     assert!(engine::is_damaged(&failed.error), "{:#}", failed.error);
     assert_eq!(f.snapshot(), BTreeMap::new());
+}
+
+/// Identical files are stored once, and an empty file has the same position as whatever follows it. The contents have
+/// to be larger than what is read at once.
+#[test]
+fn large_copies_and_empty_files_do_not_get_in_each_others_way() {
+    let f = Fixture::new("copies");
+    let letters =
+        (0..36_000_000u32).map(|i| char::from(b'a' + (i.wrapping_mul(2_654_435_761) >> 27) as u8 % 26));
+    let large: &'static str = letters.collect::<String>().leak();
+    let files = [("{app}/0/b.dat", large, ""), ("{app}/a.dat", "", ""), ("{app}/z/b.dat", large, "")];
+    let package = f.package("1.0", &files);
+    engine::verify(&package).unwrap();
+    f.install(&package, &Quiet).unwrap();
+    assert!(f.read("0/b.dat") == large && f.read("z/b.dat") == large && f.read("a.dat").is_empty());
 }
 
 #[test]

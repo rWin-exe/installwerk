@@ -150,7 +150,7 @@ impl Action {
         let mut restart = false;
         // Shared things that are there already stay as they are. They only count as ours if we made them.
         if self.is_present() {
-            items.extend(self.item().filter(|i| owned.contains(i)));
+            items.extend(self.item().filter(|i| is_among(i, owned)));
             return Ok(restart);
         }
         match self {
@@ -193,7 +193,7 @@ impl Action {
             }
             Action::Service(service) => {
                 let before = service.current().context("cannot ask for the service")?;
-                let known = self.item().is_some_and(|i| owned.contains(&i));
+                let known = self.item().is_some_and(|i| is_among(&i, owned));
                 ensure!(
                     before.is_none() || known,
                     "there is already another service called {}",
@@ -258,6 +258,16 @@ impl Action {
             _ => false,
         }
     }
+}
+
+/// Whether something is on a list. Windows ignores case in the names of folders, services and registry keys.
+pub fn is_among<'a>(item: &Item, items: impl IntoIterator<Item = &'a Item>) -> bool {
+    let key = |item: &Item| match item {
+        Item::Undo(_) => None,
+        named => cfg!(windows).then(|| format!("{named:?}").to_lowercase()),
+    };
+    let wanted = key(item);
+    items.into_iter().any(|other| other == item || (wanted.is_some() && key(other) == wanted))
 }
 
 /// Puts an existing file aside, so that a new one can take its place.
