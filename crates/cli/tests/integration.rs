@@ -524,3 +524,55 @@ fn check_absent(_: &Computer) {
         assert!(!folder.join("Acme Notes.lnk").exists());
     }
 }
+
+/// Small desktops lack libraries for windows. Whoever starts the installer with a click must not be left with nothing.
+#[cfg(all(unix, not(target_os = "macos")))]
+#[test]
+fn without_a_window_the_installer_asks_in_a_terminal() {
+    use std::{os::unix::fs::PermissionsExt, process::Stdio};
+    let _alone = ALONE.lock().unwrap_or_else(|e| e.into_inner());
+    let c = computer("terminal", "user");
+    let installer = c.build("1.0.0", PROJECT);
+    // Stands for the program that opens a terminal. It types, shows nothing and ends at the end.
+    let (folder, shown) = (c.path("programs"), c.path("shown.txt"));
+    fs::create_dir(&folder).unwrap();
+    let terminal = folder.join("xdg-terminal-exec");
+    let script = format!(
+        "#!/bin/sh\nyes \"$ANSWER\" | \"$@\" > '{0}.new' 2>&1\nmv '{0}.new' '{0}'\n",
+        shown.display()
+    );
+    fs::write(&terminal, script).unwrap();
+    fs::set_permissions(&terminal, fs::Permissions::from_mode(0o755)).unwrap();
+    let start = |program: &Path, answer: &str, search_path: &str| {
+        let mut command = Command::new(program);
+        command.args(["--language", "en"]).current_dir(c.dir.path()).stdin(Stdio::null());
+        command.env("PATH", search_path).env("ANSWER", answer);
+        // A screen that nobody can reach.
+        command.env("DISPLAY", ":4711").env_remove("WAYLAND_DISPLAY").env_remove("WAYLAND_SOCKET");
+        command.env("HOME", c.path("home")).env_remove("XDG_DATA_HOME").env_remove("XDG_CONFIG_HOME");
+        let out = command.output().unwrap();
+        (out.status.code(), String::from_utf8_lossy(&out.stderr).into_owned())
+    };
+    let (code, error) = start(&installer, "", "/nowhere");
+    assert!(code == Some(1) && !error.is_empty() && !c.uninstaller().exists(), "{code:?} {error}");
+
+    let search_path = format!("{}:{}", folder.display(), env::var("PATH").unwrap());
+    assert_eq!(start(&installer, "", &search_path), (Some(0), String::new()));
+    let wait = || {
+        for _ in 0..200 {
+            if let Ok(text) = fs::read_to_string(&shown) {
+                fs::remove_file(&shown).unwrap();
+                return text;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(100));
+        }
+        panic!("nothing was shown");
+    };
+    let text = wait();
+    assert!(text.contains("Acme Notes is ready") && text.trim_end().ends_with("Close / Enter"), "{text}");
+    assert!(c.uninstaller().is_file());
+
+    assert_eq!(start(&c.uninstaller(), "y", &search_path), (Some(0), String::new()));
+    let text = wait();
+    assert!(text.contains("Acme Notes") && !c.uninstaller().exists(), "{text}");
+}

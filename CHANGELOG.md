@@ -23,6 +23,9 @@ All notable changes are listed here. The project follows [Semantic Versioning](h
   colour can be read; for that, some colours become a little darker. Dialogs take the focus of the keyboard and give
   it back. Screen readers say new pages, progress, results and mistakes by themselves, and know the explanation of
   every control.
+- **No installer ends without a word any more.** If the window cannot be opened on Linux or FreeBSD, the installer asks in
+  a terminal, and opens one if it was started on the desktop. Before, it crashed if the library `libxkbcommon-x11` was
+  missing, which small desktops do not have. The packages of Installwerk itself require it now for the Studio.
 - After a failure that was undone, *Try again* starts another attempt. Missing space is pointed out before the
   installation begins, and the overview at the side shows which step has failed.
 - Commands and variables for a single user are found in every shell. Before, the first upgrade removed them again, and

@@ -299,6 +299,22 @@ fn outcome_code(outcome: Option<Outcome>) -> u8 {
     }
 }
 
+/// The terminal takes over from the wizard.
+fn without_window(NoWindow { error, session }: NoWindow) -> Session {
+    session.log.write(format!("no window: {error:#}"));
+    *session
+}
+
+/// Whoever has started this program on the desktop would never learn that there is no window. So it asks in the window
+/// of a terminal.
+fn in_terminal(NoWindow { error, session }: NoWindow) -> Result<u8> {
+    session.log.write(format!("no window: {error:#}"));
+    let args: Vec<OsString> = std::env::args_os().skip(1).chain(["--text".into()]).collect();
+    let language = session.language();
+    anyhow::ensure!(sys::open_terminal(&session.exe, &args, language.get(Msg::Close)), error);
+    Ok(code::OK)
+}
+
 fn install(args: &Args, package: Package, exe: PathBuf) -> Result<u8> {
     let manifest = &package.manifest;
     let previous = engine::installed(manifest)?;
@@ -320,11 +336,8 @@ fn install(args: &Args, package: Package, exe: PathBuf) -> Result<u8> {
         if has_screen() {
             match gui::run(session) {
                 Ok(outcome) => return Ok(outcome_code(outcome)),
-                Err(NoWindow { error, session: back }) if has_terminal() => {
-                    back.log.write(format!("no window: {error:#}"));
-                    session = *back;
-                }
-                Err(e) => return Err(e.error),
+                Err(no_window) if has_terminal() => session = without_window(no_window),
+                Err(no_window) => return in_terminal(no_window),
             }
         } else if !has_terminal() {
             anyhow::bail!(
@@ -445,8 +458,8 @@ fn uninstall(args: &Args, package: Package, exe: PathBuf, state: &Path) -> Resul
         if has_screen() {
             match gui::run(session) {
                 Ok(outcome) => return Ok(outcome_code(outcome)),
-                Err(NoWindow { session: back, .. }) if has_terminal() => session = *back,
-                Err(e) => return Err(e.error),
+                Err(no_window) if has_terminal() => session = without_window(no_window),
+                Err(no_window) => return in_terminal(no_window),
             }
         } else if !has_terminal() {
             anyhow::bail!(

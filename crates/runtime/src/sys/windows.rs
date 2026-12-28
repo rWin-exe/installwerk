@@ -325,6 +325,11 @@ fn shell_open(target: impl AsRef<std::ffi::OsStr>, folder: Option<&Path>) -> io:
     if result as usize > 32 { Ok(()) } else { Err(io::Error::last_os_error()) }
 }
 
+/// There is always a window here.
+pub fn open_terminal(_: &Path, _: &[std::ffi::OsString], _: &str) -> bool {
+    false
+}
+
 /// Opens a file or web address with the program the user has chosen for it.
 pub fn open(target: &str) -> io::Result<()> {
     shell_open(target, None)

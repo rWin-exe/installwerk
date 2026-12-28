@@ -1528,6 +1528,7 @@ dependencies = [
  "tempfile",
  "windows-sys 0.101.0",
  "winit",
+ "xkbcommon-dl",
 ]
 
 [[package]]

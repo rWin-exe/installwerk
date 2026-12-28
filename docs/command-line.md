@@ -32,6 +32,9 @@ setup --silent --folder "/opt/notes" --components "+docs,-examples"
 
 Two different orders at once, for example `--list --uninstall`, are a mistake (exit code 2).
 
+Without `--silent` and `--text`, the installer opens a window. If that is not possible on Linux or FreeBSD, for example
+because a library is missing, it asks in the terminal instead. Started on the desktop, it opens one itself.
+
 ## Updates
 
 If the project offers updates, the uninstaller that stays on the computer also understands:

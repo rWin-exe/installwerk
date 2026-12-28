@@ -32,6 +32,9 @@ setup --silent --folder "/opt/notes" --components "+docs,-examples"
 
 Zwei verschiedene Aufträge auf einmal, zum Beispiel `--list --uninstall`, sind ein Fehler (Rückgabewert 2).
 
+Ohne `--silent` und `--text` öffnet der Installer ein Fenster. Ist das unter Linux oder FreeBSD nicht möglich, etwa weil
+eine Bibliothek fehlt, fragt er stattdessen im Terminal. Vom Desktop aus gestartet, öffnet er selbst eines.
+
 ## Aktualisierungen
 
 Wenn das Projekt Aktualisierungen anbietet, versteht der Deinstaller, der auf dem Computer bleibt, außerdem:

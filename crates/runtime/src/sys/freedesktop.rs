@@ -9,7 +9,14 @@ use installwerk_core::{
     manifest::{Data, Scope},
     record::Item,
 };
-use std::path::{Path, PathBuf};
+use std::{
+    ffi::OsString,
+    os::unix::process::CommandExt,
+    path::{Path, PathBuf},
+    process::{Command, Stdio},
+    thread,
+    time::Duration,
+};
 
 pub(super) fn xdg(variable: &str, default: &str) -> PathBuf {
     std::env::var_os(variable)
@@ -50,6 +57,36 @@ pub fn state_folder(scope: Scope) -> PathBuf {
         Scope::User => xdg("XDG_DATA_HOME", ".local/share").join("installwerk"),
         Scope::Machine => Path::new(DATA).join("installwerk"),
     }
+}
+
+/// Runs a program in a new terminal window. The window stays until people have confirmed `close`, so that nobody misses
+/// the result. Returns whether that was possible.
+pub fn open_terminal(program: &Path, args: &[OsString], close: &str) -> bool {
+    // The first two know what people or their distribution prefer.
+    const TERMINALS: [(&str, &[&str]); 7] = [
+        ("xdg-terminal-exec", &[]),
+        ("x-terminal-emulator", &["-e"]),
+        ("gnome-terminal", &["--"]),
+        ("konsole", &["-e"]),
+        ("xfce4-terminal", &["-x"]),
+        ("mate-terminal", &["-x"]),
+        ("xterm", &["-u8", "-e"]),
+    ];
+    const SCRIPT: &str = "close=$1; shift; \"$@\"; printf '\\n%s / Enter ' \"$close\"; read -r _";
+    TERMINALS.iter().any(|(terminal, options)| {
+        let mut command = Command::new(terminal);
+        command.args(*options).args(["sh", "-c", SCRIPT, "sh", close]).arg(program).args(args);
+        command.stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null()).process_group(0);
+        let Ok(mut child) = command.spawn() else { return false };
+        // Some of them pass the order on to a window that is open already and end at once.
+        for _ in 0..25 {
+            if let Ok(Some(status)) = child.try_wait() {
+                return status.success();
+            }
+            thread::sleep(Duration::from_millis(20));
+        }
+        true
+    })
 }
 
 /// Opens a file or web address with the program the user has chosen for it.

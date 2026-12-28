@@ -52,6 +52,7 @@ pub trait View {
 
 /// Opens the window and returns when it is closed. Fails if there is no screen.
 pub fn run(options: Options, create: impl FnOnce(&Context) -> Box<dyn View>) -> Result<()> {
+    check_libraries()?;
     let events = EventLoop::<Event>::with_user_event().build().context("there is no screen")?;
     let ctx = Context::default();
     // Larger contents would push the buttons out of a window with a fixed size.
@@ -279,6 +280,26 @@ impl ApplicationHandler<Event> for App {
         };
         events.set_control_flow(flow);
     }
+}
+
+/// The window needs libraries for the keyboard, and small desktops do not have all of them. winit would end the whole
+/// program then, and nobody would learn why.
+#[cfg(all(unix, not(target_os = "macos")))]
+fn check_libraries() -> Result<()> {
+    use xkbcommon_dl::{x11::xkbcommon_x11_option, xkbcommon_option};
+    let set = |name: &str| std::env::var_os(name).is_some_and(|value| !value.is_empty());
+    let wayland = set("WAYLAND_DISPLAY") || set("WAYLAND_SOCKET");
+    anyhow::ensure!(xkbcommon_option().is_some(), "the library libxkbcommon.so.0 is missing");
+    anyhow::ensure!(
+        wayland || xkbcommon_x11_option().is_some(),
+        "the library libxkbcommon-x11.so.0 is missing"
+    );
+    Ok(())
+}
+
+#[cfg(not(all(unix, not(target_os = "macos"))))]
+fn check_libraries() -> Result<()> {
+    Ok(())
 }
 
 /// Linux desktops announce their preference in different ways.

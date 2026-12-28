@@ -10,7 +10,10 @@ use installwerk_core::{
     text::escape_xml,
     version,
 };
-use std::path::{Path, PathBuf};
+use std::{
+    ffi::OsString,
+    path::{Path, PathBuf},
+};
 
 pub fn folder(name: &str, scope: Scope) -> Option<PathBuf> {
     let user = scope == Scope::User;
@@ -29,6 +32,11 @@ pub fn folder(name: &str, scope: Scope) -> Option<PathBuf> {
 
 pub fn state_folder(scope: Scope) -> PathBuf {
     folder("data", scope).expect("known folder").join("Installwerk")
+}
+
+/// There is always a window here.
+pub fn open_terminal(_: &Path, _: &[OsString], _: &str) -> bool {
+    false
 }
 
 /// Opens a file or web address with the program the user has chosen for it.
