@@ -27,6 +27,7 @@ use std::{
     fs::{self, File},
     io::{BufWriter, Write},
     path::{Path, PathBuf},
+    time::Duration,
 };
 
 /// A test keeps this list complete.
@@ -122,9 +123,10 @@ pub fn build(
     let path = output_path(loaded, target, format, &compiled)?;
     let name = path.file_name().context("the file has no name")?;
     let folder = path.parent().context("a file is always in a folder")?;
-    // An unfinished file must never look like a finished one.
-    let workshop = folder.join(".unfinished");
+    // An unfinished file must never look like a finished one, nor get into the way of another build.
+    let workshop = folder.join(format!("{WORKSHOP}{}", std::process::id()));
     let message = || say!("cannot create {}", workshop.display());
+    clear_workshops(folder);
     if workshop.exists() {
         fs::remove_dir_all(&workshop).explain(message)?;
     }
@@ -207,6 +209,21 @@ pub fn build(
     let _ = fs::remove_dir_all(&workshop);
     result?;
     Ok(Built { target, format, size: path.metadata()?.len(), path, unpacked })
+}
+
+/// Beginning of the names of folders for unfinished files.
+const WORKSHOP: &str = ".unfinished-";
+
+/// Removes what builds have left behind that were stopped long ago.
+fn clear_workshops(folder: &Path) {
+    let day = Duration::from_secs(24 * 60 * 60);
+    for entry in fs::read_dir(folder).into_iter().flatten().flatten() {
+        let ours = entry.file_name().to_string_lossy().starts_with(WORKSHOP);
+        let changed = entry.metadata().and_then(|m| m.modified());
+        if ours && changed.is_ok_and(|time| time.elapsed().is_ok_and(|age| age > day)) {
+            let _ = fs::remove_dir_all(entry.path());
+        }
+    }
 }
 
 /// Everywhere but on macOS: one file that consists of runtime and package.

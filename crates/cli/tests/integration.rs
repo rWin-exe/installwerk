@@ -49,7 +49,8 @@ impl Computer {
         let out = command.env("INSTALLWERK_RUNTIMES", runtimes()).output().unwrap();
         assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
         let mut files = fs::read_dir(self.path("out")).unwrap().map(|e| e.unwrap().path());
-        let file = files.find(|p| p.to_string_lossy().contains(&format!("-{version}-"))).unwrap();
+        let is_installer = |name: &str| name.contains(&format!("-{version}-")) && !name.contains("Portable");
+        let file = files.find(|p| is_installer(&p.to_string_lossy())).unwrap();
         if file.extension().is_none_or(|e| e != "zip") {
             return file;
         }
@@ -259,6 +260,46 @@ fn shells_find_commands_until_the_last_program_is_gone() {
     let uninstaller = c.uninstaller().parent().unwrap().with_file_name(&other).join("uninstall");
     assert_eq!(c.run(&uninstaller, &["--silent"]).0, 0);
     assert_eq!(snapshot(&home), before);
+}
+
+/// Templates of other programs often have names like that. Nothing may take them for placeholders.
+#[test]
+fn braces_in_names_and_arguments_stay() {
+    let _alone = ALONE.lock().unwrap_or_else(|e| e.into_inner());
+    let c = computer("braces", "user");
+    let names = ["a{b}.txt", "{{name}}.tpl", "{x}/y.txt"];
+    for os in ["windows", "linux", "freebsd", "macos"] {
+        for name in names {
+            let path = c.path(&format!("dist/{os}/{name}"));
+            fs::create_dir_all(path.parent().unwrap()).unwrap();
+            fs::write(path, name).unwrap();
+        }
+    }
+    let start = PROJECT.find("[shortcuts]").unwrap();
+    let rest = "[shortcuts]\nmenu = false\ndesktop = false\n[[commands]]\nrun = \"notes\"\nargs = [\"{app}/{{ran}}.txt\"]\n\
+                [build]\nformats = [\"installer\", \"portable\"]\n";
+    let setup = c.build("1.0", &format!("{}{rest}", &PROJECT[..start]));
+    let list = c.run(&setup, &["--list"]).1;
+    let (app, unpacked) = (c.path("Acme Notes"), c.path("unpacked"));
+    assert_eq!(c.run(&setup, &["--extract", unpacked.to_str().unwrap()]).0, 0);
+    assert_eq!(c.run(&setup, &["--silent", "--folder", app.to_str().unwrap()]), (0, String::new()));
+    for name in names {
+        assert!(list.contains(&format!("{{app}}/{name}\n")), "{list}");
+        for folder in [&app, &unpacked] {
+            assert_eq!(fs::read_to_string(folder.join(name)).unwrap(), name);
+        }
+    }
+    assert_eq!(fs::read_to_string(app.join("{ran}.txt")).unwrap().trim(), "done");
+    if cfg!(target_os = "linux") {
+        let mut files = fs::read_dir(c.path("out")).unwrap().map(|e| e.unwrap().path());
+        let archive = files.find(|p| p.extension().is_some_and(|e| e == "gz")).unwrap();
+        let contents = Command::new("tar").arg("-tzf").arg(archive).output().unwrap().stdout;
+        let contents = String::from_utf8_lossy(&contents).into_owned();
+        assert!(names.iter().all(|name| contents.contains(&format!("/{name}\n"))), "{contents}");
+    }
+    fs::remove_file(app.join("{ran}.txt")).unwrap();
+    c.uninstall();
+    assert!(!app.exists());
 }
 
 /// Programs with data of their own have to know whether people want to get rid of that as well.

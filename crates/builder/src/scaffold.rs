@@ -1,6 +1,6 @@
 //! Looking at a folder and writing a first project file for it.
 
-use crate::{compile::slug, picture};
+use crate::{compile::suggested_id, macos, picture};
 use installwerk_core::{Arch, Os, Platform};
 use std::{
     collections::{BTreeMap, BTreeSet},
@@ -293,12 +293,8 @@ fn details(program: &Path, os: Os) -> Details {
 }
 
 fn macos_details(bundle: &Path) -> Details {
-    let plist = fs::read_to_string(bundle.join("Contents/Info.plist")).unwrap_or_default();
-    let value = |key: &str| {
-        let rest = plist.split_once(&format!("<key>{key}</key>"))?.1;
-        let text = rest.split_once("<string>")?.1.split_once("</string>")?.0;
-        Some(text.trim().to_owned())
-    };
+    let info = macos::read_info(bundle).unwrap_or_default();
+    let value = |key: &str| Some(info.get(key)?.as_string()?.trim().to_owned());
     Details {
         name: value("CFBundleDisplayName").or_else(|| value("CFBundleName")).unwrap_or_default(),
         version: value("CFBundleShortVersionString").unwrap_or_default(),
@@ -341,11 +337,15 @@ fn is_for_freebsd(head: &[u8]) -> bool {
 /// Reads the version details that Windows shows in the file properties.
 fn windows_details(path: &Path) -> Details {
     let Ok(bytes) = fs::read(path) else { return Details::default() };
-    // The entries are stored as UTF-16 text: name, zero, padding, value, zero.
+    // Each entry begins with its length, the length of its value and its kind. Then name and value follow as UTF-16, both
+    // with zeros at the end. An empty value is missing completely, so the length tells where the next entry begins.
     let value = |name: &str| -> String {
         let key: Vec<u8> = name.encode_utf16().chain([0]).flat_map(u16::to_le_bytes).collect();
         let Some(at) = bytes.windows(key.len()).rposition(|w| w == key) else { return String::new() };
-        let units = bytes[at + key.len()..].as_chunks().0.iter().map(|c| u16::from_le_bytes(*c));
+        let Some(start) = at.checked_sub(6) else { return String::new() };
+        let length = usize::from(u16::from_le_bytes([bytes[start], bytes[start + 1]]));
+        let entry = bytes.get(at + key.len()..start + length).unwrap_or_default();
+        let units = entry.as_chunks().0.iter().map(|c| u16::from_le_bytes(*c));
         let text: Vec<u16> = units.skip_while(|u| *u == 0).take_while(|u| *u != 0).take(200).collect();
         String::from_utf16_lossy(&text).trim().to_owned()
     };
@@ -443,10 +443,7 @@ impl Draft {
     /// The project file, with short comments for the next steps.
     pub fn to_toml(&self) -> String {
         let text = |s: &str| toml_edit::Value::from(s).to_string();
-        let id = match (slug(&self.publisher), slug(&self.name)) {
-            (p, n) if p.is_empty() || p == n => n,
-            (p, n) => format!("{p}.{n}"),
-        };
+        let id = suggested_id(&self.publisher, &self.name);
         let mut out = String::from("# Installwerk project. Build it with: installwerk build\n\n[app]\n");
         let _ =
             writeln!(out, "id = {}   # connects updates with installed versions; never change it", text(&id));
@@ -526,7 +523,18 @@ mod tests {
         exe[60] = 128;
         exe[128..134].copy_from_slice(b"PE\0\0\x64\x86");
         for (name, value) in details {
-            exe.extend(format!("{name}\0\0{value}\0").encode_utf16().flat_map(u16::to_le_bytes));
+            let name: Vec<u16> = name.encode_utf16().chain([0]).collect();
+            // The value starts at a multiple of four bytes, and nothing is written for an empty one.
+            let padding = usize::from(name.len().is_multiple_of(2));
+            let mut value: Vec<u16> = value.encode_utf16().collect();
+            if !value.is_empty() {
+                value.push(0);
+            }
+            let length = 2 * (3 + name.len() + padding + value.len());
+            let head = [length as u16, value.len() as u16, 1];
+            let entry = head.into_iter().chain(name).chain(vec![0; padding]).chain(value);
+            exe.extend(entry.flat_map(u16::to_le_bytes));
+            exe.resize(exe.len().next_multiple_of(4), 0);
         }
         exe
     }
@@ -562,6 +570,59 @@ mod tests {
         let loaded = Loaded::from_text(&root.join("installwerk.toml"), text.clone())
             .unwrap_or_else(|p| panic!("{}\n{text}", p.diagnostic));
         assert_eq!(compile::check(&loaded), [], "{text}");
+    }
+
+    /// Many programs are built without them.
+    #[test]
+    fn missing_details_are_not_taken_from_the_next_entry() {
+        let dir = tempfile::tempdir().unwrap();
+        let details = [
+            ("CompanyName", ""),
+            ("FileDescription", "Notes"),
+            ("LegalCopyright", ""),
+            ("ProductName", "Notes"),
+        ];
+        write(dir.path(), "notes.exe", &windows_program(&details));
+        let found = windows_details(&dir.path().join("notes.exe"));
+        assert_eq!(
+            (found.name.as_str(), found.publisher, found.copyright),
+            ("Notes", String::new(), String::new())
+        );
+    }
+
+    #[test]
+    fn details_of_macos_are_understood_in_every_notation() {
+        let dir = tempfile::tempdir().unwrap();
+        let text = "<plist version=\"1.0\"><dict><key>CFBundleName</key><!-- a <string>comment</string> -->\
+                    <string>Cut &amp; Paste</string><key>CFBundleShortVersionString</key><string>2.1</string>\
+                    </dict></plist>";
+        let binary = {
+            let value = plist::Value::from_reader(std::io::Cursor::new(text)).unwrap();
+            let mut out = Vec::new();
+            value.to_writer_binary(&mut out).unwrap();
+            out
+        };
+        for (name, bytes) in [("A.app", text.as_bytes()), ("B.app", &binary)] {
+            write(dir.path(), &format!("{name}/Contents/Info.plist"), bytes);
+            let found = macos_details(&dir.path().join(name));
+            assert_eq!((found.name.as_str(), found.version.as_str()), ("Cut & Paste", "2.1"), "{name}");
+        }
+    }
+
+    #[test]
+    fn names_in_every_alphabet_lead_to_a_valid_project() {
+        let dir = tempfile::tempdir().unwrap();
+        write(dir.path(), "记事本/notes", &elf());
+        let draft =
+            Draft {
+                name: "记事本".into(), publisher: "Заметки".into(), ..inspect(dir.path(), "记事本")
+            };
+        let text = draft.to_toml();
+        let loaded = Loaded::from_text(&dir.path().join("installwerk.toml"), text.clone()).unwrap();
+        assert_eq!(compile::check(&loaded), [], "{text}");
+        let other = Draft { name: "日记".into(), ..draft.clone() }.to_toml();
+        let id = |text: &str| text.lines().find(|l| l.starts_with("id")).unwrap().to_owned();
+        assert_eq!((id(&text), id(&text) == id(&other)), (id(&draft.to_toml()), false));
     }
 
     /// Finished programs often have a folder `bin`. Only next to source code it is all there is to install.

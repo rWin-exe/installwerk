@@ -22,6 +22,7 @@ use installwerk_core::{
     container::Package,
     lang::{self, Language, Msg, size},
     manifest::Scope,
+    placeholder,
     record::{Choices, Item, RECORD_FILE, Record},
 };
 use installwerk_ui::wizard::Outcome;
@@ -136,7 +137,7 @@ fn run(args: &Args) -> Result<u8> {
         Action::List => {
             for entry in &manifest.entries {
                 let size = entry.data.as_ref().map_or(String::new(), |d| size(d.size, "en"));
-                println!("{size:>9}  {}", entry.path);
+                println!("{size:>9}  {}", placeholder::readable(&entry.path));
             }
         }
         Action::Verify => {

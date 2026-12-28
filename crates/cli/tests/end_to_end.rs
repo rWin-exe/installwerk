@@ -7,7 +7,7 @@ mod common;
 use common::{EXE, Test, runtimes};
 use std::{
     env, fs,
-    path::Path,
+    path::{Path, PathBuf},
     time::{Duration, Instant},
 };
 
@@ -151,8 +151,9 @@ fn from_folder_to_installer_and_back() {
         assert!(installed.is_file(), "{options:?}");
     }
     assert_eq!(t.run(&one, &["--silent", "--dry-run", "--uninstall"]), 0);
-    let plan = t.command(&uninstaller, &["--dry-run"]).stdout;
-    assert!(String::from_utf8_lossy(&plan).contains(&format!("delete   {}", installed.display())));
+    let plan = String::from_utf8(t.command(&uninstaller, &["--dry-run"]).stdout).unwrap();
+    let program = installed.components().collect::<PathBuf>();
+    assert!(plan.contains(&format!("delete   {}", program.display())), "{plan}");
 
     // Second version, installed over the first one without naming the folder again.
     fs::remove_file(t.path("dist/data/old.txt")).unwrap();

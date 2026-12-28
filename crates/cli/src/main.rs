@@ -133,7 +133,7 @@ fn run(args: Args) -> Result<bool> {
                 bail!("the language \"{language}\" is not available; known are {}", known.join(", "));
             }
             let texts = Language::new(&language, &Default::default());
-            let lines = Msg::ALL.iter().map(|m| format!("{} = {:?}\n", m.key(), texts.get(*m)));
+            let lines = Msg::ALL.iter().map(|m| format!("{} = {}\n", m.key(), edit::quoted(texts.get(*m))));
             let all = format!("[texts.{language}]\n{}", lines.collect::<String>());
             let _ = std::io::stdout().write_all(all.as_bytes());
             Ok(true)

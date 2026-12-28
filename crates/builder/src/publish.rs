@@ -119,14 +119,19 @@ fn address(loaded: &Loaded, target: Platform, file: &str) -> Result<String, plac
         placeholder::expand(&app.version, |n| files::build_value(n, target, "")).unwrap_or_default();
     let url = loaded.project.publish.url.as_deref().unwrap_or_default();
     let folder = placeholder::expand(url, |n| files::build_value(n, target, version.trim()))?;
-    Ok(format!("{}/{}", folder.trim_end_matches('/'), file.replace(' ', "%20")))
+    Ok(format!("{}/{}", folder.trim_end_matches('/'), encode(file)))
+}
+
+/// A file name as a part of a web address. Only what has no place there is replaced.
+fn encode(file: &str) -> String {
+    let fits = |b: u8| b.is_ascii_graphic() && !b"\"#%<>?[\\]^`{|}".contains(&b);
+    file.bytes().map(|b| if fits(b) { char::from(b).to_string() } else { format!("%{b:02X}") }).collect()
 }
 
 /// Name of the file that tells installed programs about the latest version.
 fn feed_name(loaded: &Loaded) -> String {
     let app = &loaded.project.app;
-    let name = compile::slug(&app.name);
-    let name = if name.is_empty() { compile::slug(app.id.as_deref().unwrap_or("app")) } else { name };
+    let name = compile::short_name(&app.name, app.id.as_deref().unwrap_or_default());
     format!("{name}.update.json")
 }
 
@@ -237,6 +242,12 @@ pub fn license_name(text: &str) -> &'static str {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn file_names_become_a_part_of_an_address() {
+        assert_eq!(encode("Acme-Notes+x_1.0~a.exe"), "Acme-Notes+x_1.0~a.exe");
+        assert_eq!(encode("Grüße 100%#1.exe"), "Gr%C3%BC%C3%9Fe%20100%25%231.exe");
+    }
 
     #[test]
     fn common_licences_are_recognised() {

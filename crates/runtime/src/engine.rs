@@ -686,8 +686,10 @@ pub fn verify(package: &Package) -> Result<()> {
 pub fn extract(package: &Package, folder: &Path) -> Result<()> {
     extract_each(package, &mut |template| {
         // `{app}` becomes the folder itself, the others get folders of their own.
-        let relative =
-            template.strip_prefix("{app}/").map_or_else(|| template.replace(['{', '}'], ""), str::to_owned);
+        let relative = placeholder::expand(template, |name| match name {
+            "app" => Some(String::new()),
+            other => Some(other.replace(':', "-")),
+        })?;
         let relative: PathBuf = Path::new(&relative)
             .components()
             .filter(|c| matches!(c, std::path::Component::Normal(_)))

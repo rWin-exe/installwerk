@@ -1,8 +1,11 @@
 //! Descriptions for package managers, in the form that their collections expect.
 
 use super::{Published, license_name};
-use crate::project::{Format, Manager};
-use installwerk_core::{Arch, Manifest, Os, manifest::Scope};
+use crate::{
+    compile::short_name,
+    project::{Format, Manager},
+};
+use installwerk_core::{Arch, Manifest, Os, manifest::Scope, placeholder};
 use serde_json::{Value, json};
 
 /// Name of the file (with folders) and its contents.
@@ -135,7 +138,7 @@ const MACOS: [(&str, &str); 6] = [
 fn homebrew(files: &[Published]) -> Option<(String, String)> {
     // Copying an application is simpler than running an installer.
     let bundle = |f: &Published| {
-        let main = f.compiled.manifest.app.main.as_ref()?.strip_prefix("{app}/")?.to_owned();
+        let main = placeholder::inside_app(f.compiled.manifest.app.main.as_ref()?)?;
         (main.ends_with(".app") && !main.contains('/')).then_some(main)
     };
     let images: Vec<_> = of(files, Os::Macos, Format::Dmg);
@@ -155,7 +158,7 @@ fn homebrew(files: &[Published]) -> Option<(String, String)> {
         let safe = text.replace('\\', "\\\\").replace('"', "\\\"").replace('#', "\\#");
         format!("\"{}\"", safe.replace(['\n', '\r'], " "))
     };
-    let name = crate::compile::slug(&m.app.name);
+    let name = short_name(&m.app.name, &m.app.id);
     let mut out = format!("cask \"{name}\" do\n");
     let mut line = |text: String| out.push_str(&format!("{text}\n"));
     line(format!("  version {}", text(version(m))));
@@ -191,8 +194,8 @@ fn homebrew(files: &[Published]) -> Option<(String, String)> {
     if let Some(bundle) = bundle(file).filter(|_| file.built.format == Format::Portable || drag(file)) {
         line(format!("  app {}", text(&bundle)));
         for command in &m.terminal {
-            if let Some(path) = command.target.strip_prefix("{app}/").filter(|p| p.starts_with(&bundle)) {
-                let (path, name) = (text(path), text(&command.name));
+            if let Some(path) = placeholder::inside_app(&command.target).filter(|p| p.starts_with(&bundle)) {
+                let (path, name) = (text(&path), text(&command.name));
                 line(format!("  binary \"#{{appdir}}/{}, target: {name}", path.trim_start_matches('"')));
             }
         }
@@ -221,7 +224,7 @@ fn homebrew(files: &[Published]) -> Option<(String, String)> {
 fn scoop(files: &[Published]) -> Option<(String, String)> {
     let files = of(files, Os::Windows, Format::Portable);
     let m = &files.first()?.compiled.manifest;
-    let inside = |path: &str| path.strip_prefix("{app}/").map(|p| p.replace('/', "\\"));
+    let inside = |path: &str| placeholder::inside_app(path).map(|p| p.replace('/', "\\"));
     let mut out = json!({
         "version": version(m),
         "description": summary(m),
@@ -248,5 +251,5 @@ fn scoop(files: &[Published]) -> Option<(String, String)> {
         out["persist"] = settings.into();
     }
     let text = serde_json::to_string_pretty(&out).ok()?;
-    Some((format!("{}.json", crate::compile::slug(&m.app.name)), text + "\n"))
+    Some((format!("{}.json", short_name(&m.app.name, &m.app.id)), text + "\n"))
 }

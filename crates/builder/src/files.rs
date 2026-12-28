@@ -2,6 +2,7 @@
 
 use crate::{
     diagnostic::{Diagnostic, Phrase, mistake, say, similar},
+    edit::quoted,
     load::Loaded,
     project::Files,
 };
@@ -20,7 +21,7 @@ const JUNK: [&str; 3] = [".DS_Store", "Thumbs.db", "desktop.ini"];
 #[derive(Clone, Debug, PartialEq)]
 pub struct Found {
     pub kind: Kind,
-    /// Path on the target computer with `/` and placeholders.
+    /// Path on the target computer with `/` and placeholders. Braces in the names of files are doubled.
     pub path: String,
 }
 
@@ -78,7 +79,7 @@ pub fn collect(
         }
         walk(&base, target, &own, &mut |relative, kind| {
             if include.is_match(relative) && !exclude.is_match(relative) && kind != Kind::Folder {
-                found.push(Found { kind, path: join(to, relative) });
+                found.push(Found { kind, path: join(to, &placeholder::escape(relative)) });
             }
         })
         .map_err(|e| Diagnostic::error(&from_field, e))?;
@@ -87,17 +88,21 @@ pub fn collect(
         let name = from.rsplit('/').next().unwrap_or(from);
         if source.is_dir() {
             // An application bundle is one thing; its folder has to stay around the contents.
-            let to = if name.ends_with(".app") { join(to, name) } else { to.to_owned() };
+            let to =
+                if name.ends_with(".app") { join(to, &placeholder::escape(name)) } else { to.to_owned() };
             walk(&source, target, &own, &mut |relative, kind| {
                 if !exclude.is_match(relative) {
-                    found.push(Found { kind, path: join(&to, relative) });
+                    found.push(Found { kind, path: join(&to, &placeholder::escape(relative)) });
                 }
             })
             .map_err(|e| Diagnostic::error(&from_field, e))?;
         } else if source.is_file() {
-            let name = section.rename.as_deref().unwrap_or(name);
+            let name = match &section.rename {
+                Some(name) => new_name(name, &format!("{field}.rename"), target, version)?,
+                None => placeholder::escape(name),
+            };
             let kind = file(&source).map_err(|e| Diagnostic::error(&from_field, e))?;
-            found.push(Found { kind, path: join(to, name) });
+            found.push(Found { kind, path: join(to, &name) });
         } else {
             return Err(missing(folder, &section.from, from, &from_field, target));
         }
@@ -120,6 +125,19 @@ pub fn collect(
     }
     found.sort_by(|a, b| a.path.cmp(&b.path));
     Ok(found)
+}
+
+/// The name that the author wants for a file.
+fn new_name(name: &str, field: &str, target: Platform, version: &str) -> Result<String, Diagnostic> {
+    let known = |name: &str| build_value(name, target, version).map(|value| placeholder::escape(&value));
+    let name = placeholder::refine(&name.replace('\\', "/"), known).map_err(|e| {
+        Diagnostic::error(field, mistake(&e))
+            .help(say!("known are {os}, {arch}, {target}, {version} and {env:NAME}"))
+    })?;
+    if name.split('/').any(|part| ["", ".", ".."].contains(&part)) {
+        return Err(Diagnostic::error(field, say!("a path must not contain \"..\" or \".\"")));
+    }
+    Ok(name)
 }
 
 fn join(folder: &str, name: &str) -> String {
@@ -268,7 +286,7 @@ fn missing(folder: &Path, raw: &str, path: &str, field: &str, target: Platform) 
             } else {
                 say!("\"{}\" contains \"{}\"; did you mean \"{}\"?", parent, best, fixed)
             };
-            d.help(help).fix(say!("Use \"{}\"", fixed), format!("{fixed:?}"))
+            d.help(help).fix(say!("Use \"{}\"", fixed), quoted(&fixed))
         } else if names.is_empty() && top {
             d.help(say!("the project folder is empty; build your program first"))
         } else if names.is_empty() {
@@ -336,6 +354,28 @@ mod tests {
         assert_eq!(p("from = \"docs/c.txt\"\nrename = \"README.txt\"", "windows"), ["{app}/README.txt"]);
         assert_eq!(p("from = \"dist/{os}\"", "macos"), ["{app}/Notes.app/Contents/Info.plist"]);
         assert_eq!(p("from = \"dist/macos/Notes.app\"", "macos"), ["{app}/Notes.app/Contents/Info.plist"]);
+    }
+
+    /// Otherwise they would be taken for placeholders on the computer of the user.
+    #[test]
+    fn braces_in_file_names_are_doubled() {
+        let dir = tree(&["dist/{{name}}.tpl", "dist/a{b}.txt", "dist/{x}/y"]);
+        let all = ["{app}/a{{b}}.txt", "{app}/{{x}}/y", "{app}/{{{{name}}}}.tpl"];
+        for toml in ["from = \"dist\"", "from = \"dist/**/*\""] {
+            assert_eq!(paths(&dir, toml, "linux").unwrap(), all, "{toml}");
+        }
+        assert_eq!(paths(&dir, "from = \"dist/a{{b}}.txt\"", "linux").unwrap(), all[..1]);
+    }
+
+    #[test]
+    fn new_names_are_checked() {
+        let dir = tree(&["a.txt"]);
+        let rename = |name: &str| paths(&dir, &format!("from = \"a.txt\"\nrename = '{name}'"), "linux");
+        assert_eq!(rename("notes-{version}.txt").unwrap(), ["{app}/notes-1.0.txt"]);
+        assert_eq!(rename("docs\\b.txt").unwrap(), ["{app}/docs/b.txt"]);
+        for bad in ["../b.txt", "", "docs/", "{app}/b.txt"] {
+            assert_eq!(rename(bad).unwrap_err().field, "files[0].rename", "{bad}");
+        }
     }
 
     /// Otherwise every installer would contain the one before, and grow with each build.

@@ -4,6 +4,7 @@ mod needs;
 
 use crate::{
     diagnostic::{Diagnostic, Severity, mistake, say, similar},
+    edit::quoted,
     files::{self, Kind},
     load::Loaded,
     picture,
@@ -13,12 +14,13 @@ use crate::{
 use image::RgbaImage;
 use installwerk_core::{
     Arch, Manifest, Os, Platform, Text,
-    container::{Content, Source},
+    container::{Content, Source, hex},
     lang::{self, Msg},
     manifest::{self, Entry, Place, RegistryData, Scope, Shortcut, When},
     placeholder,
     update::Updates,
 };
+use sha2::{Digest, Sha256};
 use std::{
     collections::{BTreeMap, BTreeSet},
     path::{Path, PathBuf},
@@ -210,10 +212,7 @@ impl Compiler<'_> {
             }
         }
 
-        let suggestion = match (slug(&app.publisher), slug(&app.name)) {
-            (p, n) if p.is_empty() || p == n => n,
-            (p, n) => format!("{p}.{n}"),
-        };
+        let suggestion = suggested_id(&app.publisher, &app.name);
         match &app.id {
             Some(id) => {
                 let valid = |c: char| c.is_ascii_alphanumeric() || matches!(c, '.' | '-' | '_');
@@ -224,7 +223,7 @@ impl Compiler<'_> {
                     self.messages.push(
                         Diagnostic::error("app.id", say!("\"{}\" cannot be used as ID", id))
                             .help(say!("allowed are letters, digits, dots and hyphens"))
-                            .fix(say!("Use a valid ID"), format!("{suggestion:?}")),
+                            .fix(say!("Use a valid ID"), quoted(&suggestion)),
                     );
                 }
                 self.id = id.clone();
@@ -238,7 +237,7 @@ impl Compiler<'_> {
                     Diagnostic::hint("app.id", say!("the project has no permanent ID yet"))
                         .help(say!("with an ID, updates find the program even after you rename it"))
                         .notation(say!("add id = \"{}\" to [app]", suggestion))
-                        .fix(say!("Add an ID"), format!("{suggestion:?}")),
+                        .fix(say!("Add an ID"), quoted(&suggestion)),
                 );
                 self.id = suggestion;
             }
@@ -254,7 +253,7 @@ impl Compiler<'_> {
             if !url.is_empty() && !url.starts_with("https://") && !url.starts_with("http://") {
                 self.messages.push(
                     Diagnostic::error(field, say!("a web address starts with https://"))
-                        .fix(say!("Add https://"), format!("{:?}", format!("https://{url}"))),
+                        .fix(say!("Add https://"), quoted(&format!("https://{url}"))),
                 );
             }
         }
@@ -475,9 +474,9 @@ impl Compiler<'_> {
             };
             let d = Diagnostic::error(format!("{field}.{kind}"), message);
             self.messages.push(match similar(name, known.iter().copied()) {
-                Some(best) => d
-                    .help(say!("did you mean \"{}\"?", best))
-                    .fix(say!("Use \"{}\"", best), format!("{best:?}")),
+                Some(best) => {
+                    d.help(say!("did you mean \"{}\"?", best)).fix(say!("Use \"{}\"", best), quoted(best))
+                }
                 None => d.notation(say!("add a section [[{}s]] with id = \"{}\"", kind, name)),
             });
         }
@@ -558,7 +557,7 @@ impl Compiler<'_> {
                     say!("the finished installers end up in the folder with your program"),
                 )
                 .help(say!("the next installer would contain them; choose another folder"))
-                .fix(say!("Use \"{}\"", scaffold::OTHER_OUTPUT), format!("{:?}", scaffold::OTHER_OUTPUT)),
+                .fix(say!("Use \"{}\"", scaffold::OTHER_OUTPUT), quoted(scaffold::OTHER_OUTPUT)),
             );
         }
     }
@@ -585,7 +584,7 @@ impl Compiler<'_> {
             "con", "prn", "aux", "nul", "com1", "com2", "com3", "com4", "com5", "com6", "com7", "com8",
             "com9", "lpt1", "lpt2", "lpt3", "lpt4", "lpt5", "lpt6", "lpt7", "lpt8", "lpt9",
         ];
-        for part in path.split('/').skip(1) {
+        for part in placeholder::readable(path).split('/').skip(1) {
             let stem = part.split('.').next().unwrap_or_default().trim_end_matches(' ').to_lowercase();
             if part.contains(['<', '>', ':', '"', '|', '?', '*', '\\'])
                 || part.ends_with(['.', ' '])
@@ -608,12 +607,13 @@ impl Compiler<'_> {
         let folder = |name: &str| self.is_place(name);
         let clean = path.trim().replace('\\', "/");
         let clean = clean.trim_end_matches('/');
-        let filled = placeholder::expand(clean, |name| match name {
-            "name" => Some(folder_name(&self.loaded.project.app.name)),
+        let app = &self.loaded.project.app;
+        let filled = placeholder::refine(clean, |name| match name {
+            "name" => Some(placeholder::escape(&folder_name(&app.name))),
             "id" => Some(self.id.clone()),
-            "publisher" => Some(folder_name(&self.loaded.project.app.publisher)),
+            "publisher" => Some(placeholder::escape(&folder_name(&app.publisher))),
             n if folder(n) || self.is_answer(n) => Some(format!("{{{n}}}")),
-            n => files::build_value(n, self.target, &self.version),
+            n => files::build_value(n, self.target, &self.version).map(|v| placeholder::escape(&v)),
         });
         let filled = match filled {
             Ok(filled) => filled,
@@ -636,14 +636,15 @@ impl Compiler<'_> {
                 return "{app}".into();
             }
         };
-        let absolute = filled.starts_with('{') || (self.target.os != Os::Windows && filled.starts_with('/'));
+        let known = filled.starts_with('{') && !filled.starts_with("{{");
+        let absolute = known || (self.target.os != Os::Windows && filled.starts_with('/'));
         let drive = self.target.os == Os::Windows && filled.get(1..3) == Some(":/");
         if !absolute && !drive {
             let better = format!("{{app}}/{}", filled.trim_start_matches("./"));
             self.messages.push(
                 Diagnostic::error(field, say!("\"{}\" does not say where the folder is", path))
                     .help(say!("for a folder inside the installation folder write \"{}\"", better))
-                    .fix(say!("Place it inside the installation folder"), format!("{better:?}")),
+                    .fix(say!("Place it inside the installation folder"), quoted(&better)),
             );
         }
         if filled.split('/').any(|p| p == ".." || p == ".") {
@@ -670,7 +671,10 @@ impl Compiler<'_> {
                 e == path || e.starts_with(&inside)
             })
         };
-        if let Some(path) = endings.iter().map(|e| format!("{{app}}/{clean}{e}")).find(|p| exists(p)) {
+        // Nobody expects that braces have to be doubled in the name of a program.
+        let names = [clean.to_owned(), placeholder::escape(clean)];
+        let paths = names.iter().flat_map(|name| endings.iter().map(move |e| format!("{{app}}/{name}{e}")));
+        if let Some(path) = paths.into_iter().find(|p| exists(p)) {
             return Some(path);
         }
         if m.entries.is_empty() {
@@ -689,7 +693,7 @@ impl Compiler<'_> {
             Some(best) if matches!(name, PerSystem::Same(_)) => d
                 .help(say!("did you mean \"{}\"?", best))
                 .notation(each(&best))
-                .fix(say!("Use \"{}\"", best), format!("{best:?}")),
+                .fix(say!("Use \"{}\"", best), quoted(&best)),
             Some(best) => d.help(say!("did you mean \"{}\"?", best)),
             None if programs.is_empty() => d.help(say!("none of the files is a program")),
             None => {
@@ -719,7 +723,7 @@ impl Compiler<'_> {
                     Os::Macos if m.app.main.as_ref().is_some_and(|p| p.ends_with(".app")) => {
                         "{programs}".into()
                     }
-                    Os::Linux | Os::Freebsd => format!("{{programs}}/{}", some(slug(name), "app")),
+                    Os::Linux | Os::Freebsd => format!("{{programs}}/{}", short_name(name, &self.id)),
                     _ => format!("{{programs}}/{}", placeholder::escape(&some(folder_name(name), "App"))),
                 }
             }
@@ -758,7 +762,7 @@ impl Compiler<'_> {
                         .help(say!("the main program gets an entry in the start menu"))
                         .notation(say!("add main = \"…\" to [app]"));
                 // With several programs, only the author knows which one it is.
-                let fix = (say!("Use \"{}\"", first), format!("{first:?}"));
+                let fix = (say!("Use \"{}\"", first), quoted(&first));
                 self.messages.push(if programs.len() == 1 { hint.fix(fix.0, fix.1) } else { hint });
             }
         }
@@ -920,8 +924,9 @@ impl Compiler<'_> {
         for (i, command) in project.environment.commands.iter().enumerate() {
             let field = format!("environment.commands[{i}]");
             let Some(target) = self.program(m, command, &field) else { continue };
-            let name = target.rsplit('/').next().unwrap_or(&target);
-            let name = [".exe", ".bat", ".cmd"].iter().fold(name, |n, e| n.strip_suffix(e).unwrap_or(n));
+            let name = placeholder::readable(target.rsplit('/').next().unwrap_or(&target));
+            let endings = [".exe", ".bat", ".cmd"];
+            let name = endings.iter().fold(name.as_str(), |n, e| n.strip_suffix(e).unwrap_or(n));
             m.terminal.push(manifest::Terminal {
                 name: name.to_owned(),
                 target: target.clone(),
@@ -1245,7 +1250,7 @@ impl Compiler<'_> {
     fn fill(&mut self, text: &str, field: &str) -> String {
         let folder = |name: &str| self.is_place(name);
         let app = &self.loaded.project.app;
-        let filled = placeholder::expand(text, |name| match name {
+        let filled = placeholder::refine(text, |name| match name {
             "name" => Some(placeholder::escape(&app.name)),
             "id" => Some(self.id.clone()),
             "publisher" => Some(placeholder::escape(&app.publisher)),
@@ -1379,16 +1384,16 @@ pub fn programs(m: &Manifest) -> Vec<String> {
         .entries
         .iter()
         .filter_map(|e| {
-            let path = e.path.strip_prefix("{app}/")?;
+            let path = placeholder::inside_app(&e.path)?;
             match os {
                 Os::Windows => {
                     let ending = path.rsplit('.').next().unwrap_or_default().to_lowercase();
-                    ["exe", "bat", "cmd"].contains(&ending.as_str()).then(|| path.to_owned())
+                    ["exe", "bat", "cmd"].contains(&ending.as_str()).then_some(path)
                 }
                 Os::Macos if path.contains(".app/") => {
                     path.split_once(".app/").map(|(bundle, _)| format!("{bundle}.app"))
                 }
-                _ => e.executable.then(|| path.to_owned()),
+                _ => e.executable.then_some(path),
             }
         })
         .collect();
@@ -1414,6 +1419,25 @@ fn short(program: &str) -> String {
 
 fn some(text: String, otherwise: &str) -> String {
     if text.is_empty() { otherwise.into() } else { text }
+}
+
+/// A short name for files and folders. Names in other alphabets have none, but every project has an ID.
+pub fn short_name(name: &str, id: &str) -> String {
+    [slug(name), slug(id)].into_iter().find(|short| !short.is_empty()).unwrap_or_else(|| "app".into())
+}
+
+/// The ID for a new project. A name in another alphabet becomes a number, which stays the same for the same name.
+pub fn suggested_id(publisher: &str, name: &str) -> String {
+    let short = match slug(name) {
+        short if short.is_empty() && !name.trim().is_empty() => {
+            format!("app-{}", &hex(&Sha256::digest(name.trim()))[..8])
+        }
+        short => short,
+    };
+    match slug(publisher) {
+        publisher if publisher.is_empty() || publisher == short || short.is_empty() => short,
+        publisher => format!("{publisher}.{short}"),
+    }
 }
 
 /// Lower-case letters, digits and hyphens: `Ä & B Notes` becomes `ae-b-notes`.

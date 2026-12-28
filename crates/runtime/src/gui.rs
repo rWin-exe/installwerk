@@ -20,6 +20,7 @@ use installwerk_core::{
     container::Package,
     lang::{Language, Msg},
     manifest::{Image, Scope},
+    placeholder,
     record::{Choices, Record, Stage},
     update::Release,
 };
@@ -386,16 +387,17 @@ impl Host for Real {
 
     fn browse(&mut self, what: Browse, current: &Path, ctx: &Context) {
         let start = current.ancestors().find(|p| p.is_dir()).unwrap_or(Path::new("")).to_owned();
-        let name =
-            self.session.package.manifest.install.user_folder.rsplit('/').next().unwrap_or("").to_owned();
+        let suggested = &self.session.package.manifest.install.user_folder;
+        // Without a name of its own, there is nothing to complete.
+        let name = suggested.rsplit('/').next().and_then(|name| placeholder::expand(name, |_| None).ok());
         let (picked, ctx) = (Arc::clone(&self.picked), ctx.clone());
         let kind = if what == Browse::File { Pick::File(&[]) } else { Pick::Folder };
         dialogs::pick(kind, start, move |path| {
             // People choose the place for the program, not a folder that only belongs to it.
-            let complete = what != Browse::Installation
-                || name.contains('{')
-                || path.file_name().is_some_and(|f| *f == *name);
-            let path = if complete { path } else { path.join(name) };
+            let path = match &name {
+                Some(name) if what == Browse::Installation && !path.ends_with(name) => path.join(name),
+                _ => path,
+            };
             *picked.lock().unwrap_or_else(|e| e.into_inner()) = Some(path);
             ctx.request_repaint();
         });
