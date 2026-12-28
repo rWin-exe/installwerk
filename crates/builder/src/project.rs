@@ -630,6 +630,22 @@ pub struct Requirements {
     /// Only for `eopkg`. The common libraries that your programs use are found automatically.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub eopkg: Vec<String>,
+    /// Packages that PisiLinux has to install as well, for example `ffmpeg`.
+    ///
+    /// Only for `pisi`. The common libraries that your programs use are found automatically.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub pisi: Vec<String>,
+    /// Packages that Gentoo has to install as well, for example `media-video/ffmpeg`.
+    ///
+    /// Only for `gpkg`. The common libraries that your programs use are found automatically.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub gpkg: Vec<String>,
+    /// Packages that have to be there on Slackware as well, for example `ffmpeg`.
+    ///
+    /// Only for `slackware`, which installs nothing by itself. The package names those that are missing, and also the
+    /// libraries that your programs use.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub slackware: Vec<String>,
     /// Packages that Alpine Linux has to install as well, for example `ffmpeg`.
     ///
     /// Only for `apk`. The libraries that your programs use are found automatically.
@@ -956,6 +972,12 @@ pub enum Format {
     Xbps,
     /// A package for Solus, which only exists for Intel and AMD processors.
     Eopkg,
+    /// A package for PisiLinux, which only exists for Intel and AMD processors.
+    Pisi,
+    /// A package for Gentoo, which its users install without compiling anything.
+    Gpkg,
+    /// A package for Slackware and its relatives.
+    Slackware,
     /// A package for Alpine Linux. Its C library differs from that of the others, so it needs programs that were
     /// built for it.
     Apk,
@@ -964,7 +986,7 @@ pub enum Format {
 }
 
 impl Format {
-    pub const ALL: [Format; 10] = [
+    pub const ALL: [Format; 13] = [
         Format::Installer,
         Format::Portable,
         Format::Dmg,
@@ -973,6 +995,9 @@ impl Format {
         Format::Pacman,
         Format::Xbps,
         Format::Eopkg,
+        Format::Pisi,
+        Format::Gpkg,
+        Format::Slackware,
         Format::Apk,
         Format::Pkg,
     ];
@@ -981,9 +1006,9 @@ impl Format {
         match self {
             Format::Installer | Format::Portable => true,
             Format::Dmg => target.os == Os::Macos,
-            Format::Deb | Format::Rpm | Format::Pacman | Format::Xbps | Format::Apk => target.os == Os::Linux,
-            Format::Eopkg => target.os == Os::Linux && target.arch != Some(Arch::Arm64),
+            Format::Eopkg | Format::Pisi => target.os == Os::Linux && target.arch != Some(Arch::Arm64),
             Format::Pkg => target.os == Os::Freebsd,
+            _ => target.os == Os::Linux,
         }
     }
 
@@ -997,6 +1022,9 @@ impl Format {
             Format::Pacman => "pacman",
             Format::Xbps => "xbps",
             Format::Eopkg => "eopkg",
+            Format::Pisi => "pisi",
+            Format::Gpkg => "gpkg",
+            Format::Slackware => "slackware",
             Format::Apk => "apk",
             Format::Pkg => "pkg",
         }

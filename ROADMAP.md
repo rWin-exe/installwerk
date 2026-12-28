@@ -197,6 +197,7 @@ wizard can be completed without a mouse.
 - [x] FreeBSD as fourth system: installer with wizard, portable archive and `.pkg`, for x64 and ARM64
 - [x] Its own places, services and rights; the Studio and the command line run there as well
 - [x] Packages for Arch Linux, Void Linux, Solus and Alpine Linux, written without system tools
+- [x] Packages for PisiLinux, Gentoo and Slackware
 - [x] Installwerk itself is available in all of these forms
 - [x] Continuous test: every package manager installs, checks and removes its package; all tests run on FreeBSD
 

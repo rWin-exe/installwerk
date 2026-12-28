@@ -140,8 +140,8 @@ fertige Aktion für die automatische Erstellung, Prüfung von Sicherheit, Barrie
 
 ### 11 · FreeBSD und weitere Paketverwaltungen
 FreeBSD als viertes System: Installer mit Assistent, portables Archiv und `.pkg`, mit eigenen Ordnern,
-Diensten und Rechten. Dazu Pakete für Arch Linux, Void Linux, Solus und Alpine Linux ohne Systemwerkzeuge.
-Auch Installwerk selbst gibt es in allen diesen Formen.
+Diensten und Rechten. Dazu Pakete für Arch Linux, Void Linux, Solus, PisiLinux, Gentoo, Slackware und Alpine
+Linux ohne Systemwerkzeuge. Auch Installwerk selbst gibt es in allen diesen Formen.
 **Fertig, wenn** jede Paketverwaltung beim Aktualisieren und Entfernen die Einstellungen der Benutzer behält
 und ein Installer, der auf einem anderen System gebaut wurde, unter FreeBSD sauber installiert und
 deinstalliert.

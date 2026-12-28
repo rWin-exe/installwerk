@@ -27,7 +27,9 @@ targets = [
   "windows-x64", "windows-arm64", "macos", "linux-x64", "linux-arm64", "freebsd-x64", "freebsd-arm64",
 ]
 # Packages for Alpine contain other programs, so the workflow for releases builds them in a second step.
-formats = ["installer", "portable", "dmg", "deb", "rpm", "pacman", "xbps", "eopkg", "pkg"]
+formats = [
+  "installer", "portable", "dmg", "deb", "rpm", "pacman", "xbps", "eopkg", "pisi", "gpkg", "slackware", "pkg",
+]
 
 [publish]
 url = "https://github.com/rWin-exe/installwerk/releases/download/v{version}"

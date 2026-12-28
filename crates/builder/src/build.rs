@@ -171,7 +171,16 @@ pub fn build(
             packages::xbps::write(&unfinished, &compiled, target, &needs.xbps, small, &mut progress)
         }
         Format::Eopkg => {
-            packages::eopkg::write(&unfinished, &compiled, target, &needs.eopkg, small, &mut progress)
+            packages::pisi::write(&unfinished, &compiled, target, format, &needs.eopkg, small, &mut progress)
+        }
+        Format::Pisi => {
+            packages::pisi::write(&unfinished, &compiled, target, format, &needs.pisi, small, &mut progress)
+        }
+        Format::Gpkg => {
+            packages::gpkg::write(&unfinished, &compiled, target, &needs.gpkg, small, &mut progress)
+        }
+        Format::Slackware => {
+            packages::slackware::write(&unfinished, &compiled, &needs.slackware, small, &mut progress)
         }
         Format::Apk => packages::apk::write(&unfinished, &compiled, target, &needs.apk, small, &mut progress),
         Format::Pkg => packages::pkg::write(&unfinished, &compiled, target, &needs.pkg, small, &mut progress),

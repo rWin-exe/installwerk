@@ -1087,6 +1087,27 @@
             "type": "string"
           }
         },
+        "pisi": {
+          "description": "Packages that PisiLinux has to install as well, for example `ffmpeg`.\n\nOnly for `pisi`. The common libraries that your programs use are found automatically.",
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "gpkg": {
+          "description": "Packages that Gentoo has to install as well, for example `media-video/ffmpeg`.\n\nOnly for `gpkg`. The common libraries that your programs use are found automatically.",
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "slackware": {
+          "description": "Packages that have to be there on Slackware as well, for example `ffmpeg`.\n\nOnly for `slackware`, which installs nothing by itself. The package names those that are missing, and also the\nlibraries that your programs use.",
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
         "apk": {
           "description": "Packages that Alpine Linux has to install as well, for example `ffmpeg`.\n\nOnly for `apk`. The libraries that your programs use are found automatically.",
           "type": "array",
@@ -1560,6 +1581,21 @@
           "description": "A package for Solus, which only exists for Intel and AMD processors.",
           "type": "string",
           "const": "eopkg"
+        },
+        {
+          "description": "A package for PisiLinux, which only exists for Intel and AMD processors.",
+          "type": "string",
+          "const": "pisi"
+        },
+        {
+          "description": "A package for Gentoo, which its users install without compiling anything.",
+          "type": "string",
+          "const": "gpkg"
+        },
+        {
+          "description": "A package for Slackware and its relatives.",
+          "type": "string",
+          "const": "slackware"
         },
         {
           "description": "A package for Alpine Linux. Its C library differs from that of the others, so it needs programs that were\nbuilt for it.",

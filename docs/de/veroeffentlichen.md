@@ -17,7 +17,7 @@ formats = ["installer", "portable", "dmg", "deb", "rpm", "pacman", "pkg"]
 | `installer` | alle | Der Installer mit seinem Assistenten: `.exe`, `.zip` mit einer Anwendung für macOS, `.run` |
 | `portable` | alle | Ein Archiv, das nur ausgepackt werden muss |
 | `dmg` | macOS | Ein Disk-Image. Eine Anwendung wird in den Ordner aller Anwendungen gezogen; wenn mehr einzurichten ist, enthält das Image den Installer |
-| `deb`, `rpm`, `pacman`, `xbps`, `eopkg`, `apk` | Linux | Pakete für die Paketverwaltungen der Distributionen, siehe unten |
+| `deb`, `rpm`, `pacman`, `xbps`, `eopkg`, `pisi`, `gpkg`, `slackware`, `apk` | Linux | Pakete für die Paketverwaltungen der Distributionen, siehe unten |
 | `pkg` | FreeBSD | Ein Paket für die Paketverwaltung von [FreeBSD](freebsd.md) |
 
 Jede Form kann auf jedem System gebaut werden. Formen, die ein System nicht kennt, werden für es weggelassen.
@@ -36,6 +36,9 @@ und die Standardantworten.
 | `pacman` | Arch Linux, Manjaro | `sudo pacman -U DATEI` |
 | `xbps` | Void Linux | `xbps-rindex -a DATEI`, danach `sudo xbps-install -R . NAME` |
 | `eopkg` | Solus | `sudo eopkg install DATEI` |
+| `pisi` | PisiLinux | `sudo pisi install DATEI` |
+| `gpkg` | Gentoo | [drei Befehle](#gentoo) |
+| `slackware` | Slackware | als `root`: `upgradepkg --install-new DATEI` |
 | `apk` | Alpine Linux | `sudo apk add --allow-untrusted ./DATEI` |
 | `pkg` | FreeBSD | als `root`: `pkg install ./DATEI` |
 
@@ -43,8 +46,9 @@ Void Linux installiert nur aus Sammlungen von Paketen; der erste Befehl macht de
 solchen.
 
 **Bibliotheken.** Die Pakete, die die Bibliotheken deiner Programme enthalten, werden automatisch gefunden. Für
-Debian, Arch Linux, Void Linux und Solus muss Installwerk den Namen jedes Pakets kennen. `installwerk check` sagt,
-wenn eines fehlt. Nenne es dann im Projekt, zusammen mit allem anderen, was dein Programm braucht:
+Debian, Arch Linux, Void Linux, Solus, PisiLinux und Gentoo muss Installwerk den Namen jedes Pakets kennen.
+`installwerk check` sagt, wenn eines fehlt. Nenne es dann im Projekt, zusammen mit allem anderen, was dein Programm
+braucht:
 
 ```toml
 [requirements]
@@ -53,11 +57,16 @@ rpm = ["ffmpeg >= 6"]
 pacman = ["ffmpeg"]
 ```
 
+Fedora und openSUSE bekommen dieselbe Datei, aber manche Pakete heißen dort verschieden. Eine solche Auswahl steht in
+Klammern: `rpm = ["(python3-pillow or python3-Pillow)"]`. Für Debian heißt es `deb = ["pkexec | policykit-1"]`.
+
 **Versionen.** `2.0.0-beta.1` ist für jede Paketverwaltung älter als `2.0.0`. Manche erlauben einen solchen Namen
 nicht, deshalb wird er in ihren Paketen anders geschrieben, zum Beispiel `2.0.0_beta1`.
 
 **Befehle.** `on = "install"` und `on = "upgrade"` wirken auch in Paketen. Die Paketverwaltungen von Fedora, openSUSE
 und FreeBSD verraten nicht, ob dieselbe Version noch einmal installiert wird, deshalb zählt das dort als Aktualisierung.
+PisiLinux und Slackware führen Befehle nur aus, wenn die Dateien da sind: `moment = "before"` gibt es dort nicht, und
+bei `undo` ist dein eigenes Programm schon weg.
 
 **Alpine Linux** hat eine andere C-Bibliothek als alle anderen Distributionen. Programme, die anderswo gebaut
 wurden, starten dort nicht, und ebenso wenig der Installer. Ob dich das betrifft, hängt von deinem Programm ab:
@@ -77,9 +86,26 @@ wurden, starten dort nicht, und ebenso wenig der Installer. Ob dich das betrifft
   SYSTEM=alpine installwerk build --target linux-x64 --format apk
   ```
 
-**Solus** gibt es nur für Intel- und AMD-Prozessoren. Seine Pakete können keine `[[commands]]` ausführen. Aus
-demselben Grund starten und enden Dienste zusammen mit dem Computer und nicht gleich nach dem Installieren oder
-Entfernen des Pakets.
+**Solus** und **PisiLinux** gibt es nur für Intel- und AMD-Prozessoren. Pakete für Solus können keine `[[commands]]`
+ausführen. Aus demselben Grund starten und enden Dienste dort zusammen mit dem Computer und nicht gleich nach dem
+Installieren oder Entfernen des Pakets.
+
+**Slackware** installiert genau das, was man ihm sagt, und nichts weiter. Deshalb sucht das Paket nach allem, was dein
+Programm braucht, und nennt, was fehlt.
+
+#### Gentoo
+
+Gentoo installiert Pakete nur aus einem bestimmten Ordner. `NAME` ist der Name am Anfang der Datei:
+
+```sh
+sudo install -Dt /var/cache/binpkgs/app-misc/NAME DATEI
+sudo emaint binhost --fix
+sudo emerge --usepkg app-misc/NAME
+```
+
+Auch der Name der Datei ist vorgeschrieben, und für den Prozessor ist darin kein Platz: Er endet für Intel- und
+AMD-Prozessoren auf `-1` und für ARM auf `-2`. Beim Aktualisieren des Systems erwähnt Gentoo, dass es für dein Paket
+kein Rezept hat. Das ist nur ein Hinweis.
 
 ## Signaturen
 

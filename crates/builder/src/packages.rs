@@ -6,13 +6,15 @@
 pub mod apk;
 pub mod deb;
 pub mod dmg;
-pub mod eopkg;
+pub mod gpkg;
 mod libraries;
 pub mod pacman;
+pub mod pisi;
 pub mod pkg;
 pub mod portable;
 pub mod rpm;
 mod services;
+pub mod slackware;
 mod tar;
 mod version;
 pub mod xbps;
@@ -154,6 +156,8 @@ struct Scripts {
     after_install: String,
     /// Only when the package is removed, not when a new version replaces it.
     before_remove: String,
+    /// The names of services and what the service manager of PisiLinux needs for them.
+    services: Vec<(String, String)>,
     /// Commands that people have to run themselves after installing.
     hint: String,
 }
@@ -191,6 +195,15 @@ fn occasion(format: Format, name: &str, version: &str, before: bool) -> String {
             (new, Some(format!("[ \"$2\" = {} ]", shell_quote(version))))
         }
         Format::Pacman | Format::Apk => ("[ -z \"$2\" ]".to_owned(), Some("[ \"$1\" = \"$2\" ]".to_owned())),
+        Format::Gpkg => {
+            let there = |version: &str| format!("[ \"$REPLACING_VERSIONS\" = {} ]", shell_quote(version));
+            (there(""), Some(there(version)))
+        }
+        Format::Slackware | Format::Pisi => {
+            let old = predecessor(name);
+            let same = format!("[ \"$(cat {old})\" = {} ]", shell_quote(version));
+            (format!("[ ! -e {old} ]"), Some(same))
+        }
         // The others do not tell which version is there, so the same one counts as an upgrade as well.
         Format::Rpm => ("[ \"$1\" = 1 ]".to_owned(), None),
         Format::Xbps => ("[ \"$4\" != yes ]".to_owned(), None),
@@ -203,6 +216,17 @@ fn occasion(format: Format, name: &str, version: &str, before: bool) -> String {
 /// With this file, the first script of a package for Debian tells the second one that the program is new.
 fn note(name: &str) -> String {
     format!("/run/{name}.install")
+}
+
+/// Slackware and PisiLinux do not tell a package that it replaces another version. So the last script of the old one
+/// leaves its version here.
+fn predecessor(name: &str) -> String {
+    format!("/run/{name}.upgrade")
+}
+
+/// Whether the files of a package are already gone when it can do something about its removal.
+fn removes_first(format: Format) -> bool {
+    matches!(format, Format::Slackware | Format::Pisi)
 }
 
 /// The suggestions of the project, for everything that would otherwise be asked.
@@ -302,6 +326,28 @@ impl Places {
     }
 }
 
+/// Tells the desktop about new entries in its menu, files and icons, where no package manager does it.
+fn refresh(tree: &Tree) -> String {
+    let mut out = String::new();
+    for (folder, test, command) in [
+        ("usr/share/applications", "", "update-desktop-database -q"),
+        ("usr/share/mime", "", "update-mime-database"),
+        // Icons are found without this file as well, and nobody would keep a new one up to date.
+        (
+            "usr/share/icons/hicolor",
+            "[ -e /usr/share/icons/hicolor/icon-theme.cache ] && ",
+            "gtk-update-icon-cache -q -t -f",
+        ),
+    ] {
+        if tree.nodes.contains_key(folder) {
+            let program = command.split(' ').next().unwrap_or_default();
+            let call = format!("{command} /{folder} >/dev/null 2>&1");
+            out += &format!("if {test}command -v {program} >/dev/null; then {call}; fi\n");
+        }
+    }
+    out
+}
+
 /// Everything that a package for a package manager contains, in the usual places of its system.
 struct Package {
     name: String,
@@ -319,15 +365,22 @@ struct Package {
 fn label(compiled: &Compiled, format: Format) -> (String, String) {
     let app = &compiled.manifest.app;
     // Names consist of at least two simple letters.
-    let name = Some(slug(&app.name)).filter(|n| n.len() > 1).unwrap_or_else(|| slug(&app.id));
+    let mut name = Some(slug(&app.name)).filter(|n| n.len() > 1).unwrap_or_else(|| slug(&app.id));
+    // Gentoo would take a number at the end for the version.
+    while format == Format::Gpkg
+        && let Some((start, end)) =
+            name.rsplit_once('-').filter(|(_, end)| end.starts_with(|c: char| c.is_ascii_digit()))
+    {
+        name = format!("{start}{end}");
+    }
     (name, version::notation(&app.version, format))
 }
 
 /// What a package manager calls the architecture.
 fn arch(target: Platform, format: Format) -> &'static str {
     match (format, target.arch == Some(Arch::Arm64)) {
-        (Format::Deb, true) => "arm64",
-        (Format::Deb | Format::Pkg, false) => "amd64",
+        (Format::Deb | Format::Gpkg, true) => "arm64",
+        (Format::Deb | Format::Gpkg | Format::Pkg, false) => "amd64",
         (_, true) => "aarch64",
         (_, false) => "x86_64",
     }
@@ -343,10 +396,14 @@ pub fn file_name(compiled: &Compiled, target: Platform, format: Format) -> Optio
         Format::Rpm => format!("{name}-{version}-1.{arch}.rpm"),
         Format::Pacman => format!("{name}-{version}-1-{arch}.pkg.tar.zst"),
         Format::Xbps => format!("{name}-{version}_1.{arch}.xbps"),
-        Format::Eopkg => {
+        Format::Eopkg | Format::Pisi => {
             let release = version::release(&compiled.manifest.app.version);
-            format!("{name}-{version}-{release}-1-{arch}.eopkg")
+            // The number after it stands for the release of the system.
+            let system = if format == Format::Pisi { "p2" } else { "1" };
+            format!("{name}-{version}-{release}-{system}-{arch}.{}", format.key())
         }
+        Format::Gpkg => format!("{name}-{version}-{}.gpkg.tar", gpkg::build_number(target)),
+        Format::Slackware => format!("{name}-{version}-{arch}-1.txz"),
         Format::Apk => format!("{name}-{version}-r0.{arch}.apk"),
         // Files for macOS have the same ending.
         Format::Pkg => format!("{name}-{version}-{target}.pkg"),
@@ -376,6 +433,9 @@ pub fn check(compiled: &Compiled, project: &Project) -> Vec<Diagnostic> {
             Format::Pacman => ("Arch Linux", &needs.pacman),
             Format::Xbps => ("Void Linux", &needs.xbps),
             Format::Eopkg => ("Solus", &needs.eopkg),
+            Format::Pisi => ("PisiLinux", &needs.pisi),
+            Format::Gpkg => ("Gentoo", &needs.gpkg),
+            Format::Slackware => ("Slackware", &needs.slackware),
             Format::Apk => ("Alpine Linux", &needs.apk),
             // The others find out themselves which packages contain a library.
             _ => continue,
@@ -395,7 +455,7 @@ pub fn check(compiled: &Compiled, project: &Project) -> Vec<Diagnostic> {
                     )),
                 );
             }
-        } else if !unknown.is_empty() && wanted.is_empty() {
+        } else if !unknown.is_empty() && wanted.is_empty() && *format != Format::Slackware {
             messages.push(
                 Diagnostic::warning(
                     format!("requirements.{}", format.key()),
@@ -408,6 +468,28 @@ pub fn check(compiled: &Compiled, project: &Project) -> Vec<Diagnostic> {
             messages.push(
                 Diagnostic::warning("commands", say!("packages for Solus cannot run commands"))
                     .help(say!("your program could do this itself when it is started for the first time")),
+            );
+        }
+        if removes_first(*format) && !package.scripts.before_install.is_empty() {
+            messages.push(
+                Diagnostic::warning(
+                    "commands.moment",
+                    say!("packages for {} only run commands when all files are there", system),
+                )
+                .help(say!("commands with `moment = \"before\"` are left out of them")),
+            );
+        }
+        let undone =
+            m.commands.iter().filter_map(|c| c.undo.as_ref()).any(|u| u.program.starts_with("{app}"));
+        if removes_first(*format) && undone {
+            messages.push(
+                Diagnostic::hint(
+                    "commands.undo",
+                    say!("packages for {} only undo commands when the files are gone", system),
+                )
+                .help(say!(
+                    "your own program cannot do anything at this moment, but those of the system can"
+                )),
             );
         }
     }
@@ -460,13 +542,22 @@ impl Package {
         for command in m.terminal.iter().filter(|t| suggested.allows(&t.when)) {
             tree.add(&format!("{}/{}", places.bin, command.name), Node::Link(value(&command.target)?));
         }
-        let mut variables = String::new();
+        let (mut variables, mut quoted) = (String::new(), String::new());
         for v in m.variables.iter().filter(|v| suggested.allows(&v.when)) {
-            variables += &format!("export {}={}\n", v.name, shell_quote(&value(&v.value)?));
+            let value = value(&v.value)?;
+            variables += &format!("export {}={}\n", v.name, shell_quote(&value));
+            // PisiLinux puts all values between these quotation marks.
+            let value =
+                value.replace('\\', "\\\\").replace('"', "\\\"").replace('$', "\\$").replace('`', "\\`");
+            quoted += &format!("{}=\"{value}\"\n", v.name);
         }
         let (name, version) = label(compiled, format);
-        if !variables.is_empty() {
-            tree.add(&format!("{config}/profile.d/{name}.sh"), text_file(variables, false));
+        if !variables.is_empty() && format == Format::Pisi {
+            tree.add(&format!("{config}/env.d/50{name}"), text_file(quoted, false));
+        } else if !variables.is_empty() {
+            // Slackware only looks at files that are allowed to run.
+            let file = text_file(variables, format == Format::Slackware);
+            tree.add(&format!("{config}/profile.d/{name}.sh"), file);
         }
 
         let mut scripts = Scripts::default();
@@ -490,7 +581,8 @@ impl Package {
                 Occasion::Install => only("install"),
                 Occasion::Upgrade => only("upgrade"),
             };
-            if let Some(undo) = &command.undo {
+            let gone = |program: &str| removes_first(format) && program.starts_with("{app}");
+            if let Some(undo) = command.undo.as_ref().filter(|undo| !gone(&undo.program)) {
                 scripts.before_remove.insert_str(0, &line(undo, true)?);
             }
         }

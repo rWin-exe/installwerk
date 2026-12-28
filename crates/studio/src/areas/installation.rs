@@ -240,7 +240,7 @@ fn requirements(form: &mut Form, ui: &mut Ui) {
         common_software(form, ui);
         // Only interesting for people who build such packages.
         let formats = edit::texts(&form.document.toml, "build.formats");
-        for format in ["deb", "rpm", "pacman", "xbps", "eopkg", "apk", "pkg"] {
+        for format in ["deb", "rpm", "pacman", "xbps", "eopkg", "pisi", "gpkg", "slackware", "apk", "pkg"] {
             let path = format!("requirements.{format}");
             if formats.iter().any(|f| f == format) || form.exists(&path) {
                 form.words(ui, &path);

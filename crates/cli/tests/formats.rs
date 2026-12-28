@@ -73,7 +73,7 @@ fn has(program: &str) -> bool {
     found
 }
 
-fn name(path: &Path) -> &str {
+fn name_of(path: &Path) -> &str {
     path.file_name().unwrap().to_str().unwrap()
 }
 
@@ -85,7 +85,7 @@ fn portable_archives_contain_the_program_in_a_folder() {
         ("windows-x64", "Acme-Notes-Portable-2.0.0-beta.1-windows-x64.zip"),
     ] {
         let archive = project.build(target, "portable");
-        assert_eq!(name(&archive), expected);
+        assert_eq!(name_of(&archive), expected);
         // Nobody unpacks an archive for Linux there, and the tool of Windows does not know its umlauts.
         if cfg!(windows) && target == "linux-x64" {
             continue;
@@ -115,14 +115,15 @@ const SETTINGS: &str = "[environment]\ncommands = [\"notes\"]\nvariables = { ACM
     [[services]]\nname = \"acme-sync\"\nprogram = \"notes\"\n\n\
     [[commands]]\nrun = \"notes\"\nargs = [\"--set-up\"]\n\
     undo = { run = \"notes\", args = [\"--delete-data={delete_settings}\"] }\n\n\
-    [requirements]\nglibc = \"2.28\"\nfreebsd = \"14.3\"\ndeb = [\"ffmpeg\"]\nrpm = [\"ffmpeg >= 6\"]\n\
-    pacman = [\"ffmpeg>=6\"]\nxbps = [\"ffmpeg\"]\neopkg = [\"ffmpeg >= 6\"]\napk = [\"ffmpeg\"]\npkg = [\"ffmpeg\"]\n";
+    [requirements]\nglibc = \"2.28\"\nfreebsd = \"14.3\"\ndeb = [\"ffmpeg\"]\nrpm = [\"ffmpeg >= 6\", \"(a >= 1 or b)\"]\n\
+    pacman = [\"ffmpeg>=6\"]\nxbps = [\"ffmpeg\"]\neopkg = [\"ffmpeg >= 6\"]\npisi = [\"ffmpeg >= 6\"]\n\
+    gpkg = [\"media-video/ffmpeg >= 6\"]\nslackware = [\"ffmpeg\"]\napk = [\"ffmpeg\"]\npkg = [\"ffmpeg\"]\n";
 
 #[test]
 fn debian_packages_are_complete() {
     let project = Project::new(SETTINGS);
     let package = project.build("linux-x64", "deb");
-    assert_eq!(name(&package), "acme-notes_2.0.0~beta.1_amd64.deb", "a trial version is older");
+    assert_eq!(name_of(&package), "acme-notes_2.0.0~beta.1_amd64.deb", "a trial version is older");
     if !has("dpkg-deb") {
         return;
     }
@@ -157,7 +158,7 @@ fn debian_packages_are_complete() {
 fn rpm_packages_are_complete() {
     let project = Project::new(SETTINGS);
     let package = project.build("linux-x64", "rpm");
-    assert_eq!(name(&package), "acme-notes-2.0.0~beta.1-1.x86_64.rpm");
+    assert_eq!(name_of(&package), "acme-notes-2.0.0~beta.1-1.x86_64.rpm");
     if !has("rpm") {
         return;
     }
@@ -170,7 +171,7 @@ fn rpm_packages_are_complete() {
         "acme-notes Acme x86_64 Writes notes"
     );
     let needs = query(&["--requires"]);
-    assert!(needs.contains("ffmpeg >= 6") && needs.contains("libc.so.6(GLIBC_2.28)(64bit)"), "{needs}");
+    check_text(&needs, &["ffmpeg >= 6\n", "libc.so.6(GLIBC_2.28)(64bit)\n", "\n(a >= 1 or b)\n"]);
     if cfg!(target_os = "linux") {
         assert!(needs.contains("libgcc_s.so.1()(64bit)"), "{needs}");
     }
@@ -205,7 +206,7 @@ fn rpm_packages_are_complete() {
 /// themselves only exist on their own systems; `.github/packages.sh` tries them.
 fn unpacked(project: &Project, target: &str, format: &str, expected: &str) -> Option<PathBuf> {
     let package = project.build(target, format);
-    assert_eq!(name(&package), expected);
+    assert_eq!(name_of(&package), expected);
     if !cfg!(target_os = "linux") || !has("tar") || !has("zstd") {
         return None;
     }
@@ -213,9 +214,14 @@ fn unpacked(project: &Project, target: &str, format: &str, expected: &str) -> Op
     fs::create_dir_all(&folder).unwrap();
     let file = package.to_str().unwrap();
     match format {
-        "eopkg" => {
+        "eopkg" | "pisi" => {
             run("python3", &["-m", "zipfile", "-e", file, "."], &folder);
             run("tar", &["-xJf", "install.tar.xz"], &folder);
+        }
+        "gpkg" => {
+            run("tar", &["-xf", file, "--strip-components=1"], &folder);
+            run("tar", &["-xJf", "metadata.tar.xz"], &folder);
+            run("tar", &["-xJf", "image.tar.xz", "--strip-components=1"], &folder);
         }
         "pacman" => drop(run("tar", &["--zstd", "-xf", file], &folder)),
         "apk" => drop(run("tar", &["-xzf", file], &folder)),
@@ -321,6 +327,148 @@ fn solus_packages_are_complete() {
     );
     let link = folder.join("usr/lib/systemd/system/multi-user.target.wants/acme-sync.service");
     assert_eq!(fs::read_link(link).unwrap(), Path::new("../acme-sync.service"));
+}
+
+#[test]
+fn pisilinux_packages_are_complete() {
+    let project = Project::new(SETTINGS);
+    let name = "acme-notes-2.0.0_beta1-1999999-p2-x86_64.pisi";
+    let Some(folder) = unpacked(&project, "linux-x64", "pisi", name) else { return };
+    let text = |path: &str| fs::read_to_string(folder.join(path)).unwrap();
+    let hash = run("sha1sum", &["install.tar.xz"], &folder);
+    check_text(
+        &text("metadata.xml"),
+        &[
+            "<Dependency versionFrom=\"6\">ffmpeg</Dependency>",
+            "<COMAR script=\"0.py\" name=\"acme_sync\">System.Service</COMAR>",
+            "<COMAR script=\"1.py\">System.Package</COMAR>",
+            "<Distribution>PisiLinux</Distribution>",
+            &format!("<InstallTarHash>{}</InstallTarHash>", &hash[..40]),
+        ],
+    );
+    assert_eq!(text("etc/env.d/50acme-notes"), "ACME=\"it's /opt/acme-notes\"\n");
+    check_text(
+        &text("comar/0.py"),
+        &["serviceDefault = \"on\"", "\"acme-sync\", \"/opt/acme-notes/notes\"]"],
+    );
+    let package = text("comar/1.py");
+    check_text(&package, &["'--set-up'", "enabled/acme_sync", "if os.path.exists(\"/opt/acme-notes/"]);
+    // The files are gone when it removes something, so the program itself cannot do it.
+    assert!(!package.contains("--delete-data") && !package.contains("*.py"));
+    project.write("app/tool.py", b"print()\n");
+    let Some(folder) = unpacked(&project, "linux-x64", "pisi", name) else { return };
+    let package = fs::read_to_string(folder.join("comar/1.py")).unwrap();
+    check_text(&package, &["find '/opt/acme-notes' -name '*.py[co]' -delete"]);
+    run("python3", &["-m", "py_compile", "comar/0.py", "comar/1.py"], &folder);
+}
+
+#[test]
+fn gentoo_packages_are_complete() {
+    let project = Project::new(SETTINGS);
+    let name = "acme-notes-2.0.0_beta1-1.gpkg.tar";
+    let Some(folder) = unpacked(&project, "linux-x64", "gpkg", name) else { return };
+    // The order of the parts and the names of their folders are prescribed.
+    let list = run("tar", &["-tf", project.path("out").join(name).to_str().unwrap()], &folder);
+    let parts = ["gpkg-1", "metadata.tar.xz", "image.tar.xz", "Manifest"];
+    let expected: String = parts.map(|part| format!("acme-notes-2.0.0_beta1-1/{part}\n")).concat();
+    assert_eq!(list, expected);
+    let list = run("tar", &["-tf", "metadata.tar.xz"], &folder);
+    assert!(list.lines().all(|name| name.starts_with("metadata/") && !name.ends_with('/')), "{list}");
+    let text = |path: &str| fs::read_to_string(folder.join(path)).unwrap();
+    let sums: Vec<String> = ["b2sum", "sha512sum"]
+        .map(|program| run(program, &["image.tar.xz"], &folder).split(' ').next().unwrap().to_owned())
+        .to_vec();
+    let size = folder.join("image.tar.xz").metadata().unwrap().len();
+    check_text(
+        &text("Manifest"),
+        &["DATA gpkg-1 0 ", &format!("DATA image.tar.xz {size} BLAKE2B {} SHA512 {}\n", sums[0], sums[1])],
+    );
+    for (name, expected) in
+        [("CATEGORY", "app-misc\n"), ("PF", "acme-notes-2.0.0_beta1\n"), ("KEYWORDS", "amd64\n")]
+    {
+        assert_eq!(text(&format!("metadata/{name}")), expected);
+    }
+    check_text(
+        &text("metadata/RDEPEND"),
+        &[">=sys-libs/glibc-2.28 ", "sys-devel/gcc ", ">=media-video/ffmpeg-6\n"],
+    );
+    check_text(
+        &text("metadata/NEEDED.ELF.2"),
+        &["X86_64;/opt/acme-notes/notes;;;", "libc.so.6", ";x86_64\n"],
+    );
+    assert_eq!(text("etc/env.d/50acme-notes"), "CONFIG_PROTECT=\"/opt/acme-notes/settings.ini\"\n");
+    // Its users choose between two kinds of services.
+    assert!(folder.join("etc/init.d/acme-sync").is_file());
+    assert!(folder.join("usr/lib/systemd/system/acme-sync.service").is_file());
+    let functions = run("bash", &["-c", "bzip2 -dc < metadata/environment.bz2"], &folder);
+    check_text(
+        &functions,
+        &["pkg_postinst () {", "rc-update -q add acme-sync default", "[ -z \"$REPLACED_BY_VERSION\" ]"],
+    );
+    run("bash", &["-n", "-c", &functions], &folder);
+    run("bash", &["-n", "metadata/acme-notes-2.0.0_beta1.ebuild"], &folder);
+
+    // Both processors would have the same name otherwise.
+    assert_eq!(name_of(&project.build("linux-arm64", "gpkg")), "acme-notes-2.0.0_beta1-2.gpkg.tar");
+}
+
+/// Everything except for the commands is tried like the package manager does it, in a folder of its own.
+#[test]
+fn slackware_packages_keep_settings_and_leave_nothing_behind() {
+    let project = Project::new(SETTINGS);
+    let name = "acme-notes-2.0.0_beta.1-x86_64-1";
+    let Some(folder) = unpacked(&project, "linux-x64", "slackware", &format!("{name}.txz")) else { return };
+    let text = |path: &str| fs::read_to_string(folder.join(path)).unwrap();
+    let list = run("tar", &["-tf", project.path(&format!("out/{name}.txz")).to_str().unwrap()], &folder);
+    assert!(list.starts_with("./\n"), "{list}");
+    let about = text("install/slack-desc");
+    assert_eq!(about.lines().count(), 11);
+    check_text(&about, &["acme-notes: acme-notes (Writes notes)\nacme-notes:\nacme-notes: Writes notes.\n"]);
+    assert_eq!(text("install/slack-required"), "ffmpeg\n");
+    let (install, remove) = (text("install/doinst.sh"), text("install/douninst.sh"));
+    check_text(
+        &install,
+        &[
+            "\n( cd usr/bin ; rm -rf notes )\n( cd usr/bin ; ln -sf /opt/acme-notes/notes notes )\n",
+            "'libgcc_s.so.1'",
+            "for package in 'ffmpeg'",
+            "/etc/rc.d/init.d/acme-sync restart",
+        ],
+    );
+    assert!(!remove.contains("--delete-data"), "the program is already gone");
+    for script in ["install/doinst.sh", "install/douninst.sh", "etc/rc.d/init.d/acme-sync"] {
+        run("sh", &["-n", script], &folder);
+    }
+
+    let script = |name: &str, text: &str| {
+        fs::write(folder.join(name), text).unwrap();
+        run("sh", &[name], &folder);
+    };
+    let settings = folder.join("opt/acme-notes/settings.ini");
+    let new = folder.join("opt/acme-notes/settings.ini.new");
+    // The package manager writes down what it has unpacked.
+    fs::create_dir_all(folder.join("var/lib/pkgtools/packages")).unwrap();
+    fs::write(folder.join("var/lib/pkgtools/packages").join(name), &list).unwrap();
+    script("doinst.sh", &install);
+    assert_eq!(fs::read(&settings).unwrap(), b"[a]\n");
+    assert!(!new.exists() && folder.join("etc/rc.d/rc3.d/S90acme-sync").is_symlink());
+    // Another version brings other settings. They replace the old ones only if nobody has changed those.
+    for (own, expected) in [(&b"[a]\n"[..], &b"[b]\n"[..]), (b"mine", b"mine")] {
+        fs::write(&settings, own).unwrap();
+        fs::write(&new, b"[b]\n").unwrap();
+        fs::create_dir_all(folder.join("run")).unwrap();
+        script(&format!("{name}-upgraded-today"), &remove);
+        assert_eq!(fs::read_to_string(folder.join("run/acme-notes.upgrade")).unwrap(), "2.0.0_beta.1\n");
+        assert_eq!(fs::read(&settings).unwrap(), expected);
+        script("doinst.sh", &install);
+        assert!(!folder.join("run/acme-notes.upgrade").exists());
+        let _ = fs::remove_file(&new);
+    }
+    // The package manager does not find names with umlauts again, so the script deletes them.
+    assert!(folder.join("opt/acme-notes").join(LONG).exists());
+    script(name, &remove);
+    assert!(!folder.join("opt/acme-notes").join(LONG).exists());
+    assert_eq!(fs::read(&settings).unwrap(), b"mine");
 }
 
 #[test]
@@ -453,6 +601,9 @@ fn packages_tell_new_installations_from_upgrades() {
         ("linux-x64", "pacman", "acme-notes-2.0.0beta1-1-x86_64.pkg.tar.zst"),
         ("linux-x64", "xbps", "acme-notes-2.0.0beta1_1.x86_64.xbps"),
         ("linux-x64", "apk", "acme-notes-2.0.0_beta1-r0.x86_64.apk"),
+        ("linux-x64", "pisi", "acme-notes-2.0.0_beta1-1999999-p2-x86_64.pisi"),
+        ("linux-x64", "gpkg", "acme-notes-2.0.0_beta1-1.gpkg.tar"),
+        ("linux-x64", "slackware", "acme-notes-2.0.0_beta.1-x86_64-1.txz"),
         ("freebsd-x64", "pkg", "acme-notes-2.0.0.beta1-freebsd-x64.pkg"),
     ] {
         let _ = fs::remove_dir_all(project.path("content"));
@@ -482,6 +633,51 @@ fn packages_tell_new_installations_from_upgrades() {
                 let (pre, post) = (text(".pre-upgrade"), text(".post-upgrade"));
                 check("apk, upgrade", [(&pre, "2-r0 1-r0"), (&post, "2-r0 1-r0")], None, upgrade);
                 check("apk, repair", [(&pre, "2-r0 2-r0"), (&post, "2-r0 2-r0")], None, repair);
+            }
+            "gpkg" => {
+                let functions = text("metadata/acme-notes-2.0.0_beta1.ebuild");
+                for (what, old, expected) in [
+                    ("gpkg, new", "", new),
+                    ("gpkg, upgrade", "1.0", upgrade),
+                    ("gpkg, repair", "2.0.0_beta1", repair),
+                ] {
+                    let call = |name: &str| format!("{functions}\nREPLACING_VERSIONS={old}\n{name}\n");
+                    check(what, [(&call("pkg_preinst"), ""), (&call("pkg_postinst"), "")], None, expected);
+                }
+            }
+            // The old version leaves a note. Nothing can happen before the files are there.
+            "pisi" | "slackware" => {
+                let place = project.path("run").display().to_string();
+                let (name, version, script) = if format == "pisi" {
+                    let script = text("comar/0.py").replace("/run/", &format!("{place}/"));
+                    fs::write(folder.join("package.py"), script).unwrap();
+                    let call = "import package; package.postInstall(\"\", \"\", \"2\", \"2\")";
+                    // It also says itself which version was there, for example if that one had no script.
+                    let upgrades = format!(
+                        "cd '{}'; python3 -c '{}'",
+                        folder.display(),
+                        call.replacen("\"\"", "\"1\"", 1)
+                    );
+                    check("pisi, first script", [(":", ""), (&upgrades, "")], None, upgrade);
+                    ("pisi", "2.0.0_beta1", format!("cd '{}'; python3 -c '{call}'", folder.display()))
+                } else {
+                    // The commands only run in the system itself.
+                    let script = text("install/doinst.sh").replace("./run/", "/run/");
+                    let (_, commands) = script.split_once("if [ \"$PWD\" = / ]").unwrap();
+                    ("slackware", "2.0.0_beta.1", format!("if true{commands}"))
+                };
+                for (what, old, expected) in [
+                    ("new", None, "always first"),
+                    ("upgrade", Some("1.0"), upgrade),
+                    ("repair", Some(version), repair),
+                ] {
+                    let note = project.path("run/acme-notes.upgrade");
+                    if let Some(old) = old {
+                        fs::write(&note, old).unwrap();
+                    }
+                    check(&format!("{name}, {what}"), [(":", ""), (&script, "")], None, expected);
+                    assert!(!note.exists(), "{name}, {what}");
+                }
             }
             _ => {
                 let about: serde_json::Value = serde_json::from_str(&text("+MANIFEST")).unwrap();
@@ -544,7 +740,7 @@ fn compare_folders(expected: &Path, found: &Path) {
 fn disk_images_contain_the_application() {
     let project = application();
     let image = project.build("macos", "dmg");
-    assert_eq!(name(&image), "Acme-Notes-2.0-macos.dmg");
+    assert_eq!(name_of(&image), "Acme-Notes-2.0-macos.dmg");
     let bytes = fs::read(&image).unwrap();
     assert_eq!(&bytes[bytes.len() - 512..][..4], b"koly");
     if !cfg!(target_os = "macos") {
@@ -572,8 +768,9 @@ fn disk_images_contain_the_application() {
 #[test]
 fn the_same_files_give_the_same_packages() {
     let project = Project::new(SETTINGS);
-    let all = ["portable", "deb", "rpm", "pacman", "xbps", "apk"].map(|format| ("linux-arm64", format));
-    for (target, format) in all.into_iter().chain([("linux-x64", "eopkg"), ("freebsd-x64", "pkg")]) {
+    let all = ["portable", "deb", "rpm", "pacman", "xbps", "gpkg", "slackware", "apk"];
+    let others = [("linux-x64", "eopkg"), ("linux-x64", "pisi"), ("freebsd-x64", "pkg")];
+    for (target, format) in all.map(|format| ("linux-arm64", format)).into_iter().chain(others) {
         let first = fs::read(project.build(target, format)).unwrap();
         assert!(first == fs::read(project.build(target, format)).unwrap(), "{format} changed");
     }

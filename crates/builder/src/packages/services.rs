@@ -1,6 +1,6 @@
 //! Background services in packages. Every system has its own way of describing, starting and stopping them.
 
-use super::{Node, Scripts, Tree, text_file};
+use super::{Node, Scripts, Tree, pisi::python, text_file};
 use crate::project::Format;
 use anyhow::Result;
 use installwerk_core::{
@@ -20,6 +20,13 @@ pub fn add(
         Format::Xbps => runit(services, layout, tree, scripts),
         Format::Apk => openrc(services, layout, tree, scripts),
         Format::Pkg => rc(services, layout, tree, scripts),
+        Format::Slackware => sysv(services, layout, tree, scripts),
+        Format::Pisi => comar(services, layout, scripts),
+        // People choose one of the two, and the other one does not mind.
+        Format::Gpkg => {
+            openrc(services, layout, tree, scripts)?;
+            systemd(services, format, layout, tree, scripts)
+        }
         _ => systemd(services, format, layout, tree, scripts),
     }
 }
@@ -80,7 +87,7 @@ fn runit(services: &[&Service], layout: &Layout, tree: &mut Tree, scripts: &mut 
     Ok(())
 }
 
-/// Alpine.
+/// Alpine and Gentoo.
 fn openrc(services: &[&Service], layout: &Layout, tree: &mut Tree, scripts: &mut Scripts) -> Result<()> {
     let (mut start, mut stop) = (String::new(), String::new());
     for service in services {
@@ -124,6 +131,99 @@ fn rc(services: &[&Service], layout: &Layout, tree: &mut Tree, scripts: &mut Scr
         scripts.before_remove += &format!(
             "service {name} onestop >/dev/null 2>&1 || true\nsysrc -q -x {variable}_enable 2>/dev/null || true\n"
         );
+    }
+    Ok(())
+}
+
+/// Starts a program again if it fails, and gives the name of the service to the shell.
+const KEEP: &str = "while ! \"$@\"; do sleep 1; done";
+
+/// Services are only started where the system itself is running, which is not the case in containers.
+fn if_booted(body: &str) -> String {
+    format!("if [ \"$(cat /proc/1/comm)\" = init ]; then\n{body}fi\n")
+}
+
+/// Slackware has scripts of its own, but also starts those that other systems have had for a long time.
+fn sysv(services: &[&Service], layout: &Layout, tree: &mut Tree, scripts: &mut Scripts) -> Result<()> {
+    for service in services {
+        let name = &service.name;
+        let label = shell_quote(&service.label.replace('\n', " "));
+        let words = layout.words(service)?.join(" ");
+        // Everything that the program starts ends together with it, because all of them are one group.
+        let script = format!(
+            "#!/bin/sh\n\
+             name={name}\nlabel={label}\npid=/run/$name.pid\n\n\
+             running() {{\n\t[ -s $pid ] && kill -0 -- \"-$(cat $pid)\" 2>/dev/null\n}}\n\n\
+             case \"$1\" in\n\
+             start)\n\trunning && exit 0\n\techo \"Starting $label\"\n\
+             \tsetsid sh -c '{KEEP} 2>&1 | logger -t \"$0\"' $name {words} </dev/null >/dev/null 2>&1 &\n\
+             \techo $! >$pid\n\t;;\n\
+             stop)\n\trunning || exit 0\n\techo \"Stopping $label\"\n\
+             \tkill -- \"-$(cat $pid)\"\n\tleft=50\n\
+             \twhile running && [ $left -gt 0 ]; do sleep 0.2; left=$((left - 1)); done\n\
+             \trunning && kill -9 -- \"-$(cat $pid)\"\n\trm -f $pid\n\t;;\n\
+             restart)\n\t\"$0\" stop\n\t\"$0\" start\n\t;;\n\
+             status)\n\tif running; then echo \"$label is running\"; else echo \"$label is stopped\"; exit 3; fi\n\t;;\n\
+             *)\n\techo \"usage: $0 start|stop|restart|status\"\n\texit 1\n\t;;\n\
+             esac\n"
+        );
+        tree.add(&format!("/etc/rc.d/init.d/{name}"), text_file(script, true));
+        if service.automatic {
+            for (levels, start) in [("2345", "S90"), ("016", "K10")] {
+                for level in levels.chars() {
+                    let link = Node::Link(format!("../init.d/{name}"));
+                    tree.add(&format!("/etc/rc.d/rc{level}.d/{start}{name}"), link);
+                }
+            }
+            scripts.after_install += &if_booted(&format!("  /etc/rc.d/init.d/{name} restart\n"));
+        }
+        // The script does not exist any more at this moment.
+        let pid = format!("/run/{name}.pid");
+        scripts.before_remove += &format!(
+            "if [ -s {pid} ]; then kill -- \"-$(cat {pid})\" 2>/dev/null || true; rm -f {pid}; fi\n"
+        );
+    }
+    Ok(())
+}
+
+/// PisiLinux: a script for its own service manager.
+fn comar(services: &[&Service], layout: &Layout, scripts: &mut Scripts) -> Result<()> {
+    for service in services {
+        // This becomes the name of an object that others can call.
+        let name = rc_name(&service.name);
+        let words = std::iter::once(&service.target).chain(&service.args);
+        let words: Vec<String> =
+            words.map(|part| Ok(python(&(layout.fill)(part)?))).collect::<Result<_>>()?;
+        let script = format!(
+            "# -*- coding: utf-8 -*-\n\
+             import os\nimport signal\n\nfrom comar.service import *\n\n\
+             serviceType = \"server\"\nserviceDesc = _({{\"en\": {}}})\nserviceDefault = \"{}\"\n\n\
+             PID = \"/run/{name}.pid\"\n\n\n\
+             @synchronized\ndef start():\n    \
+             startService(command=\"/bin/sh\", args=[\"-c\", {}, {}, {}],\n                 \
+             pidfile=PID, makepid=True, detach=True, donotify=True)\n\n\n\
+             @synchronized\ndef stop():\n    \
+             if status():\n        \
+             # Everything that the program has started ends together with it.\n        \
+             os.killpg(int(open(PID).read()), signal.SIGTERM)\n        \
+             notify(\"System.Service\", \"Changed\", (script(), \"stopped\"))\n    \
+             if os.path.exists(PID):\n        os.unlink(PID)\n\n\n\
+             def status():\n    return isServiceRunning(PID)\n",
+            python(&service.label.replace('\n', " ")),
+            if service.automatic { "on" } else { "off" },
+            python(KEEP),
+            python(&service.name),
+            words.join(", "),
+        );
+        scripts.services.push((name.clone(), script));
+        if service.automatic {
+            // Whoever has switched it off does not want it to come back with a new version.
+            scripts.after_install += &if_booted(&format!(
+                "  if [ -e /etc/mudur/services/enabled/{name} ]; then \
+                 hav call {name} System.Service start >/dev/null 2>&1 || true; fi\n"
+            ));
+        }
+        scripts.before_remove += &format!("rm -f /etc/mudur/services/*/{name}\n");
     }
     Ok(())
 }

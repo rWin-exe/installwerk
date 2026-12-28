@@ -9,6 +9,9 @@ repository.workspace = true
 
 [dependencies]
 anyhow.workspace = true
+# Gentoo insists on this checksum and this compression. Both are written in Rust.
+blake2b_simd = "1"
+bzip2 = "0.6"
 crc32fast = "1"
 flate2 = "1"
 getrandom = "0.4"

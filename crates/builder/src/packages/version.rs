@@ -45,33 +45,37 @@ fn parts(version: &str) -> Parts<'_> {
 }
 
 pub fn notation(version: &str, format: Format) -> String {
-    if matches!(format, Format::Deb | Format::Rpm) {
-        let valid = |c: char| if c.is_ascii_alphanumeric() || "+~".contains(c) { c } else { '.' };
-        return plain(version).replace('-', "~").chars().map(valid).collect();
+    if matches!(format, Format::Deb | Format::Rpm | Format::Slackware) {
+        // Slackware does not compare versions. It only needs the hyphens for itself.
+        let hyphen = if format == Format::Slackware { '_' } else { '~' };
+        let valid = |c: char| c.is_ascii_alphanumeric() || c == '+' || c == hyphen;
+        let sign = |c: char| if c == '-' { hyphen } else { c };
+        return plain(version).chars().map(sign).map(|c| if valid(c) { c } else { '.' }).collect();
     }
     let Parts { main, stage, build } = parts(version);
     let mut out = main.to_owned();
     if let Some((stage, mut numbers)) = stage {
         match format {
-            Format::Eopkg | Format::Apk => out.push('_'),
+            Format::Eopkg | Format::Pisi | Format::Gpkg | Format::Apk => out.push('_'),
             Format::Pkg => out.push('.'),
             _ => {}
         }
         out.push_str(stage);
-        // Solus insists on a number, and Alpine allows only one.
-        if numbers.is_empty() && format == Format::Eopkg {
+        // Solus and PisiLinux insist on a number, and Alpine and Gentoo allow only one.
+        let counted = matches!(format, Format::Eopkg | Format::Pisi);
+        if numbers.is_empty() && counted {
             numbers.push(0);
         }
-        let separator = if format == Format::Apk { "_p" } else { "." };
+        let separator = if matches!(format, Format::Apk | Format::Gpkg) { "_p" } else { "." };
         out.push_str(&numbers.iter().map(u64::to_string).collect::<Vec<_>>().join(separator));
         // There is no room for a second addition.
-        if format == Format::Eopkg {
+        if counted {
             return out;
         }
     }
     if let Some(build) = build {
         out.push_str(match format {
-            Format::Eopkg | Format::Apk => "_p",
+            Format::Eopkg | Format::Pisi | Format::Gpkg | Format::Apk => "_p",
             Format::Xbps => "pl",
             _ => "+",
         });
@@ -80,7 +84,7 @@ pub fn notation(version: &str, format: Format) -> String {
     out
 }
 
-/// Solus counts releases besides the version. This number grows with the version: 1.4.0 becomes 1004000.
+/// Solus and PisiLinux count releases besides the version. This number grows with the version: 1.4.0 becomes 1004000.
 pub fn release(version: &str) -> u64 {
     let Parts { main, stage, .. } = parts(version);
     let mut numbers = numbers(main).into_iter().chain([0, 0, 0]);
@@ -99,27 +103,41 @@ mod tests {
     #[test]
     fn unfinished_versions_have_their_own_notation_everywhere() {
         let all = |version: &str| {
-            [Format::Deb, Format::Pacman, Format::Xbps, Format::Eopkg, Format::Apk, Format::Pkg]
-                .map(|format| notation(version, format))
+            [
+                Format::Deb,
+                Format::Pacman,
+                Format::Xbps,
+                Format::Eopkg,
+                Format::Gpkg,
+                Format::Slackware,
+                Format::Apk,
+                Format::Pkg,
+            ]
+            .map(|format| notation(version, format))
+            .join(" ")
         };
-        assert_eq!(all("v1.4.0"), ["1.4.0"; 6]);
+        assert_eq!(all("v1.4.0"), ["1.4.0"; 8].join(" "));
         assert_eq!(
             all("2.0.0-beta.1"),
-            ["2.0.0~beta.1", "2.0.0beta1", "2.0.0beta1", "2.0.0_beta1", "2.0.0_beta1", "2.0.0.beta1"]
+            "2.0.0~beta.1 2.0.0beta1 2.0.0beta1 2.0.0_beta1 2.0.0_beta1 2.0.0_beta.1 2.0.0_beta1 2.0.0.beta1"
         );
         assert_eq!(
             all("2.0-alpha"),
-            ["2.0~alpha", "2.0alpha", "2.0alpha", "2.0_alpha0", "2.0_alpha", "2.0.alpha"]
+            "2.0~alpha 2.0alpha 2.0alpha 2.0_alpha0 2.0_alpha 2.0_alpha 2.0_alpha 2.0.alpha"
         );
         assert_eq!(
             all("2.0-nightly.12.3"),
-            ["2.0~nightly.12.3", "2.0pre12.3", "2.0pre12.3", "2.0_pre12.3", "2.0_pre12_p3", "2.0.pre12.3"]
+            "2.0~nightly.12.3 2.0pre12.3 2.0pre12.3 2.0_pre12.3 2.0_pre12_p3 2.0_nightly.12.3 2.0_pre12_p3 \
+             2.0.pre12.3"
         );
         // Flutter counts builds like this.
         assert_eq!(
             all("1.4.0+12"),
-            ["1.4.0+12", "1.4.0+12", "1.4.0pl12", "1.4.0_p12", "1.4.0_p12", "1.4.0+12"]
+            "1.4.0+12 1.4.0+12 1.4.0pl12 1.4.0_p12 1.4.0_p12 1.4.0+12 1.4.0_p12 1.4.0+12"
         );
+        for version in ["2.0.0-beta.1", "2.0-alpha", "1.4.0+12"] {
+            assert_eq!(notation(version, Format::Pisi), notation(version, Format::Eopkg));
+        }
     }
 
     #[test]

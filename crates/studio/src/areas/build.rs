@@ -179,6 +179,9 @@ fn format_name(format: Format) -> &'static str {
         Format::Pacman => t("Arch package"),
         Format::Xbps => t("Void package"),
         Format::Eopkg => t("Solus package"),
+        Format::Pisi => t("PisiLinux package"),
+        Format::Gpkg => t("Gentoo package"),
+        Format::Slackware => t("Slackware package"),
         Format::Apk => t("Alpine package"),
         Format::Pkg => t("FreeBSD package"),
     }

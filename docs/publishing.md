@@ -17,7 +17,7 @@ formats = ["installer", "portable", "dmg", "deb", "rpm", "pacman", "pkg"]
 | `installer` | all | The installer with its wizard: `.exe`, `.zip` with an application for macOS, `.run` |
 | `portable` | all | An archive that only has to be unpacked |
 | `dmg` | macOS | A disk image. An application is dragged into the folder of all applications; if there is more to set up, the image contains the installer |
-| `deb`, `rpm`, `pacman`, `xbps`, `eopkg`, `apk` | Linux | Packages for the package managers of the distributions, see below |
+| `deb`, `rpm`, `pacman`, `xbps`, `eopkg`, `pisi`, `gpkg`, `slackware`, `apk` | Linux | Packages for the package managers of the distributions, see below |
 | `pkg` | FreeBSD | A package for the package manager of [FreeBSD](freebsd.md) |
 
 Every form can be built on every system. Forms that a system does not have are left out for it.
@@ -35,14 +35,17 @@ then, so your suggestions apply: the selected components, the ticked options and
 | `pacman` | Arch Linux, Manjaro | `sudo pacman -U FILE` |
 | `xbps` | Void Linux | `xbps-rindex -a FILE`, then `sudo xbps-install -R . NAME` |
 | `eopkg` | Solus | `sudo eopkg install FILE` |
+| `pisi` | PisiLinux | `sudo pisi install FILE` |
+| `gpkg` | Gentoo | [three commands](#gentoo) |
+| `slackware` | Slackware | as `root`: `upgradepkg --install-new FILE` |
 | `apk` | Alpine Linux | `sudo apk add --allow-untrusted ./FILE` |
 | `pkg` | FreeBSD | as `root`: `pkg install ./FILE` |
 
 Void Linux only installs from collections of packages; its first command turns the folder with the file into one.
 
 **Libraries.** The packages that contain the libraries of your programs are found automatically. For Debian, Arch
-Linux, Void Linux and Solus, Installwerk has to know the name of each package. `installwerk check` tells if one is
-missing. Name it in the project then, together with everything else that your program needs:
+Linux, Void Linux, Solus, PisiLinux and Gentoo, Installwerk has to know the name of each package. `installwerk check`
+tells if one is missing. Name it in the project then, together with everything else that your program needs:
 
 ```toml
 [requirements]
@@ -51,11 +54,16 @@ rpm = ["ffmpeg >= 6"]
 pacman = ["ffmpeg"]
 ```
 
+Fedora and openSUSE get the same file, but some packages have different names there. Such a choice is written in
+brackets: `rpm = ["(python3-pillow or python3-Pillow)"]`. For Debian, it is `deb = ["pkexec | policykit-1"]`.
+
 **Versions.** `2.0.0-beta.1` is older than `2.0.0` for every package manager. Some of them do not allow such a name, so
 it is written differently in their packages, for example `2.0.0_beta1`.
 
 **Commands.** `on = "install"` and `on = "upgrade"` work in packages as well. The package managers of Fedora, openSUSE
-and FreeBSD do not tell whether the same version is installed once more, so that counts as an upgrade there.
+and FreeBSD do not tell whether the same version is installed once more, so that counts as an upgrade there. PisiLinux
+and Slackware only run commands when the files are there: `moment = "before"` is not possible, and for `undo` your own
+program is already gone.
 
 **Alpine Linux** has another C library than all other distributions. Programs that were built elsewhere do not start
 there, and neither does the installer. Whether that concerns you depends on your program:
@@ -75,8 +83,26 @@ there, and neither does the installer. Whether that concerns you depends on your
   SYSTEM=alpine installwerk build --target linux-x64 --format apk
   ```
 
-**Solus** only exists for Intel and AMD processors. Its packages cannot run any `[[commands]]`. For the same reason,
-services start and end together with the computer, not right after installing or removing the package.
+**Solus** and **PisiLinux** only exist for Intel and AMD processors. Packages for Solus cannot run any `[[commands]]`.
+For the same reason, services start and end together with the computer there, not right after installing or removing
+the package.
+
+**Slackware** installs exactly what people tell it, and nothing else. So the package looks for everything that your
+program needs, and names what is missing.
+
+#### Gentoo
+
+Gentoo only installs packages from one folder. `NAME` is the name at the beginning of the file:
+
+```sh
+sudo install -Dt /var/cache/binpkgs/app-misc/NAME FILE
+sudo emaint binhost --fix
+sudo emerge --usepkg app-misc/NAME
+```
+
+It also insists on how the file is called, and there is no place for the processor: the name ends with `-1` for Intel
+and AMD processors, and with `-2` for ARM. When people update their system, Gentoo mentions that it has no recipe for
+your package. That is only a hint.
 
 ## Signatures
 
