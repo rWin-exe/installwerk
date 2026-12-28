@@ -52,6 +52,13 @@ in all languages into `target/languages`, where texts that are too long are easy
 cargo test -p installwerk-ui --test wizard -- --ignored every_language
 ```
 
+The Studio has files of its own in `crates/studio/lang`, and the languages are listed in `crates/studio/src/lang.rs`. A
+new language needs all texts. This prints those that are still missing:
+
+```sh
+LIST_TEXTS=1 cargo test -p installwerk-studio --lib every_text -- --nocapture
+```
+
 ## Conduct
 
 Be friendly and factual. Assume good intentions, and criticise the code, not the person.

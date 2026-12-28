@@ -1,5 +1,5 @@
-//! Texts of the Studio. The English ones are in the source code, the other languages are files in `lang`.
-//! A text that is missing in one of them is shown in English.
+//! Texts of the Studio. The English ones are in the source code, the other languages are files in `lang`. A test
+//! makes sure that nothing is missing there, because half a translation is worse than none.
 
 use installwerk_builder::diagnostic::{self, Phrase};
 use std::{cell::Cell, collections::HashMap, sync::OnceLock};
@@ -47,7 +47,7 @@ pub fn code() -> &'static str {
     CODE.get()
 }
 
-/// The text in the language of the user, or English when this language does not have it yet.
+/// The text in the language of the user.
 pub fn t(english: &str) -> &str {
     let code = code();
     if code == "en" {
@@ -152,15 +152,10 @@ mod tests {
             if std::env::var_os("LIST_TEXTS").is_some() {
                 println!("{code}: {}", serde_json::to_string_pretty(&missing).unwrap());
             }
+            assert!(missing.is_empty(), "missing in {code}.json: {missing:#?}");
             assert!(unused.is_empty(), "no longer needed in {code}.json: {unused:#?}");
             for (english, text) in table {
                 assert!(!text.trim().is_empty(), "{code}.json: \"{english}\" is empty");
-            }
-            if *code == "de" {
-                assert!(missing.is_empty(), "missing in de.json: {missing:#?}");
-            } else {
-                // Other languages may grow one text at a time; the important ones are there already.
-                assert!(known.len() >= 300, "{code}.json has only {} texts", known.len());
             }
         }
         assert!(used.len() > 200, "the search for texts works");

@@ -16,6 +16,7 @@ All notable changes are listed here. The project follows [Semantic Versioning](h
   that, the release workflow failed as soon as the secret `INSTALLWERK_KEY` was set.
 - On Linux, macOS and FreeBSD, installers of required software also start if another program is being started at the same
   moment.
+- The Studio is completely available in Spanish. Before, more than half of the texts were still in English.
 - On macOS, file types and links that depend on a component or an option are left out with a hint, unless the whole
   application depends on the same choice. Before, people got them no matter what they had chosen.
 - The project no longer warns about an unused component that only matters for another system.
