@@ -1,5 +1,6 @@
 //! The setup wizard. The runtime shows it to users, the Studio shows the very same code as preview.
 
+mod express;
 mod pages;
 
 use crate::{

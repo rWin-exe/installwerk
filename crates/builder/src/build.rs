@@ -117,102 +117,143 @@ pub fn build(
         Compression::Small => Level::Small,
         Compression::Fast => Level::Fast,
     });
-    let small = level == Level::Small;
-    let needs = &loaded.project.requirements;
-
     let path = output_path(loaded, target, format, &compiled)?;
-    let name = path.file_name().context("the file has no name")?;
-    let folder = path.parent().context("a file is always in a folder")?;
-    // An unfinished file must never look like a finished one, nor get into the way of another build.
-    let workshop = folder.join(format!("{WORKSHOP}{}", std::process::id()));
-    let message = || say!("cannot create {}", workshop.display());
-    clear_workshops(folder);
-    if workshop.exists() {
-        fs::remove_dir_all(&workshop).explain(message)?;
-    }
-    fs::create_dir_all(&workshop).explain(message)?;
-    let unfinished = workshop.join(name);
+    let workshop = Workshop::new(&path)?;
     let mut unpacked = 0;
-    let mut progress = |done: u64, total: u64| {
+    let signer = Signer::new(loaded, target.os);
+    let job = Job { loaded, target, format, level, runtimes, signer: signer.as_ref(), workshop: &workshop };
+    job.write(compiled, &mut |done, total| {
         unpacked = total;
         progress(done, total);
-    };
-    let signer = Signer::new(loaded, target.os);
-    let signer = signer.as_ref();
-    let result = match format {
-        Format::Installer if target.os == Os::Macos => {
-            macos_installer(compiled, runtimes.read(target)?, level, signer, &workshop, &mut progress)
-                .and_then(|(_, tree)| packages::zip(create(&unfinished)?, &tree, &mut |_| {}))
-                .and_then(finish)
-        }
-        Format::Installer => {
-            let mut runtime = runtimes.read(target)?;
-            if target.os == Os::Windows {
-                runtime = windows::brand(&runtime, &compiled.manifest.app, compiled.icon.as_ref())?;
-            }
-            write_program(&unfinished, &runtime, compiled, level, signer, &mut progress)
-        }
-        Format::Dmg => create(&unfinished)
-            .and_then(|out| {
-                let installer = || {
-                    let runtime = runtimes.read(target)?;
-                    macos_installer(compiled.clone(), runtime, level, signer, &workshop, &mut |_, _| {})
-                };
-                packages::dmg::write(out, &compiled, installer, small, &mut progress)
-            })
-            .and_then(finish),
-        Format::Portable => create(&unfinished)
-            .and_then(|out| packages::portable::write(out, &compiled, small, &mut progress))
-            .and_then(finish),
-        Format::Deb => packages::deb::write(&unfinished, &compiled, target, &needs.deb, small, &mut progress),
-        Format::Rpm => packages::rpm::write(&unfinished, &compiled, target, &needs.rpm, small, &mut progress),
-        Format::Pacman => {
-            packages::pacman::write(&unfinished, &compiled, target, &needs.pacman, small, &mut progress)
-        }
-        Format::Xbps => {
-            packages::xbps::write(&unfinished, &compiled, target, &needs.xbps, small, &mut progress)
-        }
-        Format::Eopkg => {
-            packages::pisi::write(&unfinished, &compiled, target, format, &needs.eopkg, small, &mut progress)
-        }
-        Format::Pisi => {
-            packages::pisi::write(&unfinished, &compiled, target, format, &needs.pisi, small, &mut progress)
-        }
-        Format::Gpkg => {
-            packages::gpkg::write(&unfinished, &compiled, target, &needs.gpkg, small, &mut progress)
-        }
-        Format::Slackware => {
-            packages::slackware::write(&unfinished, &compiled, &needs.slackware, small, &mut progress)
-        }
-        Format::Apk => packages::apk::write(&unfinished, &compiled, target, &needs.apk, small, &mut progress),
-        Format::Pkg => packages::pkg::write(&unfinished, &compiled, target, &needs.pkg, small, &mut progress),
-    };
+    })?;
     // Archives cannot carry a signature, except for Linux and FreeBSD, where it is a separate file.
     let signed = match target.os {
         Os::Windows => format == Format::Installer,
         Os::Macos => format == Format::Dmg,
         Os::Linux | Os::Freebsd => true,
     };
-    let result = result.and_then(|()| match signer.filter(|_| signed) {
-        Some(signer) => signer.sign(&unfinished),
-        None => Ok(()),
-    });
-    // The program for signing may have created further files, such as a separate signature.
-    let result = result.and_then(|()| {
-        for entry in fs::read_dir(&workshop)? {
-            let from = entry?.path();
-            let to = folder.join(from.file_name().unwrap_or_default());
-            fs::rename(&from, &to).explain(|| say!("cannot write {}", to.display()))?;
-        }
-        Ok(())
-    });
-    let _ = fs::remove_dir_all(&workshop);
-    result?;
+    if let Some(signer) = signer.as_ref().filter(|_| signed) {
+        signer.sign(&workshop.file)?;
+    }
+    workshop.hand_over()?;
     Ok(Built { target, format, size: path.metadata()?.len(), path, unpacked })
 }
 
-/// Beginning of the names of folders for unfinished files.
+/// What is needed to write one file.
+struct Job<'a> {
+    loaded: &'a Loaded,
+    target: Platform,
+    format: Format,
+    level: Level,
+    runtimes: &'a Runtimes,
+    signer: Option<&'a Signer>,
+    workshop: &'a Workshop,
+}
+
+impl Job<'_> {
+    fn write(&self, compiled: Compiled, progress: &mut dyn FnMut(u64, u64)) -> Result<()> {
+        let (target, file) = (self.target, self.workshop.file.as_path());
+        let small = self.level == Level::Small;
+        let needs = &self.loaded.project.requirements;
+        match self.format {
+            Format::Installer if target.os == Os::Macos => {
+                let (_, tree) = self.macos_installer(compiled, progress)?;
+                finish(packages::zip(create(file)?, &tree, &mut |_| {})?)
+            }
+            Format::Installer => {
+                let mut runtime = self.runtimes.read(target)?;
+                if target.os == Os::Windows {
+                    runtime = windows::brand(&runtime, &compiled.manifest.app, compiled.icon.as_ref())?;
+                }
+                write_program(file, &runtime, compiled, self.level, self.signer, progress)
+            }
+            Format::Dmg => {
+                let installer = || self.macos_installer(compiled.clone(), &mut |_, _| {});
+                finish(packages::dmg::write(create(file)?, &compiled, installer, small, progress)?)
+            }
+            Format::Portable => finish(packages::portable::write(create(file)?, &compiled, small, progress)?),
+            Format::Deb => packages::deb::write(file, &compiled, target, &needs.deb, small, progress),
+            Format::Rpm => packages::rpm::write(file, &compiled, target, &needs.rpm, small, progress),
+            Format::Pacman => {
+                packages::pacman::write(file, &compiled, target, &needs.pacman, small, progress)
+            }
+            Format::Xbps => packages::xbps::write(file, &compiled, target, &needs.xbps, small, progress),
+            Format::Eopkg => {
+                packages::pisi::write(file, &compiled, target, self.format, &needs.eopkg, small, progress)
+            }
+            Format::Pisi => {
+                packages::pisi::write(file, &compiled, target, self.format, &needs.pisi, small, progress)
+            }
+            Format::Gpkg => packages::gpkg::write(file, &compiled, target, &needs.gpkg, small, progress),
+            Format::Slackware => {
+                packages::slackware::write(file, &compiled, &needs.slackware, small, progress)
+            }
+            Format::Apk => packages::apk::write(file, &compiled, target, &needs.apk, small, progress),
+            Format::Pkg => packages::pkg::write(file, &compiled, target, &needs.pkg, small, progress),
+        }
+    }
+
+    /// An application with its name.
+    fn macos_installer(
+        &self,
+        compiled: Compiled,
+        progress: &mut dyn FnMut(u64, u64),
+    ) -> Result<(String, Tree)> {
+        let runtime = self.runtimes.read(self.target)?;
+        let (app, icon) = (compiled.manifest.app.clone(), compiled.icon.clone());
+        let package = write_package(Vec::new(), compiled, self.level, &|_| Ok(None), progress)?;
+        let (name, tree) = macos::bundle(runtime, package, &app, icon.as_ref())?;
+        let tree = match self.signer {
+            Some(signer) => signer.sign_application(&name, tree, &self.workshop.folder)?,
+            None => tree,
+        };
+        Ok((name, tree))
+    }
+}
+
+/// A folder next to the result. An unfinished file must never look like a finished one, nor get into the way of
+/// another build. Whatever happens, the folder disappears at the end.
+struct Workshop {
+    folder: PathBuf,
+    /// The file that is being built; its name is the final one already.
+    file: PathBuf,
+}
+
+/// Beginning of the names of these folders.
 const WORKSHOP: &str = ".unfinished-";
+
+impl Workshop {
+    fn new(result: &Path) -> Result<Workshop> {
+        let name = result.file_name().context("the file has no name")?;
+        let place = result.parent().context("a file is always in a folder")?;
+        clear_workshops(place);
+        let folder = place.join(format!("{WORKSHOP}{}", std::process::id()));
+        let message = || say!("cannot create {}", folder.display());
+        if folder.exists() {
+            fs::remove_dir_all(&folder).explain(message)?;
+        }
+        fs::create_dir_all(&folder).explain(message)?;
+        Ok(Workshop { file: folder.join(name), folder })
+    }
+
+    /// Moves everything to its final place. The program for signing may have created further files, such as a
+    /// separate signature.
+    fn hand_over(self) -> Result<()> {
+        let place = self.folder.parent().context("a file is always in a folder")?;
+        for entry in fs::read_dir(&self.folder)? {
+            let from = entry?.path();
+            let to = place.join(from.file_name().unwrap_or_default());
+            fs::rename(&from, &to).explain(|| say!("cannot write {}", to.display()))?;
+        }
+        Ok(())
+    }
+}
+
+impl Drop for Workshop {
+    fn drop(&mut self) {
+        let _ = fs::remove_dir_all(&self.folder);
+    }
+}
 
 /// Removes what builds have left behind that were stopped long ago.
 fn clear_workshops(folder: &Path) {
@@ -250,22 +291,6 @@ fn write_program(
         fs::set_permissions(path, PermissionsExt::from_mode(0o755))?;
     }
     Ok(())
-}
-
-/// macOS: an application with its name.
-fn macos_installer(
-    compiled: Compiled,
-    runtime: Vec<u8>,
-    level: Level,
-    signer: Option<&Signer>,
-    folder: &Path,
-    progress: &mut dyn FnMut(u64, u64),
-) -> Result<(String, Tree)> {
-    let (app, icon) = (compiled.manifest.app.clone(), compiled.icon.clone());
-    let package = write_package(Vec::new(), compiled, level, &|_| Ok(None), progress)?;
-    let (name, tree) = macos::bundle(runtime, package, &app, icon.as_ref())?;
-    let tree = if let Some(signer) = signer { signer.sign_application(&name, tree, folder)? } else { tree };
-    Ok((name, tree))
 }
 
 fn create(path: &Path) -> Result<BufWriter<File>> {

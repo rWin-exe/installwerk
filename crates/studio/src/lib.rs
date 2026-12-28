@@ -2,6 +2,7 @@
 
 pub mod app;
 mod areas;
+mod arguments;
 pub mod catalog;
 mod controls;
 mod document;

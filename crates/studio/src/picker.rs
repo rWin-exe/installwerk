@@ -1,5 +1,6 @@
 //! Choosing files and folders. The answer of the system's dialog arrives later.
 
+use installwerk_core::lock;
 use installwerk_ui::{
     dialogs::{self, Pick},
     egui::Context,
@@ -37,7 +38,7 @@ impl Picker {
     pub fn ask(&self, wish: Wish, what: Pick, start: &Path, ctx: &Context) {
         if !dialogs::available() {
             let text = format!("{}{}", start.display(), std::path::MAIN_SEPARATOR);
-            *self.typing.lock().unwrap_or_else(|e| e.into_inner()) = Some((wish, text));
+            *lock(&self.typing) = Some((wish, text));
             return;
         }
         let (picker, ctx) = (self.clone(), ctx.clone());
@@ -48,20 +49,20 @@ impl Picker {
     }
 
     pub fn answer(&self, wish: Wish, path: PathBuf) {
-        self.answers.lock().unwrap_or_else(|e| e.into_inner()).push((wish, path));
+        lock(&self.answers).push((wish, path));
     }
 
     pub fn answers(&self) -> Vec<(Wish, PathBuf)> {
-        std::mem::take(&mut *self.answers.lock().unwrap_or_else(|e| e.into_inner()))
+        std::mem::take(&mut *lock(&self.answers))
     }
 
     /// The path that is being typed at the moment.
     pub fn typing(&self) -> Option<(Wish, String)> {
-        self.typing.lock().unwrap_or_else(|e| e.into_inner()).clone()
+        lock(&self.typing).clone()
     }
 
     pub fn set_typing(&self, typing: Option<(Wish, String)>) {
-        *self.typing.lock().unwrap_or_else(|e| e.into_inner()) = typing;
+        *lock(&self.typing) = typing;
     }
 }
 

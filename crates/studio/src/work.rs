@@ -11,7 +11,7 @@ use installwerk_builder::{
     project::Format,
     publish,
 };
-use installwerk_core::{Manifest, Platform, container::Level};
+use installwerk_core::{Manifest, Platform, container::Level, lock};
 use std::{
     panic::{AssertUnwindSafe, catch_unwind},
     path::{Path, PathBuf},
@@ -172,16 +172,16 @@ impl Default for Build {
 
 impl Build {
     pub fn jobs(&self) -> Vec<Job> {
-        self.jobs.lock().unwrap_or_else(|e| e.into_inner()).clone()
+        lock(&self.jobs).clone()
     }
 
     /// Shows jobs without doing them, for pictures.
     pub fn pretend(&self, jobs: Vec<Job>) {
-        *self.jobs.lock().unwrap_or_else(|e| e.into_inner()) = jobs;
+        *lock(&self.jobs) = jobs;
     }
 
     pub fn described(&self) -> Result<Vec<&'static str>, Vec<Phrase>> {
-        self.described.lock().unwrap_or_else(|e| e.into_inner()).clone()
+        lock(&self.described).clone()
     }
 
     pub fn is_running(&self) -> bool {
@@ -193,14 +193,14 @@ impl Build {
         let wanted = build::jobs(&loaded);
         let count = wanted.len();
         let new = wanted.iter().map(|(t, f)| Job { target: *t, format: *f, fraction: 0.0, result: None });
-        *self.jobs.lock().unwrap_or_else(|e| e.into_inner()) = new.collect();
-        *self.described.lock().unwrap_or_else(|e| e.into_inner()) = Ok(Vec::new());
+        *lock(&self.jobs) = new.collect();
+        *lock(&self.described) = Ok(Vec::new());
         let (jobs, described, ctx) = (Arc::clone(&self.jobs), Arc::clone(&self.described), ctx.clone());
         thread::spawn(move || {
             let mut finished = Vec::new();
             for (i, (target, format)) in wanted.into_iter().enumerate() {
                 let change = |change: &dyn Fn(&mut Job)| {
-                    if let Some(job) = jobs.lock().unwrap_or_else(|e| e.into_inner()).get_mut(i) {
+                    if let Some(job) = lock(&jobs).get_mut(i) {
                         change(job);
                     }
                     ctx.request_repaint();
@@ -223,7 +223,7 @@ impl Build {
                 if !start && finished.len() == count {
                     let managers = loaded.project.publish.managers.iter().map(|m| m.label()).collect();
                     let result = publish::finish(&loaded, &finished).map(|_| managers);
-                    *described.lock().unwrap_or_else(|e| e.into_inner()) = result.map_err(|e| causes(&e));
+                    *lock(&described) = result.map_err(|e| causes(&e));
                 }
                 change(&|job| job.result = Some(result.clone()));
             }

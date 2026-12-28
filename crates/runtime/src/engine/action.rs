@@ -10,7 +10,7 @@ use super::{
 use crate::{folders::Folders, log::Log, sys};
 use anyhow::{Context, Error, Result, ensure};
 use installwerk_core::{
-    Manifest, Os, Platform,
+    Manifest, Os, Platform, lock,
     manifest::{Run, When},
     placeholder,
     record::{Choices, Item, Record},
@@ -343,7 +343,7 @@ impl Listener {
         thread::spawn(move || {
             let mut buffer = [0; 4096];
             while let Ok(len @ 1..) = stream.read(&mut buffer) {
-                let mut text = text.lock().unwrap_or_else(|e| e.into_inner());
+                let mut text = lock(&text);
                 text.extend_from_slice(&buffer[..len]);
                 // The reason for a failure is at the end.
                 let excess = text.len().saturating_sub(Self::LIMIT);
@@ -357,7 +357,7 @@ impl Listener {
     /// What a program that has ended has written.
     fn text(self) -> String {
         let _ = self.end.recv_timeout(Duration::from_millis(500));
-        let heard = self.heard.lock().unwrap_or_else(|e| e.into_inner());
+        let heard = lock(&self.heard);
         String::from_utf8_lossy(&heard).trim().to_owned()
     }
 }

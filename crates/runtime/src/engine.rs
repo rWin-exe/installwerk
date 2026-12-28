@@ -4,6 +4,7 @@ pub mod action;
 pub mod journal;
 pub mod plan;
 pub mod reason;
+mod unpack;
 
 use crate::{
     folders::Folders,
@@ -21,16 +22,18 @@ use installwerk_core::{
     version,
 };
 use journal::{Journal, remove_file, retry};
-use plan::{Plan, PlannedFile};
+use plan::Plan;
 use reason::{Reason, explain};
 use std::{
     cmp::Ordering,
     collections::{BTreeMap, BTreeSet},
     fs::{self, File},
-    io::{ErrorKind, Read, Write},
+    io::{ErrorKind, Read},
     path::{Path, PathBuf},
     time::{Duration, Instant, SystemTime},
 };
+use unpack::Unpacker;
+pub use unpack::{extract, verify};
 
 /// The connection to the user interface.
 pub trait Observer: Sync {
@@ -268,16 +271,7 @@ impl Installer<'_> {
         self.checkpoint()?;
 
         // Services hold on to their files, and commands may prepare the ground.
-        let mut stopped = Vec::new();
-        for item in owned {
-            if let Item::Service { name, everyone } = item
-                && crate::sys::is_service_running(name, *everyone)
-            {
-                stopped.extend(crate::sys::is_service_awake(name, *everyone).then_some(item));
-                journal.announce([journal::Change::Stopped { name: name.clone(), everyone: *everyone }])?;
-                crate::sys::stop_service(name, *everyone).with_context(|| format!("cannot stop {name}"))?;
-            }
-        }
+        let stopped = stop_services(owned, journal)?;
         for action in self.first_actions(choices, state, previous.as_ref())? {
             restart |= action.apply(journal, &mut plan.items, owned, self.log)?;
             self.checkpoint()?;
@@ -293,23 +287,9 @@ impl Installer<'_> {
             put_aside(&aside.path, Some(&aside.backup))?;
             self.checkpoint()?;
         }
-        for folder in &plan.folders {
-            let programs = choices.scope == Scope::Machine && choices.folder.starts_with(folder);
-            match crate::sys::create_folder(folder, programs) {
-                // Another installer needs the same folder and was faster. Programs for everyone are different: only a
-                // folder of our own is safe from others.
-                Err(e) if e.kind() == ErrorKind::AlreadyExists && !programs && folder.is_dir() => {}
-                result => result.map_err(|e| explain(e, "create", folder))?,
-            }
-            self.checkpoint()?;
-        }
+        self.create_folders(&plan, choices)?;
         self.write_files(&plan)?;
-        for link in &plan.links {
-            put_aside(&link.path, link.backup.as_deref())?;
-            crate::sys::create_link(&link.target, &link.path)
-                .map_err(|e| explain(e, "create", &link.path))?;
-            self.checkpoint()?;
-        }
+        self.create_links(&plan)?;
 
         self.observer.stage(Stage::System);
         // Keys that an earlier version created are still ours. They come before the values, so that
@@ -319,15 +299,7 @@ impl Installer<'_> {
             restart |= action.apply(journal, &mut plan.items, owned, self.log)?;
             self.checkpoint()?;
         }
-        // Not every service starts by itself, but whoever has started this one still wants it.
-        for item in stopped.into_iter().filter(|item| is_among(item, &plan.items)) {
-            if let Item::Service { name, everyone } = item
-                && !crate::sys::is_service_awake(name, *everyone)
-            {
-                crate::sys::start_service(name, *everyone)
-                    .with_context(|| format!("cannot start {name} again"))?;
-            }
-        }
+        start_again(stopped.into_iter().filter(|item| is_among(item, &plan.items)))?;
         restart |= crate::sys::wants_restart(start);
         for aside in &plan.obsolete {
             put_aside(&aside.path, Some(&aside.backup))?;
@@ -367,49 +339,44 @@ impl Installer<'_> {
         Ok(())
     }
 
-    /// Writes all files in the order of the package, so that every block is unpacked only once.
+    fn create_folders(&self, plan: &Plan, choices: &Choices) -> Result<()> {
+        for folder in &plan.folders {
+            let programs = choices.scope == Scope::Machine && choices.folder.starts_with(folder);
+            match crate::sys::create_folder(folder, programs) {
+                // Another installer needs the same folder and was faster. Programs for everyone are different: only a
+                // folder of our own is safe from others.
+                Err(e) if e.kind() == ErrorKind::AlreadyExists && !programs && folder.is_dir() => {}
+                result => result.map_err(|e| explain(e, "create", folder))?,
+            }
+            self.checkpoint()?;
+        }
+        Ok(())
+    }
+
+    fn create_links(&self, plan: &Plan) -> Result<()> {
+        for link in &plan.links {
+            put_aside(&link.path, link.backup.as_deref())?;
+            crate::sys::create_link(&link.target, &link.path)
+                .map_err(|e| explain(e, "create", &link.path))?;
+            self.checkpoint()?;
+        }
+        Ok(())
+    }
+
     fn write_files(&self, plan: &Plan) -> Result<()> {
         let mut done = 0;
-        let mut start = 0;
         self.observer.progress(0, plan.bytes);
-        while start < plan.files.len() {
-            let group = plan.files[start].data.group;
-            let len = plan.files[start..].iter().take_while(|f| f.data.group == group).count();
-            let files = &plan.files[start..start + len];
-            let mut wanted: Vec<_> = files.iter().map(|f| &f.data).collect();
-            wanted.dedup();
-            let mut reader = self.package.read_group(group, &wanted)?;
-            let mut written: Option<&PlannedFile> = None;
-            for file in files {
-                put_aside(&file.path, file.backup.as_deref())?;
-                match written {
-                    // The package contains identical files only once.
-                    Some(same) if same.data == file.data => {
-                        fs::copy(&same.path, &file.path).map_err(|e| explain(e, "write", &file.path))?;
-                        done += file.data.size;
-                    }
-                    _ => {
-                        let mut out = retry(|| File::create_new(&file.path))
-                            .map_err(|e| explain(e, "create", &file.path))?;
-                        reader.read(&file.data, &mut |bytes| {
-                            // Small steps keep the progress smooth and cancelling immediate.
-                            for part in bytes.chunks(1 << 20) {
-                                self.checkpoint()?;
-                                out.write_all(part).map_err(|e| explain(e, "write", &file.path))?;
-                                done += part.len() as u64;
-                                self.observer.progress(done, plan.bytes);
-                            }
-                            Ok(())
-                        })?;
-                        written = Some(file);
-                    }
-                }
-                crate::sys::set_executable(&file.path, file.executable)
-                    .map_err(|e| explain(e, "change", &file.path))?;
+        let mut unpacker = Unpacker::new(self.package, plan.files.iter().map(|file| &file.data));
+        for file in &plan.files {
+            put_aside(&file.path, file.backup.as_deref())?;
+            unpacker.write(&file.data, &file.path, &mut |bytes| {
+                done += bytes;
                 self.observer.progress(done, plan.bytes);
-                self.checkpoint()?;
-            }
-            start += len;
+                self.checkpoint()
+            })?;
+            crate::sys::set_executable(&file.path, file.executable)
+                .map_err(|e| explain(e, "change", &file.path))?;
+            self.checkpoint()?;
         }
         Ok(())
     }
@@ -677,67 +644,29 @@ pub fn uninstall(
     Ok(left)
 }
 
-/// Checks every file in the package.
-pub fn verify(package: &Package) -> Result<()> {
-    for data in package.manifest.requirements.software.iter().filter_map(|s| s.data.as_ref()) {
-        package.read(data)?;
+/// Stops the services of the old version and returns those that were really running.
+fn stop_services<'a>(owned: &'a [Item], journal: &mut Journal) -> Result<Vec<&'a Item>> {
+    let mut stopped = Vec::new();
+    for item in owned {
+        if let Item::Service { name, everyone } = item
+            && crate::sys::is_service_running(name, *everyone)
+        {
+            stopped.extend(crate::sys::is_service_awake(name, *everyone).then_some(item));
+            journal.announce([journal::Change::Stopped { name: name.clone(), everyone: *everyone }])?;
+            crate::sys::stop_service(name, *everyone).with_context(|| format!("cannot stop {name}"))?;
+        }
     }
-    extract_each(package, &mut |_| Ok(None))
+    Ok(stopped)
 }
 
-/// Unpacks the package without installing anything.
-pub fn extract(package: &Package, folder: &Path) -> Result<()> {
-    extract_each(package, &mut |template| {
-        // `{app}` becomes the folder itself, the others get folders of their own.
-        let relative = placeholder::expand(template, |name| match name {
-            "app" => Some(String::new()),
-            other => Some(other.replace(':', "-")),
-        })?;
-        let relative: PathBuf = Path::new(&relative)
-            .components()
-            .filter(|c| matches!(c, std::path::Component::Normal(_)))
-            .collect();
-        Ok(Some(folder.join(relative)))
-    })
-}
-
-fn extract_each(package: &Package, place: &mut dyn FnMut(&str) -> Result<Option<PathBuf>>) -> Result<()> {
-    let mut entries: Vec<_> =
-        package.manifest.entries.iter().filter_map(|e| Some((e, e.data.as_ref()?))).collect();
-    entries.sort_by_key(|(_, data)| data.order());
-    for group in 0..package.manifest.groups.len() {
-        let mine: Vec<_> = entries.iter().filter(|(_, d)| d.group == group).collect();
-        let mut wanted: Vec<_> = mine.iter().map(|(_, d)| *d).collect();
-        wanted.dedup();
-        let mut reader = package.read_group(group, &wanted)?;
-        let mut last: Option<(&installwerk_core::manifest::Data, Option<PathBuf>)> = None;
-        for (entry, data) in mine {
-            let target = place(&entry.path)?;
-            if let Some(parent) = target.as_ref().and_then(|t| t.parent()) {
-                fs::create_dir_all(parent).map_err(|e| explain(e, "create", parent))?;
-            }
-            match (&last, &target) {
-                (Some((same, Some(from))), Some(to)) if *same == *data => {
-                    fs::copy(from, to).map_err(|e| explain(e, "write", to))?;
-                }
-                (Some((same, _)), _) if *same == *data => {}
-                _ => {
-                    let mut out = match &target {
-                        Some(path) => Some(File::create(path).map_err(|e| explain(e, "create", path))?),
-                        None => None,
-                    };
-                    reader.read(data, &mut |bytes| {
-                        if let Some(out) = &mut out {
-                            out.write_all(bytes)?;
-                        }
-                        Ok(())
-                    })?;
-                }
-            }
-            if let Some(path) = &target {
-                crate::sys::set_executable(path, entry.executable).map_err(|e| explain(e, "change", path))?;
-            }
-            last = Some((data, target));
+/// Not every service starts by itself, but whoever has started one still wants it.
+fn start_again<'a>(stopped: impl Iterator<Item = &'a Item>) -> Result<()> {
+    for item in stopped {
+        if let Item::Service { name, everyone } = item
+            && !crate::sys::is_service_awake(name, *everyone)
+        {
+            crate::sys::start_service(name, *everyone)
+                .with_context(|| format!("cannot start {name} again"))?;
         }
     }
     Ok(())

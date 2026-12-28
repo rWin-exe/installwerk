@@ -3,12 +3,13 @@
 use crate::{
     app::default_folder,
     engine::{Observer, action::Setting},
-    gui::Session,
     requirements,
+    session::Session,
 };
 use anyhow::{Result, bail};
 use installwerk_core::{
     lang::{Language, Msg},
+    lock,
     manifest::{Kind, Question, Scope},
     record::{Choices, Record, Stage},
 };
@@ -26,7 +27,7 @@ use std::{
 pub fn ask(session: &Session) -> Result<Option<Choices>> {
     let manifest = &session.package.manifest;
     let mut choices = session.choices.clone();
-    let language = Language::new(&choices.language, &manifest.texts);
+    let language = session.language();
     let app = &manifest.app;
     let old = session.previous.as_ref().map(|r| r.app.version.as_str());
     let values = [("name", app.name.as_str()), ("version", app.version.as_str()), ("old", old.unwrap_or(""))];
@@ -166,7 +167,7 @@ fn prompt_secret(text: &str) -> Result<String> {
 /// The question before uninstalling: whether at all, and whether settings go as well.
 pub fn ask_to_remove(session: &Session) -> Result<Option<bool>> {
     let manifest = &session.package.manifest;
-    let language = Language::new(&session.choices.language, &manifest.texts);
+    let language = session.language();
     heading(&language.fill(Msg::UninstallQuestion, &[("name", &manifest.app.name)]));
     println!("{}", language.get(Msg::UninstallText));
     let has_settings = session.previous.as_ref().is_some_and(Record::has_settings);
@@ -294,12 +295,12 @@ impl Observer for Line {
             Stage::Software => Msg::WorkSoftware,
             _ => return,
         };
-        let name = self.about.lock().unwrap_or_else(|e| e.into_inner()).clone();
+        let name = lock(&self.about).clone();
         println!("{}", self.language.fill(msg, &[("name", &name)]));
     }
 
     fn about(&self, name: &str) {
-        name.clone_into(&mut self.about.lock().unwrap_or_else(|e| e.into_inner()));
+        name.clone_into(&mut lock(&self.about));
     }
 
     fn progress(&self, done: u64, total: u64) {

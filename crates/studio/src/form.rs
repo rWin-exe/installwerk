@@ -1,7 +1,7 @@
 //! The controls of the form. Each one shows and changes exactly one setting of the project file.
 
 use crate::{
-    catalog,
+    arguments, catalog,
     controls::{self, Entry},
     document::Document,
     lang::{self, phrase, t},
@@ -615,7 +615,7 @@ impl<'a> Form<'a> {
 
     /// Arguments of a program, written as in a terminal.
     pub fn arguments(&mut self, ui: &mut Ui, path: &str) {
-        self.list(ui, path, join_arguments, split_arguments);
+        self.list(ui, path, arguments::join, arguments::split);
     }
 
     fn list(
@@ -885,53 +885,6 @@ fn starts_with_code(text: &str) -> bool {
         || rest.starts_with("://")
 }
 
-/// Writes arguments like in a terminal: spaces separate them, and quotation marks keep them together. Those that belong to
-/// an argument get a backslash in front of them, and backslashes before quotation marks are doubled, as on Windows.
-fn join_arguments(list: &[String]) -> String {
-    let quote = |word: &String| {
-        if !word.is_empty() && !word.contains([' ', '\t', '"']) {
-            return word.clone();
-        }
-        let mut out = String::from("\"");
-        let mut slashes = 0;
-        for c in word.chars() {
-            match c {
-                '\\' => slashes += 1,
-                '"' => out.extend(std::iter::repeat_n('\\', slashes + 1)),
-                _ => {}
-            }
-            if c != '\\' {
-                slashes = 0;
-            }
-            out.push(c);
-        }
-        out.extend(std::iter::repeat_n('\\', slashes));
-        out + "\""
-    };
-    list.iter().map(quote).collect::<Vec<_>>().join(" ")
-}
-
-/// The opposite of [`join_arguments`].
-fn split_arguments(text: &str) -> Vec<String> {
-    let mut list = Vec::new();
-    let mut word: Option<String> = None;
-    let (mut quoted, mut slashes) = (false, 0usize);
-    for c in text.chars() {
-        match c {
-            '"' => {
-                let word = word.get_or_insert_default();
-                word.truncate(word.len() - slashes.div_ceil(2));
-                if slashes % 2 == 1 { word.push('"') } else { quoted = !quoted }
-            }
-            c if c.is_whitespace() && !quoted => list.extend(word.take()),
-            c => word.get_or_insert_default().push(c),
-        }
-        slashes = if c == '\\' { slashes + 1 } else { 0 };
-    }
-    list.extend(word);
-    list
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -950,26 +903,6 @@ mod tests {
         {
             assert_eq!(capital(code), code);
         }
-    }
-
-    #[test]
-    fn arguments_are_written_as_in_a_terminal() {
-        let list = split_arguments("--folder \"{app}/my files\" -v  \"\"");
-        assert_eq!(list, ["--folder", "{app}/my files", "-v", ""]);
-        let special = [
-            r#"--title="Acme""#,
-            r"C:\dir\",
-            r"C:\my dir\",
-            r#"say \"hi\""#,
-            r#"\\""#,
-            "O'Brien",
-            r"\\server\x y",
-            "",
-        ];
-        for list in [list, special.map(str::to_owned).to_vec()] {
-            assert_eq!(split_arguments(&join_arguments(&list)), list);
-        }
-        assert_eq!(join_arguments(&[r"C:\dir\".into(), "a b".into()]), r#"C:\dir\ "a b""#);
     }
 
     #[test]

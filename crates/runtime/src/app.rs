@@ -4,14 +4,15 @@ use crate::{
     args::{Action, Args, HELP, Mode},
     elevate,
     engine::{
-        self, Failed, Installer, Observer,
+        self, Failed, Observer,
         action::{Setting, is_shared},
         reason::Reason,
     },
     folders::Folders,
-    gui::{self, NoWindow, Session},
+    gui::{self, NoWindow},
     log::Log,
     requirements::{self, PrivateFolder},
+    session::Session,
     sys,
     text::{self, Line},
     update::{self, Memory},
@@ -353,14 +354,11 @@ fn install(args: &Args, package: Package, exe: PathBuf) -> Result<u8> {
         return again_as_admin(&session.exe, args, ["--yes".into(), "--answers".into(), file.into()].into());
     }
     close_programs(&session)?;
-    let line = Line::new(Language::new(&session.choices.language, &session.package.manifest.texts));
-    let observer: &dyn Observer = if quiet { &Quiet } else { &line };
-    let installer =
-        Installer { package: &session.package, runtime: &session.exe, observer, log: &session.log };
-    let result = installer.install(&session.choices);
+    let line = Line::new(session.language());
+    let result = session.installer(if quiet { &Quiet } else { &line }).install(&session.choices);
     line.end();
     let app = &session.package.manifest.app;
-    let language = Language::new(&session.choices.language, &session.package.manifest.texts);
+    let language = session.language();
     match result {
         Ok(done) => {
             if !quiet {
@@ -380,9 +378,7 @@ fn install(args: &Args, package: Package, exe: PathBuf) -> Result<u8> {
 
 fn print_plan(session: &Session) -> Result<()> {
     let choices = &session.choices;
-    let installer =
-        Installer { package: &session.package, runtime: &session.exe, observer: &Quiet, log: &session.log };
-    let plan = installer.plan(choices)?;
+    let plan = session.installer(&Quiet).plan(choices)?;
     println!("Folder: {}", choices.folder.display());
     for software in requirements::missing(&Setting::new(&session.package.manifest, choices, PathBuf::new())) {
         println!("install  {}", software.name);
@@ -481,7 +477,7 @@ fn uninstall(args: &Args, package: Package, exe: PathBuf, state: &Path) -> Resul
         eprintln!("not deleted: {}", path.display());
     }
     if !quiet {
-        let language = Language::new(&session.choices.language, &session.package.manifest.texts);
+        let language = session.language();
         println!("{}", language.fill(Msg::UninstallDone, &[("name", &record.app.name)]));
     }
     Ok(if left.is_empty() { code::OK } else { code::FAILED })

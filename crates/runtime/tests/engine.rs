@@ -799,9 +799,25 @@ fn large_copies_and_empty_files_do_not_get_in_each_others_way() {
 fn packages_can_be_unpacked_without_installing() {
     let f = Fixture::new("extract");
     let out = f.dir.path().join("out");
-    engine::extract(&f.package("1.0", ONE), &out).unwrap();
-    assert_eq!(fs::read_to_string(out.join("lib/copy.so")).unwrap(), "library");
-    assert_eq!(fs::read_to_string(out.join("docs/manual.txt")).unwrap(), "manual 1");
+    let mut package = f.package("1.0", ONE);
+    #[cfg(unix)]
+    package.manifest.entries.push(Entry {
+        path: "{app}/lib/link.so".into(),
+        link: Some("core.so".into()),
+        ..Default::default()
+    });
+    package.manifest.entries[0].path = "{config}/{{notes}}".into();
+    // The second time replaces the files of the first one.
+    for contents in ["", "old"] {
+        engine::extract(&package, &out).unwrap();
+        assert_eq!(fs::read_to_string(out.join("lib/copy.so")).unwrap(), "library", "{contents}");
+        assert_eq!(fs::read_to_string(out.join("docs/manual.txt")).unwrap(), "manual 1");
+        assert_eq!(fs::read_to_string(out.join("config/{notes}")).unwrap(), "program 1");
+        assert!(out.join("plugins").is_dir() && out.join("spool/incoming").is_dir());
+        #[cfg(unix)]
+        assert_eq!(fs::read_link(out.join("lib/link.so")).unwrap(), Path::new("core.so"));
+        fs::write(out.join("lib/copy.so"), "old").unwrap();
+    }
 }
 
 #[test]

@@ -9,14 +9,15 @@ use crate::{
     app::code,
     engine::{self, Failed, Installer, Observer, reason::Reason},
     folders::Folders,
-    gui::describe,
     log::Log,
+    messages::describe,
     sys,
 };
 use anyhow::{Context, Result, bail};
 use installwerk_core::{
     container::Package,
     lang::Language,
+    lock,
     record::{Choices, Stage},
 };
 use serde::{Deserialize, Serialize};
@@ -68,7 +69,7 @@ pub enum Answer {
 fn send(out: &Mutex<Writer>, message: &impl Serialize) -> Result<()> {
     let mut line = serde_json::to_vec(message)?;
     line.push(b'\n');
-    let mut out = out.lock().unwrap_or_else(|e| e.into_inner());
+    let mut out = lock(out);
     out.write_all(&line)?;
     Ok(out.flush()?)
 }
@@ -161,7 +162,7 @@ impl Observer for Remote {
     }
 
     fn progress(&self, done: u64, total: u64) {
-        let mut last = self.last.lock().unwrap_or_else(|e| e.into_inner());
+        let mut last = lock(&self.last);
         if last.elapsed() > Duration::from_millis(30) || done == total {
             *last = Instant::now();
             let _ = send(&self.out, &Answer::Progress { done, total });

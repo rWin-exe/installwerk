@@ -4,7 +4,7 @@ use egui::{
     Context, FontData, FontDefinitions, FontFamily, FontId,
     epaint::text::{FallbackRequest, FontInsert, FontPriority, FontProvider, InsertFontFamily},
 };
-use installwerk_core::container::unpack;
+use installwerk_core::{container::unpack, lock};
 use skrifa::{FontRef, MetadataProvider};
 use std::sync::{Arc, Mutex, OnceLock};
 
@@ -49,11 +49,11 @@ pub struct SystemFonts {
 
 impl SystemFonts {
     pub fn set_language(&self, code: &str) {
-        *self.language.lock().unwrap_or_else(|e| e.into_inner()) = code.to_owned();
+        *lock(&self.language) = code.to_owned();
     }
 
     fn language(&self) -> String {
-        self.language.lock().unwrap_or_else(|e| e.into_inner()).clone()
+        lock(&self.language).clone()
     }
 
     /// Call this in every pass. In languages with a joined alphabet, their font has to be there before any
@@ -61,7 +61,7 @@ impl SystemFonts {
     pub fn prepare(&self, ctx: &Context) {
         let language = self.language();
         let wanted = ["ar", "fa", "ur"].contains(&language.split('-').next().unwrap_or_default());
-        let mut prepared = self.prepared.lock().unwrap_or_else(|e| e.into_inner());
+        let mut prepared = lock(&self.prepared);
         if *prepared == wanted {
             return;
         }

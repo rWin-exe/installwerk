@@ -1,5 +1,6 @@
 //! The log file. It is always written, because nobody can switch it on after something went wrong.
 
+use installwerk_core::lock;
 use std::{
     fs::File,
     io::{self, Write},
@@ -63,7 +64,7 @@ impl Log {
     }
 
     pub fn write(&self, text: impl AsRef<str>) {
-        match &mut *self.target.lock().unwrap_or_else(|e| e.into_inner()) {
+        match &mut *lock(&self.target) {
             Target::File(file) => {
                 let _ = writeln!(file, "{} {}", timestamp(SystemTime::now()), text.as_ref());
             }
