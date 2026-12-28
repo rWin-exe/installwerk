@@ -27,7 +27,7 @@ use std::{
     cmp::Ordering,
     collections::{BTreeMap, BTreeSet},
     fs::{self, File},
-    io::{Read, Write},
+    io::{ErrorKind, Read, Write},
     path::{Path, PathBuf},
     time::{Duration, Instant, SystemTime},
 };
@@ -283,7 +283,12 @@ impl Installer<'_> {
         self.observer.stage(Stage::Files);
         for folder in &plan.folders {
             let programs = choices.scope == Scope::Machine && choices.folder.starts_with(folder);
-            crate::sys::create_folder(folder, programs).map_err(|e| explain(e, "create", folder))?;
+            match crate::sys::create_folder(folder, programs) {
+                // Another installer needs the same folder and was faster. Programs for everyone are different: only a
+                // folder of our own is safe from others.
+                Err(e) if e.kind() == ErrorKind::AlreadyExists && !programs && folder.is_dir() => {}
+                result => result.map_err(|e| explain(e, "create", folder))?,
+            }
             self.checkpoint()?;
         }
         self.write_files(&plan)?;

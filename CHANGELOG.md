@@ -26,9 +26,11 @@ All notable changes are listed here. The project follows [Semantic Versioning](h
   `installwerk completions`, it no longer fails if only the beginning of the output is read.
 - `zbus`, which the Studio and the installers for Linux use for screen readers, is updated to 5.19.1 because of
   [RUSTSEC-2026-0724](https://rustsec.org/advisories/RUSTSEC-2026-0724). They no longer contain `skrifa` twice.
-- An installer no longer fails in rare cases because the one of another program ends at the same moment. Whoever has
-  waited for another installation of the same program always has a journal of its own, so that everything can be undone
-  after a power failure.
+- Several programs can be installed at the same moment. Before, most of the installers failed if they needed the same
+  new folder, for example the one for menu entries of a fresh account, and in rare cases also because another one was
+  just ending.
+- Whoever has waited for another installation of the same program always has a journal of its own, so that everything
+  can be undone after a power failure.
 - The release workflow only has the secret `INSTALLWERK_KEY` after everything is compiled, so no dependency can read it
   at that point.
 

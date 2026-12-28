@@ -6,7 +6,7 @@ use installwerk_core::{
     Manifest,
     container::{Content, Level, Package, Source, Writer},
     manifest::{Entry, Form, Kind, Question, Sign, Software, When},
-    record::{Choices, Record},
+    record::{Choices, Record, Stage},
 };
 use installwerk_runtime::{
     engine::{
@@ -241,6 +241,26 @@ fn installs_and_leaves_nothing_behind() {
 
     assert_eq!(f.uninstall(true), Vec::<PathBuf>::new());
     assert_eq!(f.snapshot(), before);
+}
+
+/// Another installer that needs the same folder and is a bit faster.
+struct Rival(PathBuf);
+
+impl Observer for Rival {
+    fn stage(&self, stage: Stage) {
+        if stage == Stage::Files {
+            fs::create_dir_all(&self.0).unwrap();
+        }
+    }
+}
+
+#[test]
+fn others_may_create_the_same_folder_first() {
+    let f = Fixture::new("rival");
+    f.install(&f.package("1.0", ONE), &Rival(f.dir.path().join("place/of"))).unwrap();
+    assert_eq!(f.read("notes"), "program 1");
+    f.uninstall(true);
+    assert_eq!(f.snapshot(), BTreeMap::new());
 }
 
 #[test]
