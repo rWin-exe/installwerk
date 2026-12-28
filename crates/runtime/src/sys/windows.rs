@@ -26,6 +26,7 @@ pub use service::*;
 use installwerk_core::manifest::Scope;
 use std::{
     ffi::OsString,
+    fs::File,
     io,
     os::windows::ffi::{OsStrExt, OsStringExt},
     path::{Path, PathBuf},
@@ -274,6 +275,19 @@ pub fn clean_discarded(shared: &Path) {
             let _ = std::fs::remove_file(entry.path());
         }
     }
+}
+
+/// Whether an open file is still the one at this place, and not a deleted or replaced one.
+pub fn is_at(file: &File, path: &Path) -> bool {
+    use std::os::windows::io::AsRawHandle;
+    use windows_sys::Win32::Storage::FileSystem::{BY_HANDLE_FILE_INFORMATION, GetFileInformationByHandle};
+    let place = |file: &File| {
+        let mut about = BY_HANDLE_FILE_INFORMATION::default();
+        // SAFETY: the handle belongs to an open file, and the structure has the expected size.
+        let known = unsafe { GetFileInformationByHandle(file.as_raw_handle(), &mut about) } != 0;
+        known.then_some((about.dwVolumeSerialNumber, about.nFileIndexHigh, about.nFileIndexLow))
+    };
+    File::open(path).is_ok_and(|there| place(file) == place(&there))
 }
 
 /// Whether this process may create something in a folder. Windows only knows after trying.
