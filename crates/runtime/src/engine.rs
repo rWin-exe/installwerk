@@ -105,7 +105,7 @@ impl Installer<'_> {
         }
         let choices = &with_known_folder(choices, previous.as_ref());
         let actions = self.actions(choices, &state, previous.as_ref())?;
-        Plan::new(self.manifest(), choices, previous.as_ref(), &actions)
+        Plan::new(self.manifest(), choices, previous.as_ref(), &Record::others(&state), &actions)
     }
 
     fn setting<'a>(&'a self, choices: &'a Choices, state: &Path) -> Setting<'a> {
@@ -210,7 +210,7 @@ impl Installer<'_> {
         match result {
             Ok(Finished { plan, old, folder, restart }) => {
                 let left = journal.clean_up(self.log);
-                self.remove_old_items(&plan, &old, &folder);
+                self.remove_old_items(&plan, &old, &state, &folder);
                 // The system updates its lists only as long as the folders exist.
                 let touched = [old, plan.items].concat();
                 crate::sys::refresh(&touched);
@@ -245,7 +245,8 @@ impl Installer<'_> {
         }
         let choices = &with_known_folder(choices, previous.as_ref());
         let actions = self.actions(choices, state, previous.as_ref())?;
-        let mut plan = Plan::new(self.manifest(), choices, previous.as_ref(), &actions)?;
+        let others = Record::others(state);
+        let mut plan = Plan::new(self.manifest(), choices, previous.as_ref(), &others, &actions)?;
         plan.check_space(&choices.folder)?;
         self.log.write(format!(
             "{} files to write, {} unchanged, {} obsolete",
@@ -331,11 +332,12 @@ impl Installer<'_> {
 
     /// Integrations of the old version that the new one no longer has. The new version is valid already, so
     /// problems are only noted.
-    fn remove_old_items(&self, plan: &Plan, old: &[Item], folder: &Path) {
+    fn remove_old_items(&self, plan: &Plan, old: &[Item], state: &Path, folder: &Path) {
+        let others = Record::others(state);
         let new: Vec<&Item> = plan.items.iter().filter(|i| i.path().is_none()).collect();
         for item in old.iter().rev().filter(|i| i.path().is_none() && !is_among(i, new.iter().copied())) {
             // The new version has replaced the commands, and those of deselected parts are taken back already.
-            if matches!(item, Item::Undo(_)) {
+            if matches!(item, Item::Undo(_)) || action::is_shared(item, &others) {
                 continue;
             }
             self.log.write(format!("removing {item:?}"));
@@ -509,7 +511,7 @@ fn undos(setting: &Setting, wanted: impl Fn(&Command) -> bool) -> Result<Vec<Run
 }
 
 /// Deletes folders that are empty. Those with files of the user stay.
-fn remove_folders<'a>(folders: impl Iterator<Item = &'a PathBuf>) {
+fn remove_folders(folders: impl Iterator<Item = impl AsRef<Path>>) {
     for folder in folders {
         let _ = fs::remove_dir(folder);
     }
@@ -606,6 +608,7 @@ pub fn uninstall(
     };
     log.write(format!("removing {} {}", record.app.name, record.app.version));
     observer.stage(Stage::Files);
+    let others = Record::others(state);
     let mut left = Vec::new();
     let total = record.items.len() as u64;
     for (done, item) in record.items.iter().rev().enumerate() {
@@ -616,6 +619,10 @@ pub fn uninstall(
         }
         // Folders come last, when the system has updated its lists.
         if matches!(item, Item::Folder(_)) {
+            continue;
+        }
+        if action::is_shared(item, &others) {
+            log.write(format!("another program still needs {item:?}"));
             continue;
         }
         if let Err(e) = action::remove(item, &record.choices.folder, delete_settings, log) {
@@ -647,8 +654,7 @@ pub fn uninstall(
     remove_file(&state.join(RECORD_FILE)).map_err(|e| explain(e, "delete", state))?;
     journal.remove()?;
     crate::sys::refresh(&record.items);
-    let folders =
-        || record.items.iter().rev().filter_map(|i| if let Item::Folder(p) = i { Some(p) } else { None });
+    let folders = || record.items.iter().rev().filter_map(Item::folder);
     remove_folders(folders());
     crate::sys::remove_caches(&record.items);
     remove_folders(folders());

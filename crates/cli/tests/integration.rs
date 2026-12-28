@@ -204,6 +204,61 @@ fn everything_appears_and_disappears() {
     assert_eq!((snapshot(&home), system_state()), before);
 }
 
+/// Commands and variables have to arrive in every shell, also after upgrades and as long as any program needs them.
+#[cfg(unix)]
+#[test]
+fn shells_find_commands_until_the_last_program_is_gone() {
+    let _alone = ALONE.lock().unwrap_or_else(|e| e.into_inner());
+    let c = computer("shells", "user");
+    let home = c.path("home");
+    // Nobody promises that these files are valid texts. Bash ignores the first one as soon as the second one exists.
+    fs::write(home.join(".profile"), b"# caf\xe9\n").unwrap();
+    fs::write(home.join(".bash_profile"), "# mine\n").unwrap();
+    for os in ["linux", "freebsd", "macos"] {
+        fs::copy(c.path(&format!("dist/{os}/notes")), c.path(&format!("dist/{os}/other"))).unwrap();
+    }
+    let before = snapshot(&home);
+
+    let start = PROJECT.find("[shortcuts]").unwrap();
+    let project = |id: &str, command: &str| {
+        let head = PROJECT[..start].replace("ID", id).replace("Acme Notes", command);
+        let variables = "variables = { ACME_TEXT = \"one\\ntwo\" }\n";
+        format!(
+            "{head}[shortcuts]\nmenu = false\ndesktop = false\n[environment]\ncommands = [\"{command}\"]\n{variables}"
+        )
+    };
+    let bin = home.join(".local/bin");
+    // What people have after they have logged in again.
+    let path = env::join_paths([&bin, Path::new("/usr/bin"), Path::new("/bin")]).unwrap();
+    let install = |setup: &Path, folder: &str| {
+        let mut command = Command::new(setup);
+        command.args(["--silent", "--folder"]).arg(c.path(folder)).env("PATH", &path).env("HOME", &home);
+        assert!(command.env_remove("XDG_DATA_HOME").status().unwrap().success());
+    };
+    let check = |command: &str| {
+        for shell in ["sh", "bash", "zsh"] {
+            let script = format!("command -v {command} && echo \"$ACME_TEXT\"");
+            let mut login = Command::new(shell);
+            login.args(["-l", "-c", &script]).env_clear().env("HOME", &home).env("PATH", "/usr/bin:/bin");
+            let Ok(out) = login.output() else { continue };
+            let expected = format!("{}\none\ntwo\n", bin.join(command).display());
+            assert_eq!(String::from_utf8_lossy(&out.stdout), expected, "{command} in {shell}");
+        }
+    };
+
+    assert_eq!(c.run(&c.build("1.0", &project("ID", "notes")), &["--silent"]).0, 0);
+    check("notes");
+    install(&c.build("2.0", &project("ID", "notes")), "notes");
+    check("notes");
+    let other = format!("{}-other", c.id);
+    install(&c.build("3.0", &project(&other, "other")), "other");
+    c.uninstall();
+    check("other");
+    let uninstaller = c.uninstaller().parent().unwrap().with_file_name(&other).join("uninstall");
+    assert_eq!(c.run(&uninstaller, &["--silent"]).0, 0);
+    assert_eq!(snapshot(&home), before);
+}
+
 /// Programs with data of their own have to know whether people want to get rid of that as well.
 #[test]
 fn commands_know_whether_settings_are_deleted() {

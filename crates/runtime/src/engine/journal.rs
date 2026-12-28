@@ -3,7 +3,10 @@
 
 use crate::{log::Log, sys};
 use anyhow::{Context, Result, bail};
-use installwerk_core::{manifest::Run, record::Item};
+use installwerk_core::{
+    manifest::Run,
+    record::{Item, Record},
+};
 use serde::{Deserialize, Serialize};
 use std::{
     fs::{self, File},
@@ -172,8 +175,9 @@ impl Journal {
     /// Undoes everything, newest first. Returns descriptions of what could not be undone.
     pub fn undo(&mut self, log: &Log) -> Vec<String> {
         let mut problems = Vec::new();
+        let others = self.path.parent().map(Record::others).unwrap_or_default();
         for change in std::mem::take(&mut self.changes).into_iter().rev() {
-            if let Err(e) = undo(&change, log) {
+            if let Err(e) = undo(&change, &others, log) {
                 log.write(format!("cannot undo {change:?}: {e}"));
                 problems.push(format!("{change:?}: {e}"));
             }
@@ -234,7 +238,7 @@ fn has_vanished(error: &anyhow::Error) -> bool {
     error.is_some_and(|e| sys::may_pass(e) || matches!(e.kind(), NotFound | AlreadyExists | InvalidInput))
 }
 
-fn undo(change: &Change, log: &Log) -> Result<()> {
+fn undo(change: &Change, others: &[Record], log: &Log) -> Result<()> {
     let item = match change {
         Change::Registry { key, name, before: Some(before) } => {
             return sys::write_raw_value(key, name, before).context("cannot restore the registry");
@@ -263,6 +267,10 @@ fn undo(change: &Change, log: &Log) -> Result<()> {
         }
         Change::NewFile(_) | Change::NewFolder(_) | Change::Aside { .. } => return Ok(undo_file(change)?),
     };
+    // Another program may have been installed since the interruption.
+    if super::action::is_shared(&item, others) {
+        return Ok(());
+    }
     // Whoever undoes an installation wants to keep everything else.
     super::action::remove(&item, Path::new(""), false, log)
 }

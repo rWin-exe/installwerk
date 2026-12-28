@@ -1,6 +1,6 @@
 //! What macOS, Linux and FreeBSD have in common.
 
-use crate::elevate::{Reader, Writer};
+use crate::{elevate, engine::action::Action};
 use anyhow::{Context, Result, ensure};
 use installwerk_core::{
     record::Item,
@@ -9,7 +9,8 @@ use installwerk_core::{
 use std::{
     ffi::{CStr, CString, OsStr},
     fs::{File, Metadata},
-    io,
+    io::{self, Read, Seek, SeekFrom, Write},
+    ops::Range,
     os::unix::{
         ffi::OsStrExt,
         fs::{DirBuilderExt, MetadataExt, PermissionsExt},
@@ -60,7 +61,7 @@ pub fn create_folder(path: &Path, _: bool) -> io::Result<()> {
 
 /// Writes a file; a `private` one can only be read by its owner, from the first moment on.
 pub fn write_file(path: &Path, bytes: &[u8], private: bool) -> io::Result<()> {
-    use std::{io::Write, os::unix::fs::OpenOptionsExt};
+    use std::os::unix::fs::OpenOptionsExt;
     let mode = if private { 0o600 } else { 0o666 };
     let mut file =
         std::fs::OpenOptions::new().write(true).create(true).truncate(true).mode(mode).open(path)?;
@@ -161,34 +162,103 @@ pub fn write_raw_value(_: &str, _: &str, _: &RawValue) -> Result<()> {
 /// Marks lines in files of others, so that everybody can see where they come from.
 const MARK: &str = "  # added by an installer";
 
-pub fn has_line(file: &Path, text: &str) -> bool {
-    std::fs::read_to_string(file).is_ok_and(|t| t.lines().any(|l| l.trim_end_matches(MARK).trim() == text))
+/// Where the line of an installer is in a text file. Values can contain line breaks, so it may be several lines. Nobody
+/// knows what else is in the file, so it does not have to be valid text.
+fn find_line(contents: &[u8], text: &str) -> Option<Range<usize>> {
+    let line = format!("{text}{MARK}");
+    let after_breaks = contents.iter().enumerate().filter(|(_, b)| **b == b'\n').map(|(i, _)| i + 1);
+    std::iter::once(0)
+        .chain(after_breaks)
+        .map(|start| start..start + line.len())
+        .find(|r| {
+            contents.get(r.clone()) == Some(line.as_bytes())
+                && [None, Some(&b'\n')].contains(&contents.get(r.end))
+        })
+        .map(|r| r.start..contents.len().min(r.end + 1))
 }
 
-/// Adds a line at the end of a text file.
+/// Whether an installer has added a line, no matter which one.
+pub fn has_marked_line(file: &Path, text: &str) -> bool {
+    std::fs::read(file).is_ok_and(|contents| find_line(&contents, text).is_some())
+}
+
+/// Whether a line is there, no matter who has written it.
+pub fn has_line(file: &Path, text: &str) -> bool {
+    std::fs::read(file).is_ok_and(|contents| {
+        contents.split(|b| *b == b'\n').any(|line| line.trim_ascii() == text.as_bytes())
+            || find_line(&contents, text).is_some()
+    })
+}
+
+/// Adds a line at the end of a text file. The rest of the file is never written again, because it belongs to others and
+/// could not be restored if the disk were full.
 pub fn add_line(file: &Path, text: &str) -> io::Result<()> {
-    let mut contents = match std::fs::read_to_string(file) {
-        Ok(contents) => contents,
-        Err(e) if e.kind() == io::ErrorKind::NotFound => String::new(),
-        Err(e) => return Err(e),
-    };
-    if !contents.is_empty() && !contents.ends_with('\n') {
-        contents.push('\n');
+    let mut out = File::options().read(true).append(true).create(true).open(file)?;
+    let len = out.metadata()?.len();
+    let mut last = *b"\n";
+    if len > 0 {
+        out.seek(SeekFrom::Start(len - 1))?;
+        out.read_exact(&mut last)?;
     }
-    contents.push_str(&format!("{text}{MARK}\n"));
-    std::fs::write(file, contents)
+    let line = format!("{}{text}{MARK}\n", if last == *b"\n" { "" } else { "\n" });
+    let result = out.write_all(line.as_bytes());
+    if result.is_err() {
+        // Half a line would be worse than none.
+        let _ = out.set_len(len);
+    }
+    result
 }
 
 /// Removes our line again. A file that contained nothing else disappears.
 pub fn remove_line(file: &Path, text: &str) -> io::Result<()> {
-    let contents = match std::fs::read_to_string(file) {
+    let mut contents = match std::fs::read(file) {
         Ok(contents) => contents,
         Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(()),
         Err(e) => return Err(e),
     };
-    let line = format!("{text}{MARK}");
-    let kept: String = contents.lines().filter(|l| *l != line).map(|l| format!("{l}\n")).collect();
-    if kept.is_empty() { std::fs::remove_file(file) } else { std::fs::write(file, kept) }
+    let Some(first) = find_line(&contents, text) else { return Ok(()) };
+    // Some earlier versions have added lines with line breaks again and again.
+    while let Some(line) = find_line(&contents, text) {
+        contents.drain(line);
+    }
+    if contents.is_empty() && !file.is_symlink() {
+        return std::fs::remove_file(file);
+    }
+    // Whatever comes behind moves up. The file only gets shorter, so it does not matter whether the disk is full.
+    let mut out = File::options().write(true).open(file)?;
+    out.seek(SeekFrom::Start(first.start as u64))?;
+    out.write_all(&contents[first.start..])?;
+    out.set_len(contents.len() as u64)
+}
+
+/// Files that shells read when somebody logs in: `main`, which is created if necessary, and all others that exist. Bash
+/// ignores `.profile` as soon as it has a file of its own, and zsh never reads it.
+pub fn profiles(main: &str) -> Vec<PathBuf> {
+    let zsh = std::env::var_os("SHELL").is_some_and(|shell| Path::new(&shell).ends_with("zsh"));
+    let home = home();
+    [".profile", ".bash_profile", ".bash_login", ".zprofile"]
+        .into_iter()
+        .filter(|name| *name == main || (*name == ".zprofile" && zsh) || home.join(name).exists())
+        .map(|name| home.join(name))
+        .collect()
+}
+
+/// Makes commands in the folder of a person known to the shells. That is not necessary if they know it already, unless
+/// they only do because of us.
+pub fn search_path(bin: &Path, profiles: &[PathBuf]) -> Vec<Action> {
+    let known = std::env::var_os("PATH").is_some_and(|p| std::env::split_paths(&p).any(|p| p == bin));
+    let text = "export PATH=\"$HOME/.local/bin:$PATH\"";
+    let needed = profiles.iter().filter(|file| !known || has_line(file, text));
+    needed.map(|file| Action::Line { file: file.clone(), text: text.to_owned() }).collect()
+}
+
+/// Runs a program of the system and returns whether it was successful. Nothing it says is of interest, and nobody waits
+/// for programs that it leaves running.
+pub fn succeeds(program: &str, args: &[&str]) -> Result<bool> {
+    use std::process::{Command, Stdio};
+    let mut command = Command::new(program);
+    command.args(args).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null());
+    Ok(command.status().with_context(|| format!("cannot start {program}"))?.success())
 }
 
 /// Removes items that are not simply files.
@@ -251,7 +321,7 @@ impl Listener {
         self.folder.join("engine").to_string_lossy().into_owned()
     }
 
-    pub fn accept(self) -> io::Result<(Reader, Writer)> {
+    pub fn accept(self) -> io::Result<(elevate::Reader, elevate::Writer)> {
         let stream = self.socket.accept()?.0;
         Ok((Box::new(stream.try_clone()?), Box::new(stream)))
     }
@@ -263,7 +333,7 @@ impl Drop for Listener {
     }
 }
 
-pub fn connect(address: &str) -> io::Result<(Reader, Writer)> {
+pub fn connect(address: &str) -> io::Result<(elevate::Reader, elevate::Writer)> {
     let stream = UnixStream::connect(address)?;
     Ok((Box::new(stream.try_clone()?), Box::new(stream)))
 }
@@ -330,7 +400,7 @@ pub fn fetch(url: &str, target: &Path, step: &mut dyn FnMut(u64, u64) -> Result<
     };
     let mut message = String::new();
     if let Some(mut errors) = child.stderr.take() {
-        let _ = io::Read::read_to_string(&mut errors, &mut message);
+        let _ = errors.read_to_string(&mut message);
     }
     ensure!(status.success(), "cannot load {url}: {}", message.trim());
     Ok(())
@@ -400,5 +470,46 @@ impl Drop for HiddenTyping {
             // SAFETY: restores what the terminal itself has reported.
             unsafe { libc::tcsetattr(libc::STDIN_FILENO, libc::TCSANOW, settings) };
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn lines_come_and_go_without_touching_the_rest() {
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("profile");
+        // Not every text file is valid UTF-8, and values can have several lines.
+        let others: [&[u8]; 4] = [b"", b"# mine\n", b"# caf\xe9\nexport A='1'\n", b"\n\n"];
+        for before in others {
+            for line in ["export A='1'", "export B='one\ntwo'"] {
+                std::fs::write(&file, before).unwrap();
+                add_line(&file, line).unwrap();
+                assert!(has_line(&file, line) && has_marked_line(&file, line), "{line}");
+                let other = "export C='other'";
+                add_line(&file, other).unwrap();
+                remove_line(&file, line).unwrap();
+                assert!(!has_marked_line(&file, line) && has_marked_line(&file, other), "{line}");
+                remove_line(&file, other).unwrap();
+                assert_eq!(std::fs::read(&file).unwrap_or_default(), before);
+            }
+        }
+        std::fs::write(&file, "export A='1'\n").unwrap();
+        assert!(has_line(&file, "export A='1'") && !has_marked_line(&file, "export A='1'"));
+        remove_line(&file, "export A='1'").unwrap();
+        assert!(has_line(&file, "export A='1'"), "what others have written stays");
+    }
+
+    #[test]
+    fn links_to_a_file_with_lines_stay() {
+        let dir = tempfile::tempdir().unwrap();
+        let (file, link) = (dir.path().join("dotfiles"), dir.path().join("profile"));
+        std::os::unix::fs::symlink(&file, &link).unwrap();
+        add_line(&link, "export A='1'").unwrap();
+        assert!(has_line(&file, "export A='1'"));
+        remove_line(&link, "export A='1'").unwrap();
+        assert!(link.is_symlink() && std::fs::read(&file).unwrap().is_empty());
     }
 }

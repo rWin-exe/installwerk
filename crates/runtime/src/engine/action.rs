@@ -13,12 +13,19 @@ use installwerk_core::{
     Manifest, Os, Platform,
     manifest::{Run, When},
     placeholder,
-    record::{Choices, Item},
+    record::{Choices, Item, Record},
 };
 use std::{
     fs,
+    io::Read,
     path::{Path, PathBuf},
     process::{Command, Stdio},
+    sync::{
+        Arc, Mutex,
+        mpsc::{self, Receiver},
+    },
+    thread,
+    time::Duration,
 };
 
 /// Everything needed to work out the actions for this computer.
@@ -148,9 +155,10 @@ impl Action {
         log: &Log,
     ) -> Result<bool> {
         let mut restart = false;
-        // Shared things that are there already stay as they are. They only count as ours if we made them.
+        // Shared things that are there already stay as they are. They only count as ours if we made them, or if another
+        // installer did: then they have to stay until the last program that needs them is gone.
         if self.is_present() {
-            items.extend(self.item().filter(|i| is_among(i, owned)));
+            items.extend(self.item().filter(|i| is_among(i, owned) || self.is_by_installer()));
             return Ok(restart);
         }
         match self {
@@ -258,6 +266,20 @@ impl Action {
             _ => false,
         }
     }
+
+    /// Whether an installer has made this, no matter which one.
+    fn is_by_installer(&self) -> bool {
+        match self {
+            #[cfg(unix)]
+            Action::Line { file, text } => sys::has_marked_line(file, text),
+            _ => false,
+        }
+    }
+}
+
+/// Whether one of the other programs needs something as well. That is only possible for lines in files of the system.
+pub fn is_shared(item: &Item, others: &[Record]) -> bool {
+    matches!(item, Item::Line { .. }) && others.iter().any(|record| record.items.contains(item))
 }
 
 /// Whether something is on a list. Windows ignores case in the names of folders, services and registry keys.
@@ -290,15 +312,54 @@ pub fn run_and_wait(run: &Run, folder: &Path) -> Result<bool> {
         command.current_dir(folder);
     }
     sys::hide_window(&mut command);
-    let output = command.output().with_context(|| format!("cannot start {}", run.program))?;
-    let restart = cfg!(windows) && matches!(output.status.code(), Some(3010 | 1641));
-    if output.status.success() || restart {
+    let mut child = command.spawn().with_context(|| format!("cannot start {}", run.program))?;
+    let errors = child.stderr.take().map(Listener::new);
+    let status = child.wait().with_context(|| format!("cannot wait for {}", run.program))?;
+    let restart = cfg!(windows) && matches!(status.code(), Some(3010 | 1641));
+    if status.success() || restart {
         return Ok(restart);
     }
-    let failure = format!("{} failed ({})", run.program, output.status);
-    let explanation = String::from_utf8_lossy(&output.stderr).trim().to_owned();
+    let failure = format!("{} failed ({status})", run.program);
+    let explanation = errors.map(Listener::text).unwrap_or_default();
     ensure!(!explanation.is_empty(), failure);
     Err(Error::new(Reason::Command(explanation)).context(failure))
+}
+
+/// Reads what a program writes, so that it never has to wait for that. It may leave others running in the background
+/// that keep the connection open, so nobody can wait for the end of it either.
+struct Listener {
+    heard: Arc<Mutex<Vec<u8>>>,
+    end: Receiver<()>,
+}
+
+impl Listener {
+    /// More than anybody wants to read.
+    const LIMIT: usize = 16 << 10;
+
+    fn new(mut stream: impl Read + Send + 'static) -> Self {
+        let heard = Arc::new(Mutex::new(Vec::new()));
+        let (sender, end) = mpsc::channel();
+        let text = heard.clone();
+        thread::spawn(move || {
+            let mut buffer = [0; 4096];
+            while let Ok(len @ 1..) = stream.read(&mut buffer) {
+                let mut text = text.lock().unwrap_or_else(|e| e.into_inner());
+                text.extend_from_slice(&buffer[..len]);
+                // The reason for a failure is at the end.
+                let excess = text.len().saturating_sub(Self::LIMIT);
+                text.drain(..excess);
+            }
+            drop(sender);
+        });
+        Listener { heard, end }
+    }
+
+    /// What a program that has ended has written.
+    fn text(self) -> String {
+        let _ = self.end.recv_timeout(Duration::from_millis(500));
+        let heard = self.heard.lock().unwrap_or_else(|e| e.into_inner());
+        String::from_utf8_lossy(&heard).trim().to_owned()
+    }
 }
 
 /// Removes one item of the record from the computer. Commands are told whether settings are deleted as well.

@@ -682,6 +682,33 @@ fn a_part_that_is_chosen_later_is_new() {
     assert_eq!(f.snapshot(), BTreeMap::new());
 }
 
+/// They keep the connection for error messages open, and nobody wants to wait for its end.
+#[cfg(unix)]
+#[test]
+fn commands_may_leave_programs_running() {
+    let f = Fixture::new("background");
+    let start = std::time::Instant::now();
+    for (version, text, reason) in [
+        ("1.0", "sleep 20 &", None),
+        ("2.0", "echo no luck >&2; sleep 20 & exit 3", Some(Reason::Command("no luck".into()))),
+    ] {
+        let mut package = f.package(version, ONE);
+        let run = Run { program: "sh".into(), args: vec!["-c".into(), text.into()] };
+        package.manifest.commands = vec![Command {
+            run,
+            on: Occasion::Both,
+            before: false,
+            optional: false,
+            undo: None,
+            when: When::default(),
+        }];
+        let result = f.install(&package, &Quiet);
+        let found = result.err().map(|failed| failed.error.downcast_ref::<Reason>().cloned().unwrap());
+        assert_eq!(found, reason);
+    }
+    assert!(start.elapsed().as_secs() < 10, "waited for the program in the background");
+}
+
 /// A part may have set something up with a command, for example a service of its own.
 #[cfg(unix)]
 #[test]

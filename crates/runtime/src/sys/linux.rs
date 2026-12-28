@@ -53,12 +53,8 @@ pub struct Service {
 }
 
 fn systemctl(everyone: bool, args: &[&str]) -> Result<bool> {
-    let mut command = std::process::Command::new("systemctl");
-    if !everyone {
-        command.arg("--user");
-    }
-    let output = command.args(args).output().context("systemd is needed for background services")?;
-    Ok(output.status.success())
+    let person: &[&str] = if everyone { &[] } else { &["--user"] };
+    succeeds("systemctl", &[person, args].concat()).context("systemd is needed for background services")
 }
 
 /// In containers systemd is often installed but not running. Services are prepared then, but not started.

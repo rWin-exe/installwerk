@@ -4,6 +4,7 @@ pub use super::unix::*;
 use crate::engine::action::{Action, Setting};
 use anyhow::{Context, Result, ensure};
 use installwerk_core::{
+    freedesktop::shell_quote,
     manifest::{Data, Place, Requirements, Scope},
     record::Item,
     text::escape_xml,
@@ -133,7 +134,7 @@ pub fn integrate(setting: &Setting, _: &mut dyn FnMut(&Data) -> Result<Vec<u8>>)
         }
     }
 
-    let profile = home().join(".zprofile");
+    let profiles = profiles(".zprofile");
     let commands: Vec<_> = m.terminal.iter().filter(|t| setting.allows(&t.when)).collect();
     if !commands.is_empty() {
         let bin = folder("bin", setting.choices.scope).expect("known folder");
@@ -141,16 +142,15 @@ pub fn integrate(setting: &Setting, _: &mut dyn FnMut(&Data) -> Result<Vec<u8>>)
             let target = setting.folders.resolve(&command.target)?;
             actions.push(Action::Link { path: bin.join(&command.name), target });
         }
-        let known = std::env::var_os("PATH").is_some_and(|p| std::env::split_paths(&p).any(|p| p == bin));
-        if !everyone && !known {
-            let text = "export PATH=\"$HOME/.local/bin:$PATH\"".to_owned();
-            actions.push(Action::Line { file: profile.clone(), text });
+        if !everyone {
+            actions.extend(search_path(&bin, &profiles));
         }
     }
+    let shared = [PathBuf::from("/etc/zprofile")];
     for v in m.variables.iter().filter(|v| setting.allows(&v.when)) {
-        let text = format!("export {}='{}'", v.name, setting.folders.fill(&v.value)?.replace('\'', "'\\''"));
-        let file = if everyone { "/etc/zprofile".into() } else { profile.clone() };
-        actions.push(Action::Line { file, text });
+        let text = format!("export {}={}", v.name, shell_quote(&setting.folders.fill(&v.value)?));
+        let files = if everyone { &shared[..] } else { &profiles };
+        actions.extend(files.iter().map(|file| Action::Line { file: file.clone(), text: text.clone() }));
     }
     for s in m.services.iter().filter(|s| setting.allows(&s.when)) {
         let mut command = vec![setting.folders.resolve(&s.target)?.to_string_lossy().into_owned()];
@@ -212,9 +212,7 @@ fn domain(everyone: bool) -> String {
 }
 
 fn launchctl(args: &[&str]) -> Result<bool> {
-    let output =
-        std::process::Command::new("/bin/launchctl").args(args).output().context("cannot use launchd")?;
-    Ok(output.status.success())
+    succeeds("/bin/launchctl", args)
 }
 
 impl Service {

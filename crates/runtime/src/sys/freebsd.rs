@@ -1,7 +1,7 @@
 //! FreeBSD. Whatever does not belong to the system itself is in `/usr/local` there.
 
 pub use super::freedesktop::*;
-use anyhow::{Context, Result, ensure};
+use anyhow::{Result, ensure};
 use installwerk_core::{
     freedesktop::{Layout, TextFile, rc_name},
     manifest::{self, Requirements},
@@ -11,7 +11,6 @@ use std::{
     ffi::{CStr, OsStr, c_int},
     os::unix::ffi::OsStrExt,
     path::{Path, PathBuf},
-    process::Command,
     ptr::null,
     time::SystemTime,
 };
@@ -104,11 +103,6 @@ pub struct Service {
     pub name: String,
     pub automatic: bool,
     pub everyone: bool,
-}
-
-fn succeeds(program: &str, args: &[&str]) -> Result<bool> {
-    let output = Command::new(program).args(args).output();
-    Ok(output.with_context(|| format!("cannot start {program}"))?.status.success())
 }
 
 /// With `one` in front of the order, it does not matter whether the service starts together with the computer.

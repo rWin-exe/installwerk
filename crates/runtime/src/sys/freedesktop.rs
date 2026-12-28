@@ -135,7 +135,7 @@ pub fn integrate(setting: &Setting, read: &mut dyn FnMut(&Data) -> Result<Vec<u8
         actions.push(Action::File { path: path.into(), bytes, executable, private: false, keep: false });
     }
 
-    let profile = home().join(".profile");
+    let profiles = profiles(".profile");
     let commands: Vec<_> = m.terminal.iter().filter(|t| setting.allows(&t.when)).collect();
     if !commands.is_empty() {
         let bin = folder("bin", setting.choices.scope).expect("known folder");
@@ -143,17 +143,16 @@ pub fn integrate(setting: &Setting, read: &mut dyn FnMut(&Data) -> Result<Vec<u8
             let target = setting.folders.resolve(&command.target)?;
             actions.push(Action::Link { path: bin.join(&command.name), target });
         }
-        let known = std::env::var_os("PATH").is_some_and(|p| std::env::split_paths(&p).any(|p| p == bin));
-        if user && !known {
-            let text = "export PATH=\"$HOME/.local/bin:$PATH\"".to_owned();
-            actions.push(Action::Line { file: profile.clone(), text });
+        if user {
+            actions.extend(search_path(&bin, &profiles));
         }
     }
     let mut variables = String::new();
     for v in m.variables.iter().filter(|v| setting.allows(&v.when)) {
         let text = format!("export {}={}", v.name, shell_quote(&setting.folders.fill(&v.value)?));
         if user {
-            actions.push(Action::Line { file: profile.clone(), text });
+            actions
+                .extend(profiles.iter().map(|file| Action::Line { file: file.clone(), text: text.clone() }));
         } else {
             variables.push_str(&format!("{text}\n"));
         }
@@ -210,7 +209,7 @@ pub fn refresh(items: &[Item]) {
 
 /// The programs above leave their results in our folders, which would then stay forever.
 pub fn remove_caches(items: &[Item]) {
-    for folder in items.iter().filter_map(|i| if let Item::Folder(p) = i { Some(p) } else { None }) {
+    for folder in items.iter().filter_map(Item::folder) {
         if !["applications", "mime", "hicolor"].iter().any(|name| folder.ends_with(name)) {
             continue;
         }

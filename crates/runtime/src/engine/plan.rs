@@ -83,6 +83,7 @@ impl Plan {
         manifest: &Manifest,
         choices: &Choices,
         previous: Option<&Record>,
+        others: &[Record],
         actions: &[Action],
     ) -> Result<Plan> {
         let folders = Folders::of(choices);
@@ -170,14 +171,15 @@ impl Plan {
             gone.retain(|p| sys::identity(p).is_none_or(|id| !needed.contains(&id)));
         }
 
-        let ours: BTreeSet<&Path> =
-            old().filter_map(|i| if let Item::Folder(p) = i { Some(p.as_path()) } else { None }).collect();
+        let ours: BTreeSet<&Path> = old().filter_map(Item::folder).collect();
+        // Programs can share a folder, for example one with the name of their publisher. The last one deletes it.
+        let shared: BTreeSet<&Path> = others.iter().flat_map(|r| &r.items).filter_map(Item::folder).collect();
         for folder in &occupied {
             ensure!(is_left_over(folder, &gone, &ours), Reason::Occupied(folder.clone()));
         }
         gone.retain(|path| !occupied.iter().any(|folder| path.starts_with(folder)));
 
-        // Folders that do not exist yet, and those that an earlier version created.
+        // Folders that do not exist yet, and those that an earlier version or another program created.
         let mut kept = BTreeSet::new();
         let mut create = BTreeSet::new();
         for path in &needed {
@@ -192,7 +194,7 @@ impl Plan {
                     }
                     Ok(meta) => {
                         ensure!(meta.is_dir(), Reason::Occupied(folder.to_owned()));
-                        if !ours.contains(folder) {
+                        if !ours.contains(folder) && !shared.contains(folder) {
                             break;
                         }
                         kept.insert(folder.to_owned());

@@ -124,6 +124,11 @@ impl Item {
             _ => None,
         }
     }
+
+    /// The place on the disk, if it is a folder.
+    pub fn folder(&self) -> Option<&Path> {
+        if let Item::Folder(path) = self { Some(path) } else { None }
+    }
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
@@ -155,6 +160,19 @@ impl Record {
             Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(None),
             Err(e) => Err(e).with_context(|| format!("cannot read {}", path.display())),
         }
+    }
+
+    /// The records of all programs next to the one in `state`. What several of them have on their lists has to stay
+    /// until the last one is gone. Those that cannot be read do not count.
+    pub fn others(state: &Path) -> Vec<Record> {
+        let ignores_case = cfg!(any(windows, target_os = "macos"));
+        let is_own = |folder: &Path| match (folder.file_name(), state.file_name()) {
+            (Some(name), Some(own)) if ignores_case => name.eq_ignore_ascii_case(own),
+            (name, own) => name == own,
+        };
+        let entries = state.parent().and_then(|shared| std::fs::read_dir(shared).ok()).into_iter().flatten();
+        let folders = entries.flatten().map(|entry| entry.path()).filter(|folder| !is_own(folder));
+        folders.filter_map(|folder| Record::load(&folder).ok()?).collect()
     }
 
     pub fn to_bytes(&self) -> Vec<u8> {
