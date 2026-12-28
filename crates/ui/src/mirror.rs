@@ -151,18 +151,21 @@ fn mirror_input(ctx: &Context, input: &mut RawInput, axis: f32) {
             Event::MouseMoved(delta) => delta.x = -delta.x,
             // Text fields know which way their text goes. Everything else is mirrored.
             Event::Key { key, physical_key, .. } if !typing => {
-                let other = |key: Key| match key {
-                    Key::ArrowLeft => Key::ArrowRight,
-                    Key::ArrowRight => Key::ArrowLeft,
-                    key => key,
-                };
-                *key = other(*key);
-                *physical_key = physical_key.map(other);
+                *key = other_way(*key);
+                *physical_key = physical_key.map(other_way);
             }
             _ => {}
         }
     }
     change(ctx, |state| state.held = held);
+}
+
+fn other_way(key: Key) -> Key {
+    match key {
+        Key::ArrowLeft => Key::ArrowRight,
+        Key::ArrowRight => Key::ArrowLeft,
+        key => key,
+    }
 }
 
 fn mirror_output(ctx: &Context, output: &mut FullOutput, axis: f32) {
