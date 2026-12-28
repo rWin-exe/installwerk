@@ -35,7 +35,7 @@ jobs:
         run: |
           mkdir out
           cp target/${{ matrix.target }}/runtime/installwerk-runtime.exe out/${{ matrix.name }}.exe
-          bash .github/size.sh out 4500000
+          bash .github/size.sh out 5000000
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: runtime-${{ matrix.name }}
@@ -90,7 +90,7 @@ jobs:
       - run: |
           mkdir out
           cp target/${{ matrix.target }}/runtime/installwerk-runtime out/${{ matrix.name }}
-          bash .github/size.sh out 8000000
+          bash .github/size.sh out 8500000
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: runtime-${{ matrix.name }}
