@@ -572,9 +572,12 @@ fn dialogs_can_be_used_without_a_mouse() {
     assert_eq!(desk.person.focused(), "Publisher");
 
     // The field for a path keeps the focus as long as nobody wants to go somewhere else.
-    desk.person.view.picker.set_typing(Some((Wish::Open, String::new())));
+    let file = desk.folder().join("installwerk.toml").display().to_string();
+    desk.person.view.picker.set_typing(Some((Wish::Open, file)));
     desk.think();
     assert_eq!(desk.person.focused(), "Project file");
+    desk.person.press(Key::Tab);
+    assert_eq!(desk.person.focused(), "OK");
     desk.person.press(Key::Tab);
     assert_eq!(desk.person.focused(), "Cancel");
     desk.person.press(Key::Space);

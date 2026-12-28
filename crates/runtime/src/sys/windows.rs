@@ -264,7 +264,8 @@ pub fn clean_discarded(shared: &Path) {
 
 /// Whether an open file is still the one at this place, and not a deleted or replaced one.
 pub fn is_at(file: &File, path: &Path) -> bool {
-    File::open(path).is_ok_and(|there| place(file) == place(&there))
+    let there = File::open(path).ok().as_ref().and_then(place);
+    there.is_some() && there == place(file)
 }
 
 /// The drive and the number of a file on it.

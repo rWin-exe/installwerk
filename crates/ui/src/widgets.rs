@@ -95,8 +95,8 @@ pub fn button(ui: &mut Ui, kind: Kind, text: &str) -> Response {
     let size = vec2(button_width(ui, kind, text), BUTTON_HEIGHT);
     let (rect, response) = ui.allocate_exact_size(size, Sense::click());
     response.widget_info(|| WidgetInfo::labeled(Role::Button, enabled, text));
-    if kind == Kind::Primary && enabled && is_in_new_dialog(ui) {
-        response.request_focus();
+    if kind == Kind::Primary && enabled {
+        focus_in_dialog(ui, &response);
     }
 
     let hover = ui.ctx().animate_bool(response.id, response.hovered() && enabled);
@@ -499,9 +499,10 @@ pub fn area<R>(ui: &mut Ui, rect: Rect, layout: Layout, add: impl FnOnce(&mut Ui
 #[derive(Clone, Copy)]
 struct Dialog {
     id: Id,
-    /// When it appeared and when it was there for the last time.
-    first: u64,
+    /// When it was there for the last time.
     last: u64,
+    /// Whether one of its controls has got the focus.
+    entered: bool,
     /// The control that had the focus before.
     opener: Option<Id>,
 }
@@ -514,13 +515,20 @@ impl Dialog {
     fn get(ctx: &Context) -> Option<Dialog> {
         ctx.data(|d| d.get_temp(Dialog::key()))
     }
+
+    fn set(self, ctx: &Context) {
+        ctx.data_mut(|d| d.insert_temp(Dialog::key(), self));
+    }
 }
 
-/// Whether the control belongs to a dialog that has just appeared. It takes a second pass until its place is known.
-pub fn is_in_new_dialog(ui: &Ui) -> bool {
-    let now = ui.ctx().cumulative_pass_nr();
-    let modal = ui.memory(|m| m.top_modal_layer());
-    modal == Some(ui.layer_id()) && Dialog::get(ui.ctx()).is_some_and(|d| d.last == now && now <= d.first + 1)
+/// Gives the focus to a control of a dialog, as long as nothing else there has it. The first one that asks gets it.
+pub fn focus_in_dialog(ui: &Ui, response: &Response) {
+    let (front, focused) = ui.memory(|m| (m.top_modal_layer(), m.focused()));
+    let Some(dialog) = Dialog::get(ui.ctx()).filter(|_| front == Some(ui.layer_id())) else { return };
+    if !dialog.entered || focused.is_none() {
+        response.request_focus();
+        Dialog { entered: true, ..dialog }.set(ui.ctx());
+    }
 }
 
 /// Call this after all dialogs. When the last one has disappeared, the control that opened it gets the focus back.
@@ -538,11 +546,9 @@ pub fn modal<R>(ctx: &Context, id: &str, name: &str, add: impl FnOnce(&mut Ui) -
     let p = palette(ctx);
     let id = Id::unique(id);
     let now = ctx.cumulative_pass_nr();
-    let dialog = match Dialog::get(ctx).filter(|d| d.id == id && d.last + 1 >= now) {
-        Some(known) => Dialog { last: now, ..known },
-        None => Dialog { id, first: now, last: now, opener: ctx.memory(|m| m.focused()) },
-    };
-    ctx.data_mut(|d| d.insert_temp(Dialog::key(), dialog));
+    let known = Dialog::get(ctx).filter(|d| d.id == id && d.last + 1 >= now);
+    let new = || Dialog { id, last: now, entered: false, opener: ctx.memory(|m| m.focused()) };
+    Dialog { last: now, ..known.unwrap_or_else(new) }.set(ctx);
     let frame = egui::Frame::new()
         .fill(p.background)
         .stroke(Stroke::new(1.0, p.line))

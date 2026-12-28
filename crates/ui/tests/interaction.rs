@@ -242,6 +242,7 @@ fn programs_are_ended_by_force_only_after_a_warning() {
     (p.view.host.open, p.view.host.stubborn) = (vec!["notes".into()], true);
     p.click("Update");
     assert!(!p.sees("The program did not close."));
+    assert_eq!(p.focused(), "Try again");
     p.click("Close it for me");
     assert!(p.sees("The program did not close.") && p.view.host.jobs.is_empty());
     p.click("Close it for me");

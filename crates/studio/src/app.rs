@@ -298,9 +298,7 @@ impl Studio {
             let field = Field { label: title, width: 380.0, wrong: !exists, ..Default::default() };
             let field = widgets::text_field(ui, &mut text, field);
             // Whoever clicks somewhere else can go on typing.
-            if ui.memory(|m| m.focused().is_none()) || widgets::is_in_new_dialog(ui) {
-                field.request_focus();
-            }
+            widgets::focus_in_dialog(ui, &field);
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                 let ok = ui
                     .add_enabled_ui(exists, |ui| widgets::button(ui, Kind::Primary, t("OK")).clicked())
