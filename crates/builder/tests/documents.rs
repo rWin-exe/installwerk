@@ -4,6 +4,7 @@ use installwerk_builder::load;
 use std::{
     fs,
     path::{Path, PathBuf},
+    process::Command,
 };
 
 fn documents() -> Vec<PathBuf> {
@@ -58,14 +59,23 @@ fn every_link_leads_somewhere() {
     }
 }
 
-/// The page of a release shows this section.
+/// The page of a release shows this section, and so does the window that offers the new version.
 #[test]
 fn the_changelog_knows_the_current_version() {
-    let file = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../CHANGELOG.md");
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
     let heading = format!("## {} – ", env!("CARGO_PKG_VERSION"));
-    let text = fs::read_to_string(file).unwrap();
+    let text = fs::read_to_string(root.join("CHANGELOG.md")).unwrap();
     assert!(
         text.lines().any(|line| line.starts_with(&heading)),
         "a section starting with {heading:?} is missing"
     );
+    if cfg!(unix) {
+        let script = root.join("setup/changes.sh");
+        let out = Command::new("sh").arg(script).args([env!("CARGO_PKG_VERSION"), "plain"]).output().unwrap();
+        let text = String::from_utf8(out.stdout).unwrap();
+        // The window only shows text, so nothing of the notation may be left.
+        let is_emphasized = text.split('*').skip(1).any(|rest| rest.starts_with(char::is_alphabetic));
+        let is_plain = !["**", "`", "]("].iter().any(|sign| text.contains(sign)) && !is_emphasized;
+        assert!(text.starts_with("• ") && is_plain, "{text}");
+    }
 }
