@@ -389,7 +389,7 @@
           "default": "{app}"
         },
         "exclude": {
-          "description": "Files to leave out, for example `*.pdb` or `logs/**`.\n\nA list: `[\"*.pdb\", \"logs/**\"]`.",
+          "description": "Files to leave out, for example `*.pdb` or `logs/**`.\n\nA list: `[\"*.pdb\", \"logs/**\"]`. A name alone counts in every folder, and `./logs` only at the top.",
           "type": "array",
           "items": {
             "type": "string"

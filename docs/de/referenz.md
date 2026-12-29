@@ -42,7 +42,7 @@ Die Dateien, die installiert werden.
 |---|---|---|
 | `from` | Ein Ordner (sein Inhalt wird installiert), eine einzelne Datei oder ein Muster wie `docs/**/*.pdf`. `{os}`, `{arch}` und `{target}` stehen für das System, für das gebaut wird. Die Projektdatei und der Ordner mit den fertigen Installern bleiben automatisch außen vor. | **erforderlich** |
 | `to` | Ordner auf dem Zielcomputer. | `"{app}"` |
-| `exclude` | Dateien, die nicht mitkommen, zum Beispiel `*.pdb` oder `logs/**`. Eine Liste: `["*.pdb", "logs/**"]`. |  |
+| `exclude` | Dateien, die nicht mitkommen, zum Beispiel `*.pdb` oder `logs/**`. Eine Liste: `["*.pdb", "logs/**"]`. Ein Name allein gilt in jedem Ordner, `./logs` nur ganz oben. |  |
 | `rename` | Installiert die Datei unter einem anderen Namen. Nur möglich, wenn `from` eine einzelne Datei ist. |  |
 | `keep` | Einstellungen, die dem Benutzer gehören: Sie werden einmal installiert und nie ungefragt überschrieben oder entfernt. | `false` |
 | `executable` | Kennzeichnet die Datei unter macOS, Linux und FreeBSD als Programm. Meist wird das von selbst erkannt. |  |

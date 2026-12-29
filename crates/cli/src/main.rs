@@ -10,7 +10,7 @@ use installwerk_builder::{
     build::{self, Runtimes},
     compile,
     edit::{self, toml_edit::DocumentMut},
-    keys, load,
+    import, keys, load,
     project::{self, Format},
     publish, scaffold,
 };
@@ -45,6 +45,17 @@ enum Command {
         /// Take all suggestions without asking
         #[arg(long)]
         yes: bool,
+        /// Replace an existing project file
+        #[arg(long)]
+        force: bool,
+    },
+    /// Take over the script of another installer: Inno Setup (.iss)
+    Import {
+        /// The script; the project file is written next to it
+        script: PathBuf,
+        /// A value that the script gets from outside, like /D of its compiler; can be repeated
+        #[arg(long, value_name = "NAME=VALUE", value_parser = definition)]
+        define: Vec<(String, String)>,
         /// Replace an existing project file
         #[arg(long)]
         force: bool,
@@ -136,6 +147,7 @@ fn main() -> ExitCode {
 fn run(args: Args) -> Result<bool> {
     match args.command {
         Command::New { folder, yes, force } => new(folder, yes, force),
+        Command::Import { script, define, force } => take_over(&script, define, force),
         Command::Check { project, json } => check(&project, json),
         Command::Build { project, target, format, fast, unsigned } => {
             build(&project, &target, &format, fast, unsigned)
@@ -233,6 +245,26 @@ fn new(folder: Option<String>, yes: bool, force: bool) -> Result<bool> {
     Ok(ok)
 }
 
+/// Writes a project file for the script of another installer.
+fn take_over(script: &Path, definitions: Vec<(String, String)>, force: bool) -> Result<bool> {
+    let file = script.with_file_name(load::FILE_NAME);
+    if file.exists() && !force {
+        bail!("{} already exists; use --force to replace it", file.display());
+    }
+    let imported = import::import(script, &definitions.into_iter().collect())?;
+    std::fs::write(&file, imported.text).with_context(|| format!("cannot write {}", file.display()))?;
+    println!("Created {}.", file.display());
+    if !imported.notes.is_empty() {
+        println!(
+            "\nThese parts of {} need your attention. The list is in the project file as well:\n",
+            script.display()
+        );
+        imported.notes.iter().for_each(|note| println!("- {note}"));
+        println!();
+    }
+    check(&file, false)
+}
+
 fn question(text: &str, default: &str, ask: bool) -> Result<String> {
     if !ask {
         return Ok(default.to_owned());
@@ -255,6 +287,12 @@ fn scope(text: &str) -> Result<Scope, String> {
         "machine" => Ok(Scope::Machine),
         _ => Err("possible are user, machine".into()),
     }
+}
+
+fn definition(text: &str) -> Result<(String, String), String> {
+    let parts = text.split_once('=').filter(|(name, _)| !name.trim().is_empty());
+    let (name, value) = parts.ok_or("write NAME=VALUE, for example Version=1.2")?;
+    Ok((name.trim().to_owned(), value.to_owned()))
 }
 
 fn format(text: &str) -> Result<Format, String> {

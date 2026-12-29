@@ -42,7 +42,7 @@ The files to install.
 |---|---|---|
 | `from` | A folder (its contents are installed), a single file, or a pattern such as `docs/**/*.pdf`. `{os}`, `{arch}` and `{target}` stand for the system being built for. The project file and the folder with the finished installers are left out automatically. | **required** |
 | `to` | Folder on the target computer. | `"{app}"` |
-| `exclude` | Files to leave out, for example `*.pdb` or `logs/**`. A list: `["*.pdb", "logs/**"]`. |  |
+| `exclude` | Files to leave out, for example `*.pdb` or `logs/**`. A list: `["*.pdb", "logs/**"]`. A name alone counts in every folder, and `./logs` only at the top. |  |
 | `rename` | Installs the file under another name. Possible only when `from` is a single file. |  |
 | `keep` | Settings that belong to the user: installed once, never overwritten or removed silently. | `false` |
 | `executable` | Mark as program on macOS, Linux and FreeBSD. Usually detected automatically. |  |

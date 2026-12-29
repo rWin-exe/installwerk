@@ -1,7 +1,7 @@
 //! The controls of the form. Each one shows and changes exactly one setting of the project file.
 
 use crate::{
-    arguments, catalog,
+    catalog,
     controls::{self, Entry},
     document::Document,
     lang::{self, phrase, t},
@@ -9,7 +9,7 @@ use crate::{
     work::Report,
 };
 use installwerk_builder::{
-    Diagnostic, Severity,
+    Diagnostic, Severity, arguments,
     diagnostic::Fix,
     edit::{
         self,

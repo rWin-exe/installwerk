@@ -221,14 +221,19 @@ fn marked_executable(_: &Path) -> bool {
     false
 }
 
-/// `*.pdb` means every such file, `logs` the whole folder, `docs/*.txt` exactly that.
-fn patterns(list: &[String]) -> Result<GlobSet, Phrase> {
+/// `*.pdb` means every such file, `logs` every such folder, `./logs` only the one at the top and `docs/*.txt` exactly
+/// that.
+pub(crate) fn patterns(list: &[String]) -> Result<GlobSet, Phrase> {
     let mut set = GlobSetBuilder::new();
     for pattern in list {
         let pattern = pattern.replace('\\', "/");
         let pattern = pattern.trim_matches('/');
-        let anywhere = if pattern.contains('/') { pattern.to_owned() } else { format!("**/{pattern}") };
-        for glob in [format!("{anywhere}/**"), anywhere] {
+        let whole = match pattern.strip_prefix("./") {
+            Some(top) => top.to_owned(),
+            None if pattern.contains('/') => pattern.to_owned(),
+            None => format!("**/{pattern}"),
+        };
+        for glob in [format!("{whole}/**"), whole] {
             set.add(glob_of(&glob)?);
         }
     }
@@ -347,6 +352,7 @@ mod tests {
             p("from = \"dist/{os}\"\nexclude = [\"*.pdb\", \"logs\"]", "linux-x64"),
             ["{app}/lib/a.so", "{app}/notes"]
         );
+        assert_eq!(p("from = \"docs\"\nexclude = [\"./*.md\", \"./c.txt\"]", "linux-x64"), ["{app}/de/a.md"]);
         assert_eq!(
             p("from = \"docs/**/*.md\"\nto = \"{app}/manual\"", "windows"),
             ["{app}/manual/b.md", "{app}/manual/de/a.md"]

@@ -206,7 +206,7 @@ pub struct Files {
     pub to: String,
     /// Files to leave out, for example `*.pdb` or `logs/**`.
     ///
-    /// A list: `["*.pdb", "logs/**"]`.
+    /// A list: `["*.pdb", "logs/**"]`. A name alone counts in every folder, and `./logs` only at the top.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub exclude: Vec<String>,
     /// Installs the file under another name.

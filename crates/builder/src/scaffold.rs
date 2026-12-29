@@ -1,6 +1,6 @@
 //! Looking at a folder and writing a first project file for it.
 
-mod programs;
+pub(crate) mod programs;
 
 use crate::{compile::suggested_id, picture};
 use installwerk_core::{Os, Platform};

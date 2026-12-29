@@ -1,0 +1,257 @@
+//! Scripts of other installers become projects.
+//!
+//! The files next to this one show what comes out. After an intended change, look at what
+//! `UPDATE_IMPORT=1 cargo test -p installwerk-builder --test import` writes.
+
+use installwerk_builder::{
+    Loaded, Project, Severity, compile,
+    import::{Imported, import},
+    load,
+    project::{Offer, Scope},
+};
+use installwerk_core::{Os, Text, manifest::RegistryData};
+use std::{collections::BTreeMap, fs, path::Path};
+use tempfile::TempDir;
+
+fn folder(files: &[(&str, &str)]) -> TempDir {
+    let dir = tempfile::tempdir().unwrap();
+    for (name, text) in files {
+        let path = dir.path().join(name);
+        fs::create_dir_all(path.parent().unwrap()).unwrap();
+        fs::write(path, text).unwrap();
+    }
+    dir
+}
+
+fn read(dir: &TempDir, script: &str, definitions: &[(&str, &str)]) -> (Project, Imported) {
+    let definitions = definitions.iter().map(|(name, value)| ((*name).to_owned(), (*value).to_owned()));
+    let imported = import(&dir.path().join(script), &definitions.collect::<BTreeMap<_, _>>()).unwrap();
+    let project = load::parse(&imported.text).unwrap_or_else(|d| panic!("{d}\n{}", imported.text));
+    (project, imported)
+}
+
+/// The remarks, each in one line.
+fn notes(imported: &Imported) -> Vec<String> {
+    imported.notes.iter().map(ToString::to_string).collect()
+}
+
+/// Compares a finished project with the one next to this file, and checks that it can be built.
+fn compare(script: &str, dir: &TempDir) {
+    let here = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/import");
+    fs::copy(here.join(script), dir.path().join(script)).unwrap();
+    let icon = here.join("../../../../examples/notes/assets/icon.png");
+    fs::copy(icon, dir.path().join("notes.ico")).unwrap();
+    let (_, imported) = read(dir, script, &[]);
+
+    let expected = here.join(script).with_extension("toml");
+    if std::env::var_os("UPDATE_IMPORT").is_some() {
+        fs::write(&expected, &imported.text).unwrap();
+    }
+    let text = fs::read_to_string(&expected).unwrap_or_default().replace("\r\n", "\n");
+    assert!(text == imported.text, "{script} becomes something else:\n{}", imported.text);
+
+    let file = dir.path().join(load::FILE_NAME);
+    let loaded = Loaded::from_text(&file, imported.text).unwrap_or_else(|p| panic!("{}", p.diagnostic));
+    let messages = compile::check(&loaded).into_iter().filter(|m| m.severity != Severity::Hint);
+    assert_eq!(messages.map(|m| m.to_string()).collect::<Vec<_>>(), Vec::<String>::new());
+
+    // The command that is only suggested is a valid one as well.
+    let start = text.find("# [[commands]]").expect("a suggestion");
+    let command: String =
+        text[start..].lines().map(|line| format!("{}\n", line.trim_start_matches("# "))).collect();
+    let project = load::parse(&format!("[app]\nname = \"Notes\"\nversion = \"1.0\"\n{command}")).unwrap();
+    assert_eq!(project.commands.len(), 1);
+}
+
+#[test]
+fn a_script_of_inno_setup() {
+    let names = [
+        "dist/Notes.exe",
+        "dist/Sync.exe",
+        "dist/Tray.exe",
+        "dist/core.dll",
+        "dist/core.pdb",
+        "dist/logs/today.log",
+        "manual/notes.pdf",
+        "samples/first.note",
+        "defaults/settings.ini",
+        "extra/shell.dll",
+        "licence.txt",
+        "acme.ttf",
+    ];
+    compare("notes.iss", &folder(&names.map(|name| (name, "text"))));
+}
+
+/// Sections for a script that needs nothing but a name.
+fn inno(setup: &str, sections: &str) -> String {
+    format!("[Setup]\nAppName=Notes\nAppVersion=1.0\nDefaultDirName={{autopf}}\\Notes\n{setup}\n{sections}")
+}
+
+#[test]
+fn whoever_gets_the_program_decides_about_the_registry() {
+    let values = "[Registry]
+Root: HKLM; Subkey: Software\\Acme; ValueType: string; ValueName: Folder; ValueData: {app}; Check: IsAdminInstallMode
+Root: HKCU; Subkey: Software\\Acme; ValueType: string; ValueName: Folder; ValueData: {app}; Check: not IsAdminInstallMode
+Root: HKCU; Subkey: Software\\Acme\\Own; ValueType: dword; ValueName: Seen; ValueData: 1
+Root: HKA64; Subkey: Software\\Acme\\Shared; ValueType: string; ValueName: x; ValueData: {{x}
+";
+    let keys = |setup: &str| {
+        let dir = folder(&[("a.iss", &inno(setup, values))]);
+        let (project, _) = read(&dir, "a.iss", &[]);
+        let keys: Vec<String> = project.registry.iter().map(|value| value.key.clone()).collect();
+        (project.install.scope, keys)
+    };
+    let narrow = ["Software\\WOW6432Node\\Acme", "HKCU\\Software\\Acme\\Own", "Software\\Acme\\Shared"];
+    assert_eq!(keys(""), (Scope::Machine, narrow.map(str::to_owned).to_vec()));
+    let wide = "ArchitecturesInstallIn64BitMode=x64compatible";
+    let expected = ["Software\\Acme", "HKCU\\Software\\Acme\\Own", "Software\\Acme\\Shared"];
+    assert_eq!(keys(wide), (Scope::Machine, expected.map(str::to_owned).to_vec()));
+    let expected = ["Software\\Acme", "Software\\Acme\\Own", "Software\\Acme\\Shared"];
+    assert_eq!(keys("PrivilegesRequired=lowest"), (Scope::User, expected.map(str::to_owned).to_vec()));
+    let ask = "PrivilegesRequired=lowest\nPrivilegesRequiredOverridesAllowed=dialog";
+    let expected = ["Software\\Acme", "HKCU\\Software\\Acme\\Own", "Software\\Acme\\Shared"];
+    assert_eq!(keys(ask), (Scope::Ask, expected.map(str::to_owned).to_vec()));
+}
+
+#[test]
+fn conditions_about_the_computer_choose_a_system() {
+    let files = "[Files]
+Source: x64\\notes.exe; DestDir: {app}; Check: not IsArm64
+Source: arm64\\notes.exe; DestDir: {app}; Check: IsArm64
+Source: x86\\notes.exe; DestDir: {app}; Check: not Is64BitInstallMode
+Source: new.txt; DestDir: {app}; MinVersion: 10.0
+Source: old.txt; DestDir: {app}; OnlyBelowVersion: 6.2
+Source: later.txt; DestDir: {app}; Check: IsMonday; Languages: de
+";
+    let get = |setup: &str| {
+        let dir = folder(&[("a.iss", &inno(setup, files))]);
+        let (project, imported) = read(&dir, "a.iss", &[]);
+        let files = project
+            .files
+            .iter()
+            .map(|file| (file.from.clone(), format!("{:?}", file.only)))
+            .collect::<Vec<_>>();
+        (project.build.targets.iter().map(ToString::to_string).collect::<Vec<_>>(), files, notes(&imported))
+    };
+    let (targets, files, remarks) = get("ArchitecturesInstallIn64BitMode=x64compatible");
+    assert_eq!(targets, ["windows-x64"]);
+    assert_eq!(
+        files.iter().map(|(name, _)| name).collect::<Vec<_>>(),
+        ["x64/notes.exe", "new.txt", "later.txt"]
+    );
+    assert!(remarks[0].contains("\"IsMonday\" is true and the language is \"de\""), "{remarks:?}");
+
+    let (targets, files, _) = get("ArchitecturesInstallIn64BitMode=x64compatible arm64");
+    assert_eq!(targets, ["windows-x64", "windows-arm64"]);
+    assert!(files[0].1.contains("X64") && files[1].1.contains("Arm64"), "{files:?}");
+    assert_eq!(files.len(), 4);
+}
+
+#[test]
+fn values_from_outside_stay_open() {
+    let script = inno(
+        "OutputBaseFilename=notes-{#AppVer}",
+        "[Files]\nSource: {#Build}\\*; DestDir: {app}; Flags: recursesubdirs\n#ifdef Extra\nSource: extra.txt; DestDir: {app}\n#endif\n",
+    );
+    let script = script.replace("AppVersion=1.0", "AppVersion={#AppVer}");
+    let dir = folder(&[("a.iss", &script)]);
+
+    let (project, imported) = read(&dir, "a.iss", &[]);
+    assert_eq!(project.app.version, "{env:AppVer}");
+    assert_eq!(project.build.name, "notes-{version}");
+    assert_eq!(project.files.iter().map(|file| &file.from).collect::<Vec<_>>(), ["{env:Build}"]);
+    let remark = &notes(&imported)[0];
+    assert!(remark.contains("AppVer") && remark.contains("Build") && remark.contains("--define"), "{remark}");
+
+    let (project, imported) = read(&dir, "a.iss", &[("AppVer", "2.0"), ("build", "dist"), ("Extra", "")]);
+    assert_eq!(project.app.version, "2.0");
+    assert_eq!(project.files.iter().map(|file| &file.from).collect::<Vec<_>>(), ["dist", "extra.txt"]);
+    assert_eq!(notes(&imported), Vec::<String>::new());
+}
+
+#[test]
+fn other_files_belong_to_the_script() {
+    let script = "#include \"parts/names.iss\"
+[Setup]
+AppName={#Name}
+AppVerName={#Name} 2.1
+SourceDir=..
+OutputDir=setup\\out
+[Languages]
+Name: en; MessagesFile: compiler:Default.isl
+Name: de; MessagesFile: compiler:Languages\\German.isl, setup\\german.isl
+[CustomMessages]
+en.Extra=Extra
+[Tasks]
+Name: extra; Description: {cm:Extra}
+[Files]
+Source: dist\\a.exe; DestDir: {app}
+Source: {#SourcePath}\\b.txt; DestDir: {app}; Tasks: extra
+";
+    let dir = folder(&[("setup/a.iss", script), ("setup/parts/names.iss", "#define Name \"Acme\"\n")]);
+    // Old scripts are neither UTF-8 nor UTF-16.
+    fs::write(dir.path().join("setup/german.isl"), b"[CustomMessages]\nExtra=Zus\xe4tzliches\n").unwrap();
+    let (project, imported) = read(&dir, "setup/a.iss", &[]);
+    assert_eq!((project.app.name.as_str(), project.app.version.as_str()), ("Acme", "2.1"));
+    let extra =
+        [("de", "Zus\u{e4}tzliches"), ("en", "Extra")].map(|(code, text)| (code.to_owned(), text.to_owned()));
+    assert_eq!(project.options[0].label, Text::PerLanguage(extra.into()));
+    assert_eq!(project.files.iter().map(|file| &file.from).collect::<Vec<_>>(), ["../dist/a.exe", "b.txt"]);
+    assert_eq!(project.build.output, "out");
+    assert_eq!(notes(&imported), Vec::<String>::new());
+}
+
+#[test]
+fn questions_about_shortcuts_are_asked_by_installwerk() {
+    let sections = "[Tasks]
+Name: icon; Description: Icon; Flags: unchecked
+Name: icon\\all; Description: For everybody; Flags: unchecked exclusive
+Name: start; Description: Start with Windows
+[Icons]
+Name: {commonprograms}\\Notes; Filename: {app}\\Notes.exe
+Name: {commondesktop}\\Notes; Filename: {app}\\Notes.exe; Tasks: icon\\all
+Name: {commondesktop}\\Viewer; Filename: {app}\\Viewer.exe; Tasks: icon\\all
+Name: {userstartup}\\Notes; Filename: {app}\\Notes.exe; Tasks: start
+[Registry]
+Root: HKCU; Subkey: Software\\Notes; ValueType: string; ValueName: Autostart; ValueData: yes; Tasks: start
+";
+    let dir = folder(&[("a.iss", &inno("", sections))]);
+    let (project, _) = read(&dir, "a.iss", &[]);
+    assert_eq!(project.app.main.as_ref().and_then(|main| main.get(Os::Windows)), Some("Notes"));
+    // The one about the desktop decides about nothing else, so it exists in every language already.
+    assert_eq!(project.options.iter().map(|option| option.id.as_str()).collect::<Vec<_>>(), ["start"]);
+    let optional: Offer = toml_value("optional");
+    assert_eq!((project.shortcuts.menu, project.shortcuts.desktop), (Offer::Fixed(true), optional));
+    let extra = &project.shortcuts.extra;
+    assert_eq!((extra[0].desktop, extra[0].option.as_deref()), (optional, None));
+    assert_eq!((extra[1].autostart, extra[1].option.as_deref()), (Offer::Fixed(true), Some("start")));
+    assert_eq!(project.registry[0].value, RegistryData::Text("yes".into()));
+}
+
+fn toml_value<T: serde::de::DeserializeOwned>(text: &str) -> T {
+    serde_json::from_value(serde_json::Value::from(text)).unwrap()
+}
+
+#[test]
+fn broken_scripts_are_no_reason_to_crash() {
+    for text in [
+        "",
+        "[",
+        "[Files]",
+        "[Setup]\nAppName",
+        "[Files]\nSource",
+        "#if\n#else\n#endif\n#endif",
+        "[Files]\nSource: \"a",
+        "{#",
+        "[Setup]\nAppName={cm:",
+        "[Run]\nFilename: ;",
+    ] {
+        let dir = folder(&[("a.iss", text)]);
+        let (project, imported) = read(&dir, "a.iss", &[]);
+        assert!(!project.app.name.is_empty() && project.app.version == "1.0.0", "{text}");
+        assert!(notes(&imported).iter().any(|note| note.contains("[app]")));
+    }
+    let dir = folder(&[("a.txt", "")]);
+    let error = import(&dir.path().join("a.txt"), &BTreeMap::new()).unwrap_err().to_string();
+    assert!(error.contains(".iss"), "{error}");
+}
