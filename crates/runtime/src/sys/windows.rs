@@ -224,7 +224,7 @@ pub fn discard_program(path: &Path) -> io::Result<()> {
         return Err(io::ErrorKind::NotFound.into());
     };
     let name = format!("{DISCARDED}{}.exe", std::process::id());
-    std::fs::rename(path, shared.join(&name))?;
+    crate::engine::journal::retry(|| std::fs::rename(path, shared.join(&name)))?;
 
     let mut buffer = [0u16; 260];
     // SAFETY: the buffer has the given size.

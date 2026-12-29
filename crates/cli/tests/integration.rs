@@ -372,6 +372,30 @@ fn commands_can_ask_for_a_restart() {
     assert!(!app.exists());
 }
 
+/// Virus scanners look at programs at any time, even when the uninstaller is just about to disappear.
+#[cfg(windows)]
+#[test]
+fn a_busy_uninstaller_disappears_as_well() {
+    use std::{os::windows::fs::OpenOptionsExt, thread, time::Duration};
+    const FILE_SHARE_READ: u32 = 1;
+
+    let _alone = ALONE.lock().unwrap_or_else(|e| e.into_inner());
+    let c = computer("busy", "user");
+    let start = PROJECT.find("[shortcuts]").unwrap();
+    let project = format!("{}[shortcuts]\nmenu = false\ndesktop = false\n", &PROJECT[..start]);
+    let app = c.path("Acme Notes");
+    assert_eq!(c.run(&c.build("1.0", &project), &["--silent", "--folder", app.to_str().unwrap()]).0, 0);
+    // Nobody can rename or delete a file that is open like this.
+    let file = fs::File::options().read(true).share_mode(FILE_SHARE_READ).open(c.uninstaller()).unwrap();
+    let scanner = thread::spawn(move || {
+        thread::sleep(Duration::from_millis(700));
+        drop(file);
+    });
+    c.uninstall();
+    assert!(!c.uninstaller().parent().unwrap().exists());
+    scanner.join().unwrap();
+}
+
 /// If a command fails, nothing of all this remains.
 #[test]
 fn a_failing_command_undoes_everything() {
