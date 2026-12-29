@@ -6,13 +6,16 @@ use super::{
     database::row,
     names::both,
     path_of,
-    text::{APP, literal},
+    text::{APP, APP_TEXT, literal},
 };
 use anyhow::Result;
 use installwerk_core::manifest::{Place, RegistryData};
 use std::collections::{BTreeMap, BTreeSet};
 
 const CLASSES: &str = "Software\\Classes";
+/// Where the package remembers the installation folder, with a backslash at the end and the way texts contain it.
+pub(super) const FOLDER: &str = "Folder";
+pub(super) const FOLDER_TEXT: &str = "FolderText";
 
 /// What happens to a service: it is stopped while files are replaced, and it is stopped and deleted at the end.
 const STOP_AND_DELETE: i32 = 2 | 32 | 128;
@@ -41,11 +44,16 @@ impl Package<'_> {
             return id.clone();
         }
         let (id, number) = self.component("with_", feature, feature);
-        // The next version looks for the folder here.
-        let (name, value) = if self.extras.is_empty() { ("Folder", "[APPFOLDER]") } else { (feature, "#1") };
         let key = self.own_key();
-        let key = self.add_value(MACHINE, &key, name, value, &id);
-        self.add_component(feature, &id, number, "", key);
+        let value = if self.extras.is_empty() {
+            // The next version looks for the folder here, and whoever removes the program has to find every text again
+            // that contains it.
+            self.add_value(MACHINE, &key, FOLDER_TEXT, &format!("[{APP_TEXT}]"), &id);
+            self.add_value(MACHINE, &key, FOLDER, &format!("[{APP}]"), &id)
+        } else {
+            self.add_value(MACHINE, &key, feature, "#1", &id)
+        };
+        self.add_component(feature, &id, number, "", value);
         self.extras.insert(feature.to_owned(), id.clone());
         id
     }

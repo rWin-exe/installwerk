@@ -197,6 +197,10 @@ fn other_files_are_told_apart() {
         let (code, text) = attempt(&t, &[name]);
         assert!(code == 1 && text.contains(name), "{text}");
     }
+    // Packages come from Installwerk as well, but the system installs them.
+    t.write("Notes.msi", "a package");
+    let (code, text) = attempt(&t, &["Notes.msi"]);
+    assert!(code == 1 && text.contains("Only installers can be tried"), "{text}");
     let own = installer(&t, "2.0");
     let (code, text) = attempt(&t, &[file, &own]);
     assert!(code == 0 && text.contains("skipped") && text.contains("Installed 2.0"), "{text}");

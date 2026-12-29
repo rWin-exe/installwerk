@@ -600,6 +600,7 @@
  "choose the main program of the app, or one for this entry": "u aplikace vyberte hlavní program, nebo program pro tuto položku",
  "commands with `moment = \"before\"` are left out of them": "chybí v nich příkazy s `moment = \"before\"`",
  "common are /quiet, /silent or /S": "obvyklé jsou /quiet, /silent nebo /S",
+ "companies distribute it while nobody is logged in, so let your program set them when it starts": "firmy ho rozšiřují, když není nikdo přihlášen, proto je nechte nastavit svůj program při spuštění",
  "data of programs": "data programů",
  "describe other software in a section [[software]]": "jiný software popište v sekci [[software]]",
  "desktop": "plocha",
@@ -780,5 +781,6 @@
  "{} needs something to install on {}": "{} potřebuje pro {} něco k instalaci",
  "{} needs the installer for {}": "{} vyžaduje instalátor pro {}",
  "{} needs the portable archive for {}": "{} vyžaduje přenosný archiv pro {}",
+ "{} values in the registry only reach the person who installs the MSI package": "počet hodnot v registru, které dostane jen osoba instalující balíček MSI: {}",
  "{} was changed while it was being read": "{}: během čtení došlo ke změně"
 }

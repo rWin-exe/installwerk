@@ -600,6 +600,7 @@
  "choose the main program of the app, or one for this entry": "επιλέξτε το κύριο πρόγραμμα της εφαρμογής ή ένα πρόγραμμα για αυτή την καταχώριση",
  "commands with `moment = \"before\"` are left out of them": "οι εντολές με `moment = \"before\"` παραλείπονται από αυτά",
  "common are /quiet, /silent or /S": "συνηθισμένα είναι τα /quiet, /silent ή /S",
+ "companies distribute it while nobody is logged in, so let your program set them when it starts": "οι εταιρείες το διανέμουν χωρίς να είναι κανείς συνδεδεμένος, γι’ αυτό αφήστε το πρόγραμμά σας να τις ορίζει κατά την εκκίνηση",
  "data of programs": "δεδομένα προγραμμάτων",
  "describe other software in a section [[software]]": "περιγράψτε άλλο λογισμικό σε μια ενότητα [[software]]",
  "desktop": "επιφάνεια εργασίας",
@@ -780,5 +781,6 @@
  "{} needs something to install on {}": "το {} χρειάζεται κάτι προς εγκατάσταση στο {}",
  "{} needs the installer for {}": "το {} χρειάζεται το πρόγραμμα εγκατάστασης για {}",
  "{} needs the portable archive for {}": "το {} χρειάζεται τη φορητή αρχειοθήκη για {}",
+ "{} values in the registry only reach the person who installs the MSI package": "τιμές του μητρώου που φτάνουν μόνο σε όποιον εγκαθιστά το πακέτο MSI: {}",
  "{} was changed while it was being read": "το {} τροποποιήθηκε ενώ γινόταν η ανάγνωσή του"
 }

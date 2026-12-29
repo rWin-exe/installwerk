@@ -30,7 +30,9 @@ Installwerk steckt nichts darin. Wie alle anderen Formen lässt es sich auf jede
   das Paket auf den üblichen Ordnern von Windows und installiert das Programm nirgendwo anders.
 - **Befehle** laufen mit den Rechten des Systems, und niemand ist dabei angemeldet. Jedes Ergebnis außer null gilt als
   Fehlschlag, außer der Befehl ist `optional`.
-- **Dateien für eine einzelne Person**, zum Beispiel in `{home}` oder `{documents}`, bleiben weg.
+- **Dateien für eine einzelne Person**, zum Beispiel in `{home}` oder `{documents}`, bleiben weg. Werte in der Registry,
+  deren Schlüssel mit `HKCU` beginnt, erreichen nur die Person, die das Paket installiert. Verteilt es eine Firma, ist
+  das niemand.
 
 `installwerk check` weist auf alles hin, was ein Paket nicht kann.
 
@@ -77,8 +79,11 @@ Windows vergleicht drei Zahlen, höchstens 255.255.65535. `installwerk check` sa
 
 ## Wenn der Installer schon benutzt wurde
 
-Hat der Installer das Programm für alle installiert, entfernt das Paket es zuerst. Einstellungen bleiben. Was jemand nur
-für sich selbst installiert hat, bleibt unverändert, denn es gehört dieser Person.
+Hat der Installer das Programm für alle installiert, entfernt das Paket es zuerst. Ordner und Einstellungen bleiben. Was
+jemand nur für sich selbst installiert hat, bleibt unverändert, denn es gehört dieser Person.
+
+Umgekehrt solltest du den Installer nicht für alle benutzen, wenn das Paket schon auf dem Computer ist. Windows weiß
+nicht, dass beides dasselbe Programm ist, und wer eines davon entfernt, nimmt die Dateien des anderen mit.
 
 ## Signatur
 

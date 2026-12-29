@@ -251,4 +251,5 @@ Installer für andere Systeme werden übersprungen.
 Acme-Notes-Setup-1.4.0-windows-x64.exe --silent --scope machine --components "+manual"
 ```
 
-[Mehr dazu](befehlszeile.md), auch über Dateien mit vorbereiteten Antworten.
+[Mehr dazu](befehlszeile.md), auch über Dateien mit vorbereiteten Antworten. Firmen mit Windows bevorzugen oft
+[MSI-Pakete](msi.md), die Gruppenrichtlinien und ähnliche Werkzeuge verteilen.

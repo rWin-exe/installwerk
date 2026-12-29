@@ -104,6 +104,9 @@ jobs:
           pattern: runtime-*
           path: runtimes
           merge-multiple: true
+      # Signs programs for Windows.
+      - if: matrix.os == 'ubuntu-latest'
+        run: sudo apt-get update -q && sudo apt-get install -y -q osslsigncode
       - run: >
           cargo test --no-fail-fast -p installwerk
           --test end_to_end --test integration --test msi --test services --test signing

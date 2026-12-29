@@ -600,6 +600,7 @@
  "choose the main program of the app, or one for this entry": "เลือก​โปรแกรม​หลัก​ของ​แอป หรือ​เลือก​โปรแกรม​สำหรับ​รายการ​นี้",
  "commands with `moment = \"before\"` are left out of them": "แพ็กเกจ​เหล่า​นั้น​จะ​ไม่​มี​คำสั่ง​ที่​กำหนด `moment = \"before\"`",
  "common are /quiet, /silent or /S": "ที่​นิยม​ใช้​คือ /quiet, /silent หรือ /S",
+ "companies distribute it while nobody is logged in, so let your program set them when it starts": "บริษัท​แจกจ่าย​แพ็กเกจ​ขณะ​ที่​ไม่​มี​ใคร​เข้าสู่ระบบ จึง​ควร​ให้​โปรแกรม​ของคุณ​ตั้ง​ค่า​เหล่า​นี้​เมื่อ​เริ่ม​ทำงาน",
  "data of programs": "ข้อมูล​ของ​โปรแกรม",
  "describe other software in a section [[software]]": "อธิบาย​ซอฟต์แวร์​อื่น​ใน​ส่วน [[software]]",
  "desktop": "เดสก์ท็อป",
@@ -780,5 +781,6 @@
  "{} needs something to install on {}": "{} ต้อง​มี​สิ่ง​ที่​จะ​ติดตั้ง​บน {}",
  "{} needs the installer for {}": "{} ต้อง​ใช้​ตัวติดตั้ง​สำหรับ {}",
  "{} needs the portable archive for {}": "{} ต้อง​ใช้​ไฟล์​บีบอัด​แบบ​พกพา​สำหรับ {}",
+ "{} values in the registry only reach the person who installs the MSI package": "ค่า​ใน​รีจิสทรี {} ค่า​ไป​ถึง​เฉพาะ​ผู้​ที่​ติดตั้ง​แพ็กเกจ MSI",
  "{} was changed while it was being read": "{} ถูก​เปลี่ยนแปลง​ระหว่าง​ที่​กำลัง​อ่าน"
 }

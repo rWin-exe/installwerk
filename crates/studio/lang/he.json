@@ -600,6 +600,7 @@
  "choose the main program of the app, or one for this entry": "יש לבחור את התוכנית הראשית של היישום, או תוכנית לרשומה הזו",
  "commands with `moment = \"before\"` are left out of them": "פקודות עם `moment = \"before\"` לא נכללות בהן",
  "common are /quiet, /silent or /S": "מקובלים: /quiet, /silent או /S",
+ "companies distribute it while nobody is logged in, so let your program set them when it starts": "חברות מפיצות אותה כשאף אחד לא מחובר, ולכן כדאי שהתוכנית שלך תגדיר אותם בעת ההפעלה",
  "data of programs": "נתונים של תוכניות",
  "describe other software in a section [[software]]": "יש לתאר תוכנות אחרות במקטע [[software]]",
  "desktop": "שולחן העבודה",
@@ -780,5 +781,6 @@
  "{} needs something to install on {}": "{}: נדרש משהו להתקנה עבור {}",
  "{} needs the installer for {}": "{}: נדרשת תוכנית ההתקנה עבור {}",
  "{} needs the portable archive for {}": "{}: נדרש הארכיון הנייד עבור {}",
+ "{} values in the registry only reach the person who installs the MSI package": "מספר ערכי הרישום שיגיעו רק למי שמתקין את חבילת ה־MSI: {}",
  "{} was changed while it was being read": "הקובץ {} השתנה בזמן שנקרא"
 }

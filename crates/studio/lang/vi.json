@@ -600,6 +600,7 @@
  "choose the main program of the app, or one for this entry": "chọn chương trình chính trong mục Ứng dụng, hoặc một chương trình cho mục này",
  "commands with `moment = \"before\"` are left out of them": "trong đó không có các lệnh có `moment = \"before\"`",
  "common are /quiet, /silent or /S": "thường dùng là /quiet, /silent hoặc /S",
+ "companies distribute it while nobody is logged in, so let your program set them when it starts": "doanh nghiệp phân phối gói khi không có ai đăng nhập, vì vậy hãy để chương trình của bạn đặt chúng khi khởi động",
  "data of programs": "dữ liệu của chương trình",
  "describe other software in a section [[software]]": "mô tả phần mềm khác trong phần [[software]]",
  "desktop": "màn hình nền",
@@ -780,5 +781,6 @@
  "{} needs something to install on {}": "{} cần có thứ để cài trên {}",
  "{} needs the installer for {}": "{} cần trình cài đặt cho {}",
  "{} needs the portable archive for {}": "{} cần bản nén portable cho {}",
+ "{} values in the registry only reach the person who installs the MSI package": "{} giá trị trong Registry chỉ đến với người cài gói MSI",
  "{} was changed while it was being read": "{} đã bị thay đổi trong khi đang được đọc"
 }

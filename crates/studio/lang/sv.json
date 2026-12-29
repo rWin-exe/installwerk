@@ -600,6 +600,7 @@
  "choose the main program of the app, or one for this entry": "välj huvudprogrammet under ”Program”, eller ett för den här posten",
  "commands with `moment = \"before\"` are left out of them": "kommandon med `moment = \"before\"` utelämnas ur dem",
  "common are /quiet, /silent or /S": "vanliga är /quiet, /silent eller /S",
+ "companies distribute it while nobody is logged in, so let your program set them when it starts": "företag distribuerar det när ingen är inloggad, så låt ditt program ange dem när det startar",
  "data of programs": "programmens data",
  "describe other software in a section [[software]]": "beskriv annan programvara i ett avsnitt [[software]]",
  "desktop": "skrivbordet",
@@ -780,5 +781,6 @@
  "{} needs something to install on {}": "{} behöver något att installera på {}",
  "{} needs the installer for {}": "{} kräver installationsprogrammet för {}",
  "{} needs the portable archive for {}": "{} kräver det portabla arkivet för {}",
+ "{} values in the registry only reach the person who installs the MSI package": "registervärden som bara når den som installerar MSI-paketet: {}",
  "{} was changed while it was being read": "{} ändrades medan den lästes"
 }

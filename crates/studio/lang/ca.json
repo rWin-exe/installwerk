@@ -600,6 +600,7 @@
  "choose the main program of the app, or one for this entry": "trieu el programa principal de l’aplicació, o un per a aquesta entrada",
  "commands with `moment = \"before\"` are left out of them": "les ordres amb `moment = \"before\"` no s’hi inclouen",
  "common are /quiet, /silent or /S": "són habituals /quiet, /silent o /S",
+ "companies distribute it while nobody is logged in, so let your program set them when it starts": "les empreses el distribueixen sense que ningú hagi iniciat la sessió; feu que el vostre programa els defineixi en iniciar-se",
  "data of programs": "dades dels programes",
  "describe other software in a section [[software]]": "descriviu altre programari en una secció [[software]]",
  "desktop": "escriptori",
@@ -780,5 +781,6 @@
  "{} needs something to install on {}": "{} necessita alguna cosa per instal·lar a {}",
  "{} needs the installer for {}": "{} necessita l’instal·lador per a {}",
  "{} needs the portable archive for {}": "{} necessita l’arxiu portàtil per a {}",
+ "{} values in the registry only reach the person who installs the MSI package": "valors del Registre que només rep la persona que instal·la el paquet MSI: {}",
  "{} was changed while it was being read": "{} ha canviat mentre es llegia"
 }

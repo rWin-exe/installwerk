@@ -600,6 +600,7 @@
  "choose the main program of the app, or one for this entry": "kies het hoofdprogramma van de app, of een programma voor dit item",
  "commands with `moment = \"before\"` are left out of them": "opdrachten met `moment = \"before\"` worden daarin weggelaten",
  "common are /quiet, /silent or /S": "gebruikelijk zijn /quiet, /silent of /S",
+ "companies distribute it while nobody is logged in, so let your program set them when it starts": "bedrijven verspreiden het terwijl niemand is aangemeld, dus laat je programma ze bij het starten instellen",
  "data of programs": "gegevens van programma's",
  "describe other software in a section [[software]]": "beschrijf andere software in een sectie [[software]]",
  "desktop": "bureaublad",
@@ -780,5 +781,6 @@
  "{} needs something to install on {}": "{} heeft iets nodig om op {} te installeren",
  "{} needs the installer for {}": "{} heeft het installatieprogramma voor {} nodig",
  "{} needs the portable archive for {}": "{} heeft het portable archief voor {} nodig",
+ "{} values in the registry only reach the person who installs the MSI package": "registerwaarden die alleen terechtkomen bij wie het MSI-pakket installeert: {}",
  "{} was changed while it was being read": "{} is gewijzigd terwijl het werd gelezen"
 }

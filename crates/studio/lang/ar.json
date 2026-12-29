@@ -600,6 +600,7 @@
  "choose the main program of the app, or one for this entry": "اختر البرنامج الرئيسي للتطبيق، أو برنامجًا لهذا العنصر",
  "commands with `moment = \"before\"` are left out of them": "تُستثنى منها الأوامر التي فيها `moment = \"before\"`",
  "common are /quiet, /silent or /S": "الشائع: /quiet أو /silent أو /S",
+ "companies distribute it while nobody is logged in, so let your program set them when it starts": "توزّعها الشركات دون أن يكون أحد قد سجّل الدخول، لذلك اجعل برنامجك يضبطها عند بدء تشغيله",
  "data of programs": "بيانات البرامج",
  "describe other software in a section [[software]]": "صِف البرامج الأخرى في قسم [[software]]",
  "desktop": "سطح المكتب",
@@ -780,5 +781,6 @@
  "{} needs something to install on {}": "يحتاج {} إلى ما يمكن تثبيته على {}",
  "{} needs the installer for {}": "يحتاج {} إلى المثبّت لنظام {}",
  "{} needs the portable archive for {}": "يحتاج {} إلى الأرشيف المحمول لنظام {}",
+ "{} values in the registry only reach the person who installs the MSI package": "قيم في سجل Windows لا تصل إلا إلى من يثبّت حزمة MSI: {}",
  "{} was changed while it was being read": "تغيّر {} أثناء قراءته"
 }

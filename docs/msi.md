@@ -29,7 +29,8 @@ other forms, it can be built on every system.
   insists on the usual folders of Windows and refuses to install the program anywhere else.
 - **Commands** run with the rights of the system, and nobody is logged in for them. Every result other than zero counts
   as a failure, unless the command is `optional`.
-- **Files for a single person**, for example in `{home}` or `{documents}`, are left out.
+- **Files for a single person**, for example in `{home}` or `{documents}`, are left out. Values in the registry whose key
+  begins with `HKCU` only reach the person who installs the package. When a company distributes it, that is nobody.
 
 `installwerk check` points out what a package cannot do.
 
@@ -75,8 +76,11 @@ Windows compares three numbers, up to 255.255.65535. `installwerk check` tells i
 
 ## If people have used the installer before
 
-If the installer has installed the program for everyone, the package removes it first. Settings stay. What somebody has
-installed only for themselves stays as it is, because it belongs to them.
+If the installer has installed the program for everyone, the package removes it first. The folder and the settings stay.
+What somebody has installed only for themselves stays as it is, because it belongs to them.
+
+It is better not to use the installer for everyone on a computer that already has the package. Windows does not know
+that both are the same program, and removing one of them would take the files of the other along.
 
 ## Signature
 

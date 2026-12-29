@@ -600,6 +600,7 @@
  "choose the main program of the app, or one for this entry": "válassza ki az alkalmazás főprogramját, vagy egyet ehhez a bejegyzéshez",
  "commands with `moment = \"before\"` are left out of them": "a `moment = \"before\"` beállítású parancsok kimaradnak belőlük",
  "common are /quiet, /silent or /S": "szokásos: /quiet, /silent vagy /S",
+ "companies distribute it while nobody is logged in, so let your program set them when it starts": "a cégek akkor terjesztik, amikor senki sincs bejelentkezve, ezért a programja állítsa be ezeket indításkor",
  "data of programs": "programok adatai",
  "describe other software in a section [[software]]": "az egyéb szoftvert egy [[software]] szakaszban írja le",
  "desktop": "asztal",
@@ -780,5 +781,6 @@
  "{} needs something to install on {}": "a(z) {} számára telepítendő tartalom kell ehhez: {}",
  "{} needs the installer for {}": "a(z) {} számára a telepítő kell ehhez: {}",
  "{} needs the portable archive for {}": "a(z) {} számára a hordozható archívum kell ehhez: {}",
+ "{} values in the registry only reach the person who installs the MSI package": "{} beállításjegyzék-érték csak ahhoz jut el, aki az MSI-csomagot telepíti",
  "{} was changed while it was being read": "{} módosult olvasás közben"
 }

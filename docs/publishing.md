@@ -201,7 +201,8 @@ Attach the file ending in `.update.json` to the release like all others. Elsewhe
 ### Asking from your own program
 
 The uninstaller takes care of updates, because it is always there. Its place is available as `{updater}`,
-for example in a small file next to your program:
+for example in a small file next to your program. Packages have no such program, because the system or the company
+updates them. There, `{updater}` stays in the file as it is:
 
 ```toml
 [[files]]

@@ -600,6 +600,7 @@
  "choose the main program of the app, or one for this entry": "изберете главната програма в настройките на програмата или отделна за този запис",
  "commands with `moment = \"before\"` are left out of them": "командите с `moment = \"before\"` не са включени в тях",
  "common are /quiet, /silent or /S": "обичайни са /quiet, /silent или /S",
+ "companies distribute it while nobody is logged in, so let your program set them when it starts": "фирмите го разпространяват, когато никой не е влязъл в системата, затова нека Вашата програма ги задава при стартиране",
  "data of programs": "данни на програми",
  "describe other software in a section [[software]]": "опишете друг софтуер в раздел [[software]]",
  "desktop": "работен плот",
@@ -780,5 +781,6 @@
  "{} needs something to install on {}": "{} изисква нещо за инсталиране за {}",
  "{} needs the installer for {}": "{} изисква инсталатора за {}",
  "{} needs the portable archive for {}": "{} изисква преносимия архив за {}",
+ "{} values in the registry only reach the person who installs the MSI package": "стойности в регистъра, които получава само инсталиращият пакета MSI: {}",
  "{} was changed while it was being read": "{} се промени, докато се четеше"
 }

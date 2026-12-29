@@ -467,6 +467,19 @@ pub fn check(compiled: &Compiled) -> Vec<Diagnostic> {
             ),
         );
     }
+    // The installer is started by a person, but companies distribute packages while nobody is there.
+    let own = m.registry.iter().filter(|r| r.key.starts_with("HKCU\\")).count();
+    if own > 0 {
+        messages.push(
+            Diagnostic::hint(
+                "registry",
+                say!("{} values in the registry only reach the person who installs the MSI package", own),
+            )
+            .help(say!(
+                "companies distribute it while nobody is logged in, so let your program set them when it starts"
+            )),
+        );
+    }
     let choice = |when: &When| {
         let required = |id: &String| m.components.iter().any(|c| c.id == *id && c.required);
         (when.component.clone().filter(|id| !required(id)), when.option.clone())

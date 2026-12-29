@@ -600,6 +600,7 @@
  "choose the main program of the app, or one for this entry": "uygulamanın ana programını veya bu öğe için bir program seçin",
  "commands with `moment = \"before\"` are left out of them": "`moment = \"before\"` olan komutlar bunlara dahil edilmez",
  "common are /quiet, /silent or /S": "yaygın olanlar: /quiet, /silent veya /S",
+ "companies distribute it while nobody is logged in, so let your program set them when it starts": "şirketler onu kimse oturum açmamışken dağıtır, bu yüzden bu değerleri programınız başlarken ayarlasın",
  "data of programs": "program verileri",
  "describe other software in a section [[software]]": "diğer yazılımları bir [[software]] bölümünde tanımlayın",
  "desktop": "masaüstü",
@@ -780,5 +781,6 @@
  "{} needs something to install on {}": "{} için {} sisteminde kurulacak bir şey gerekiyor",
  "{} needs the installer for {}": "{} için {} kurulum programı gerekiyor",
  "{} needs the portable archive for {}": "{} için {} taşınabilir arşivi gerekiyor",
+ "{} values in the registry only reach the person who installs the MSI package": "Kayıt Defteri’ndeki {} değer yalnızca MSI paketini kuran kişiye ulaşır",
  "{} was changed while it was being read": "okunurken değiştirildi: {}"
 }

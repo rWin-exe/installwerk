@@ -485,6 +485,11 @@ fn msi_packages_tell_what_they_cannot_do() {
             "services",
             "administrators cannot choose the service sync",
         ),
+        (
+            "[[registry]]\nkey = \"HKCU/Software/Acme\"\nname = \"Size\"\nvalue = 1\n",
+            "registry",
+            "1 values in the registry only reach the person who installs",
+        ),
     ] {
         let (compiled, messages) = run(&files, &project("1.0", more), "windows-x64");
         assert!(compiled.is_some(), "{messages:?}");

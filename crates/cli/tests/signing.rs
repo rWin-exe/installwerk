@@ -110,8 +110,18 @@ fn windows_accepts_the_signatures() {
     let base = PathBuf::from(env::var_os("LOCALAPPDATA").unwrap()).join("Installwerk").join(&test.1);
     let uninstaller = state(&base.join("uninstall.exe"));
     test.run(base.join("uninstall.exe"), &["--silent"]);
+
+    fs::remove_dir_all(test.path("out")).unwrap();
+    let package = test.build(&["--format", "msi"]);
+    let signed = state(&package);
+    // The signature is inside of the package, and Windows can still read it.
+    for what in ["/i", "/x"] {
+        test.run("msiexec", &[what, package.to_str().unwrap(), "/qn"]);
+        let program = Path::new("C:\\Program Files\\Signed\\notes.cmd");
+        assert_eq!(program.is_file(), what == "/i", "{what}");
+    }
     shell(&format!("Remove-Item Cert:\\CurrentUser\\My\\{print}"));
-    for state in [installer, uninstaller] {
+    for state in [installer, uninstaller, signed] {
         assert_eq!(state.trim(), "UnknownError CN=Installwerk Test");
     }
 }
@@ -147,6 +157,9 @@ fn signatures_for_windows_are_valid_on_linux() {
     let script = "osslsigncode sign -certs cert.pem -key key.pem -h sha256 -in \"$1\" -out \"$1.new\" \
                   && mv \"$1.new\" \"$1\"\n";
     fs::write(test.path("sign.sh"), script).unwrap();
-    let setup = test.build(&["--target", "windows-x64"]);
-    test.run("osslsigncode", &["verify", "-CAfile", "cert.pem", "-in", setup.to_str().unwrap()]);
+    for format in ["installer", "msi"] {
+        let file = test.build(&["--target", "windows-x64", "--format", format]);
+        test.run("osslsigncode", &["verify", "-CAfile", "cert.pem", "-in", file.to_str().unwrap()]);
+        fs::remove_dir_all(test.path("out")).unwrap();
+    }
 }

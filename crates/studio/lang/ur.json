@@ -600,6 +600,7 @@
  "choose the main program of the app, or one for this entry": "ایپ کا مرکزی پروگرام منتخب کریں، یا اس اندراج کے لیے الگ پروگرام",
  "commands with `moment = \"before\"` are left out of them": "`moment = \"before\"` والی کمانڈز ان میں شامل نہیں کی جاتیں",
  "common are /quiet, /silent or /S": "عام طور پر /quiet، /silent یا /S استعمال ہوتے ہیں",
+ "companies distribute it while nobody is logged in, so let your program set them when it starts": "کمپنیاں اسے اس وقت تقسیم کرتی ہیں جب کوئی لاگ اِن نہیں ہوتا، اس لیے آپ کا پروگرام شروع ہوتے وقت انہیں خود مقرر کرے",
  "data of programs": "پروگراموں کا ڈیٹا",
  "describe other software in a section [[software]]": "دیگر سافٹ ویئر کی وضاحت [[software]] سیکشن میں کریں",
  "desktop": "ڈیسک ٹاپ",
@@ -780,5 +781,6 @@
  "{} needs something to install on {}": "{} کو {} کے لیے انسٹال کرنے کی کوئی چیز درکار ہے",
  "{} needs the installer for {}": "{} کو {} کے لیے انسٹالر درکار ہے",
  "{} needs the portable archive for {}": "{} کو {} کے لیے پورٹیبل آرکائیو درکار ہے",
+ "{} values in the registry only reach the person who installs the MSI package": "رجسٹری کی وہ قدریں جو صرف MSI پیکج انسٹال کرنے والے کو ملتی ہیں: {}",
  "{} was changed while it was being read": "پڑھنے کے دوران {} میں تبدیلی آ گئی"
 }

@@ -600,6 +600,7 @@
  "choose the main program of the app, or one for this entry": "skiltyje „Programa“ pasirinkite pagrindinę programą arba programą šiam įrašui",
  "commands with `moment = \"before\"` are left out of them": "komandos su `moment = \"before\"` į juos neįtraukiamos",
  "common are /quiet, /silent or /S": "dažniausiai naudojami /quiet, /silent arba /S",
+ "companies distribute it while nobody is logged in, so let your program set them when it starts": "įmonės jį platina, kai niekas nėra prisijungęs, todėl leiskite savo programai jas nustatyti paleidžiant",
  "data of programs": "programų duomenys",
  "describe other software in a section [[software]]": "kitą programinę įrangą aprašykite skyriuje [[software]]",
  "desktop": "darbalaukis",
@@ -780,5 +781,6 @@
  "{} needs something to install on {}": "{} reikia ko nors, ką būtų galima įdiegti sistemoje {}",
  "{} needs the installer for {}": "{} reikia diegimo programos, skirtos {}",
  "{} needs the portable archive for {}": "{} reikia nešiojamojo archyvo, skirto {}",
+ "{} values in the registry only reach the person who installs the MSI package": "registro reikšmės, kurias gauna tik MSI paketą diegiantis asmuo: {}",
  "{} was changed while it was being read": "{} pasikeitė skaitymo metu"
 }

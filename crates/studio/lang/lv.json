@@ -600,6 +600,7 @@
  "choose the main program of the app, or one for this entry": "sadaļā „Programma” izvēlieties galveno programmu vai norādiet programmu šim ierakstam",
  "commands with `moment = \"before\"` are left out of them": "komandas ar `moment = \"before\"` tajās netiek iekļautas",
  "common are /quiet, /silent or /S": "parasti izmanto /quiet, /silent vai /S",
+ "companies distribute it while nobody is logged in, so let your program set them when it starts": "uzņēmumi to izplata, kad neviens nav pieteicies, tāpēc ļaujiet savai programmai tās iestatīt palaišanas brīdī",
  "data of programs": "programmu dati",
  "describe other software in a section [[software]]": "aprakstiet citu programmatūru sadaļā [[software]]",
  "desktop": "darbvirsma",
@@ -780,5 +781,6 @@
  "{} needs something to install on {}": "{} vajag kaut ko instalējamu sistēmā {}",
  "{} needs the installer for {}": "{} vajag instalētāju sistēmai {}",
  "{} needs the portable archive for {}": "{} vajag pārnēsājamu arhīvu sistēmai {}",
+ "{} values in the registry only reach the person who installs the MSI package": "reģistra vērtības, kuras saņem tikai tas, kurš instalē MSI pakotni (skaits: {})",
  "{} was changed while it was being read": "{} mainījās lasīšanas laikā"
 }

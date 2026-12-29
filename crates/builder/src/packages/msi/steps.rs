@@ -3,6 +3,7 @@
 use super::{
     Package,
     database::row,
+    system,
     text::{APP, APP_TEXT, literal},
 };
 use crate::{diagnostic::say, packages::version};
@@ -17,9 +18,12 @@ use std::collections::BTreeSet;
 const OLDER: &str = "OLDVERSION";
 const SAME: &str = "SAMEVERSION";
 const NEWER: &str = "NEWVERSION";
-/// The folder of the installed version, and whether the program came with an installer.
+/// The folder of the installed version, and how it is written in texts.
 const FOLDER: &str = "OLDFOLDER";
+const FOLDER_TEXT: &str = "OLDFOLDERTEXT";
+/// Whether the program came with an installer, and its folder in this case.
 const SETUP: &str = "OLDSETUP";
+const SETUP_FOLDER: &str = "OLDSETUPFOLDER";
 const BUILD: &str = "WINDOWSBUILD";
 
 /// Kinds of actions: a command line that begins in a folder, or a new value for a property.
@@ -74,6 +78,7 @@ const STEPS: [(&str, i32, &str); 34] = [
 ];
 
 /// The free numbers between the steps of Windows.
+const FOLDERS: std::ops::Range<i32> = 51..99;
 const REMOVED: std::ops::Range<i32> = 1601..1799;
 const BEFORE: std::ops::Range<i32> = 3701..3999;
 const AFTER: std::ops::Range<i32> = 6401..6599;
@@ -179,6 +184,7 @@ impl Package<'_> {
         let id = literal(&self.manifest.app.id);
         let list = format!("Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\{id}");
         self.search(SETUP, &list, "UninstallString");
+        self.search(SETUP_FOLDER, &list, "InstallLocation");
         let system = self.root("System64Folder");
         let target = format!("\"[CommonFiles64Folder]Installwerk\\{id}\\uninstall.exe\" --silent");
         let condition = format!("{SETUP} AND NOT Installed");
@@ -208,7 +214,8 @@ impl Package<'_> {
             );
             add(format!("{BUILD} >= {build}"), &literal(&text).replace('\u{1}', &format!("[{BUILD}]")));
         }
-        // What was filled into a file cannot change any more, so these folders have to be the usual ones.
+        // What was filled into a file cannot change any more, so these folders have to be the usual ones. Otherwise the
+        // program would not find itself. The installation folder is known already.
         let mentions = |names: &[&str]| names.iter().any(|name| mentioned.contains(*name));
         let mut usual = Vec::new();
         if mentions(&["app", "programs", "bin"]) {
@@ -218,7 +225,7 @@ impl Package<'_> {
             usual.push("CommonAppDataFolder = \"C:\\ProgramData\\\"".to_owned());
         }
         if mentions(&["app"]) {
-            usual.push(format!("(NOT {APP} OR {APP} ~= \"{folder}\" OR {APP} ~= \"{folder}\\\")"));
+            usual.push(format!("{APP} ~= \"{folder}\" OR {APP} ~= \"{folder}\\\""));
         }
         for condition in usual {
             add(condition, &literal(language.get(Msg::ErrorFolder)));
@@ -230,22 +237,30 @@ impl Package<'_> {
         Ok(())
     }
 
-    /// The installation folder: the one that somebody has chosen, the one of the installed version, or the usual one.
+    /// The installation folder: the one that somebody has chosen, the one of the installed version, where the settings
+    /// are, or the usual one.
     fn add_folder(&mut self) -> Result<()> {
         let usual = self.template(&self.manifest.install.machine_folder)?.path();
-        self.search(FOLDER, &self.own_key(), "Folder");
+        self.search(FOLDER, &self.own_key(), system::FOLDER);
+        self.search(FOLDER_TEXT, &self.own_key(), system::FOLDER_TEXT);
         self.public.push(APP_TEXT.into());
-        for (i, (name, property, value, condition)) in [
+        for ((name, property, value, condition), number) in [
             ("KeepFolder", APP, format!("[{FOLDER}]"), format!("{FOLDER} AND NOT {APP}")),
+            (
+                "KeepFolderText",
+                APP_TEXT,
+                format!("[{FOLDER_TEXT}]"),
+                format!("{FOLDER_TEXT} AND {APP} ~= {FOLDER}"),
+            ),
+            ("KeepSetupFolder", APP, format!("[{SETUP_FOLDER}]"), format!("{SETUP_FOLDER} AND NOT {APP}")),
             ("UsualFolder", APP, usual, format!("NOT {APP}")),
             ("FolderText", APP_TEXT, format!("[{APP}]"), format!("NOT {APP_TEXT} AND NOT ({APP} >> \"\\\")")),
             // Without the dot, the backslash at the end would protect quotation marks.
             ("FolderTextWithDot", APP_TEXT, format!("[{APP}]."), format!("NOT {APP_TEXT}")),
         ]
         .into_iter()
-        .enumerate()
+        .zip(FOLDERS)
         {
-            let number = 110 + i as i32;
             self.step(name, PROPERTY, property, &value, &condition, number);
             self.database.add("InstallUISequence", row![name, condition, number]);
         }

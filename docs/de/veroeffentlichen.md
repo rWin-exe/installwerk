@@ -203,7 +203,8 @@ Adresse mit `feed`.
 ### Aus dem eigenen Programm fragen
 
 Der Deinstaller übernimmt die Aktualisierungen, weil er immer da ist. Sein Ort steht als `{updater}` zur Verfügung,
-zum Beispiel in einer kleinen Datei neben deinem Programm:
+zum Beispiel in einer kleinen Datei neben deinem Programm. In Paketen gibt es kein solches Programm, denn sie werden
+vom System oder von der Firma aktualisiert. Dort bleibt `{updater}` unverändert in der Datei stehen:
 
 ```toml
 [[files]]

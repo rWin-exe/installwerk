@@ -600,6 +600,7 @@
  "choose the main program of the app, or one for this entry": "valige jaotises „Programm“ põhiprogramm või selle kirje jaoks eraldi programm",
  "commands with `moment = \"before\"` are left out of them": "käsud, millel on `moment = \"before\"`, jäetakse neist välja",
  "common are /quiet, /silent or /S": "tavalised on /quiet, /silent või /S",
+ "companies distribute it while nobody is logged in, so let your program set them when it starts": "ettevõtted levitavad seda siis, kui keegi pole sisse logitud, seega laske oma programmil need käivitumisel määrata",
  "data of programs": "programmide andmed",
  "describe other software in a section [[software]]": "kirjeldage muu tarkvara jaotises [[software]]",
  "desktop": "töölaud",
@@ -780,5 +781,6 @@
  "{} needs something to install on {}": "{} vajab süsteemile {} midagi paigaldatavat",
  "{} needs the installer for {}": "{} vajab süsteemi {} paigaldusprogrammi",
  "{} needs the portable archive for {}": "{} vajab süsteemi {} porditavat arhiivi",
+ "{} values in the registry only reach the person who installs the MSI package": "registriväärtuste arv, mis jõuavad ainult MSI-paketi paigaldajani: {}",
  "{} was changed while it was being read": "{} muutus lugemise ajal"
 }

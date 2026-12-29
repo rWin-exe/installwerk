@@ -174,7 +174,11 @@ impl Workshop {
     }
 
     fn build(&self, version: &str, format: &str, more: &str) -> PathBuf {
-        self.write("installwerk.toml", &format!("{}\n{more}", PROJECT.replace("VERSION", version)));
+        self.build_from(&format!("{}\n{more}", PROJECT.replace("VERSION", version)), version, format)
+    }
+
+    fn build_from(&self, project: &str, version: &str, format: &str) -> PathBuf {
+        self.write("installwerk.toml", project);
         let mut command = Command::new(env!("CARGO_BIN_EXE_installwerk"));
         command.args(["build", "--fast", "--format", format]).current_dir(self.dir.path());
         let out = command.output().unwrap();
@@ -203,6 +207,16 @@ impl Workshop {
         }
         println!("{}", common::log_of_windows_installer(&self.dir.path().join("msi.log")));
         panic!("msiexec /{what}: {found} instead of {code}");
+    }
+
+    /// A part of the registry with all letters, some of which other commands cannot show.
+    fn export(&self, key: &str) -> String {
+        let file = self.dir.path().join("export.reg");
+        let out = Command::new("reg").args(["export", key]).arg(&file).arg("/y").output().unwrap();
+        assert!(out.status.success(), "{out:?}");
+        let bytes = fs::read(file).unwrap();
+        let units: Vec<u16> = bytes.as_chunks().0.iter().map(|c| u16::from_le_bytes(*c)).collect();
+        String::from_utf16_lossy(&units)
     }
 
     /// Nothing is left but the settings, which belong to the user.
@@ -394,7 +408,8 @@ fn choices_stay_for_the_next_version() {
     let Some(w) = Workshop::new() else { return };
     let (first, second) = (w.build("1.0", "msi", ""), w.build("2.0", "msi", ""));
     let folder = "C:\\Program Files\\Another folder\\Notes";
-    w.expect(0, "i", &first, &format!("INSTALLDIR=\"{folder}\" ADDLOCAL=Main,more"));
+    // Many people write a backslash at the end.
+    w.expect(0, "i", &first, &format!("INSTALLDIR=\"{folder}\\\" ADDLOCAL=Main,more"));
     let usual = ["bin\\tool.cmd", "filled.ini", "note.cmd", "settings.ini"];
     assert_eq!(files(folder).into_iter().collect::<Vec<_>>(), usual);
     let state = state();
@@ -446,7 +461,7 @@ fn a_failure_undoes_everything() {
     w.expect_clean(PROGRAM);
 }
 
-/// Companies may have distributed the installer before.
+/// Companies may have distributed the installer before, or people may have chosen another folder themselves.
 #[test]
 fn packages_replace_the_installer() {
     let Some(w) = Workshop::new() else { return };
@@ -457,24 +472,74 @@ fn packages_replace_the_installer() {
     let setup = w.build("0.9", "installer", "");
     fs::remove_file(w.dir.path().join("dist/old.txt")).unwrap();
     let package = w.build("1.0", "msi", "");
-    assert!(Command::new(&setup).arg("--silent").status().unwrap().success());
-    fs::write(format!("{PROGRAM}\\settings.ini"), "a=3").unwrap();
-    assert!(shows(&state(), &["Common Files\\Installwerk\\installwerk-msi-test\\record.json"]));
+    let folder = "C:\\Program Files\\Another folder\\Notes";
+    let status = Command::new(&setup).args(["--silent", "--folder", folder]).status().unwrap();
+    assert!(status.success());
+    fs::write(format!("{folder}\\settings.ini"), "a=3").unwrap();
+    let record = ["Common Files\\Installwerk\\installwerk-msi-test\\record.json"];
+    assert!(shows(&state(), &record));
 
     w.expect(0, "i", &package, "");
     if !is_imitation() {
-        let state = state();
-        assert!(
-            !shows(&state, &["Common Files\\Installwerk\\installwerk-msi-test\\record.json"]),
-            "{state:#?}"
-        );
+        assert!(!shows(&state(), &record), "{:#?}", state());
         assert_eq!(listed(), ["1.0.0"]);
-        assert!(!files(PROGRAM).contains("old.txt") && files(PROGRAM).contains("note.cmd"));
+        assert!(!files(folder).contains("old.txt") && files(folder).contains("note.cmd"));
     }
-    assert_eq!(fs::read_to_string(format!("{PROGRAM}\\settings.ini")).unwrap(), "a=3");
+    // The program finds its settings, because it is where it was before.
+    assert!(!Path::new(PROGRAM).exists());
+    assert_eq!(fs::read_to_string(format!("{folder}\\settings.ini")).unwrap(), "a=3");
+    w.expect(0, "x", &package, "");
+    told();
+    w.expect_clean(folder);
+    fs::remove_dir("C:\\Program Files\\Another folder").unwrap();
+}
+
+/// Paths are filled into files while building, so they have to be right.
+#[test]
+fn files_with_paths_need_the_usual_folder() {
+    let Some(w) = Workshop::new() else { return };
+    w.write("paths.txt", "{app}|{data}");
+    let package = w.build("1.0", "msi", "[[files]]\nfrom = \"paths.txt\"\nfill = true\n");
+    let code = w.msiexec("i", &package, "INSTALLDIR=\"C:\\Program Files\\Another folder\"");
+    assert!(code == 1603 || is_imitation() && code != 0, "{code}");
+    w.expect(0, "i", &package, &format!("INSTALLDIR=\"{PROGRAM}\\\""));
+    let paths = fs::read_to_string(format!("{PROGRAM}\\paths.txt")).unwrap();
+    assert_eq!(paths, format!("{PROGRAM}|C:\\ProgramData"));
     w.expect(0, "x", &package, "");
     told();
     w.expect_clean(PROGRAM);
+}
+
+/// All names are in one table, and Windows has to know what kind of letters they have.
+#[test]
+fn names_in_every_script_arrive() {
+    let Some(w) = Workshop::new() else { return };
+    let name = "Заметки メモ – ü";
+    let project = format!(
+        "[app]\nid = \"{ID}\"\nname = \"{name}\"\nversion = \"1.0\"\npublisher = \"Компания\"\n\
+         description = \"مفكرة 📝\"\nmain = \"note.cmd\"\n\
+         [install]\nscope = \"machine\"\n\
+         [[files]]\nfrom = \"dist/note.cmd\"\n[[files]]\nfrom = \"letters\"\nto = \"{{app}}/メモ\"\n\
+         [[registry]]\nkey = \"Software/Installwerk MSI Test\"\nname = \"名前\"\nvalue = \"日本語 {{app}}\"\n\
+         [build]\ntargets = [\"windows-x64\"]\n"
+    );
+    w.write("letters/заметка ä.txt", "text");
+    let package = w.build_from(&project, "1.0", "msi");
+    w.expect(0, "i", &package, "");
+    let folder = format!("C:\\Program Files\\{name}");
+    let expected = ["note.cmd", "メモ\\заметка ä.txt"];
+    assert_eq!(files(&folder).into_iter().collect::<Vec<_>>(), expected);
+    assert!(w.export(LIST).contains(&format!("\"DisplayName\"=\"{name}\"")));
+    let value = format!("\"名前\"=\"日本語 C:\\\\Program Files\\\\{name}\"");
+    let values = w.export("HKLM\\Software\\Installwerk MSI Test");
+    assert!(values.contains(&value), "{value} is missing in {values}");
+    if !is_imitation() {
+        assert!(shows(&state(), &["Start Menu", &format!("{name}.lnk")]), "{:#?}", state());
+        assert!(w.export(LIST).contains("\"Comments\"=\"مفكرة 📝\""));
+    }
+    w.expect(0, "x", &package, "");
+    assert!(!Path::new(&folder).exists());
+    w.expect_state(&w.before);
 }
 
 /// The rules of Microsoft for packages, checked by its own database with the tool of WiX.

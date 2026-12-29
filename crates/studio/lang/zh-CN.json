@@ -600,6 +600,7 @@
  "choose the main program of the app, or one for this entry": "请选择主程序，或单独为此条目选择一个程序",
  "commands with `moment = \"before\"` are left out of them": "这类软件包会略过带 `moment = \"before\"` 的命令",
  "common are /quiet, /silent or /S": "常见的有 /quiet、/silent 或 /S",
+ "companies distribute it while nobody is logged in, so let your program set them when it starts": "企业在无人登录时分发软件包，因此请让您的程序在启动时自行设置这些值",
  "data of programs": "程序数据",
  "describe other software in a section [[software]]": "请在 [[software]] 节中描述其他软件",
  "desktop": "桌面",
@@ -780,5 +781,6 @@
  "{} needs something to install on {}": "{} 需要可在 {} 上安装的内容",
  "{} needs the installer for {}": "{} 需要 {} 版安装程序",
  "{} needs the portable archive for {}": "{} 需要 {} 版便携压缩包",
+ "{} values in the registry only reach the person who installs the MSI package": "{} 个注册表值只对安装 MSI 软件包的人生效",
  "{} was changed while it was being read": "{} 在读取过程中被修改了"
 }

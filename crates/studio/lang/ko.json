@@ -600,6 +600,7 @@
  "choose the main program of the app, or one for this entry": "앱의 주 프로그램을 선택하거나, 이 항목에 쓸 프로그램을 선택하세요",
  "commands with `moment = \"before\"` are left out of them": "`moment = \"before\"`인 명령은 제외됩니다",
  "common are /quiet, /silent or /S": "보통 /quiet, /silent 또는 /S를 씁니다",
+ "companies distribute it while nobody is logged in, so let your program set them when it starts": "회사는 아무도 로그인하지 않은 상태에서 배포하므로, 프로그램이 시작될 때 직접 설정하게 하세요",
  "data of programs": "프로그램 데이터",
  "describe other software in a section [[software]]": "다른 소프트웨어는 [[software]] 섹션에 기술하세요",
  "desktop": "바탕 화면",
@@ -780,5 +781,6 @@
  "{} needs something to install on {}": "{}에는 {}용으로 설치할 항목이 필요합니다",
  "{} needs the installer for {}": "{}에는 {}용 설치 프로그램이 필요합니다",
  "{} needs the portable archive for {}": "{}에는 {}용 포터블 아카이브가 필요합니다",
+ "{} values in the registry only reach the person who installs the MSI package": "레지스트리 값 {}개는 MSI 패키지를 설치하는 사람에게만 적용됩니다",
  "{} was changed while it was being read": "{}을(를) 읽는 동안 내용이 변경되었습니다"
 }

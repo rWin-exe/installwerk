@@ -600,6 +600,7 @@
  "choose the main program of the app, or one for this entry": "請選擇應用程式的主程式，或為此項目指定一個",
  "commands with `moment = \"before\"` are left out of them": "設定 `moment = \"before\"` 的指令不會包含在其中",
  "common are /quiet, /silent or /S": "常見的是 /quiet、/silent 或 /S",
+ "companies distribute it while nobody is logged in, so let your program set them when it starts": "企業會在無人登入時散佈套件，因此請讓您的程式在啟動時自行設定這些值",
  "data of programs": "程式資料",
  "describe other software in a section [[software]]": "請在 [[software]] 區段中描述其他軟體",
  "desktop": "桌面",
@@ -780,5 +781,6 @@
  "{} needs something to install on {}": "{} 需要可在 {} 上安裝的內容",
  "{} needs the installer for {}": "{} 需要 {} 版的安裝程式",
  "{} needs the portable archive for {}": "{} 需要 {} 版的可攜式壓縮檔",
+ "{} values in the registry only reach the person who installs the MSI package": "{} 個登錄檔值只對安裝 MSI 套件的人生效",
  "{} was changed while it was being read": "{} 在讀取期間遭到變更"
 }

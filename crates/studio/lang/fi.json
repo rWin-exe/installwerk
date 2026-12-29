@@ -600,6 +600,7 @@
  "choose the main program of the app, or one for this entry": "valitse pääohjelma kohdassa ”Ohjelma” tai ohjelma tätä merkintää varten",
  "commands with `moment = \"before\"` are left out of them": "niistä jätetään pois komennot, joissa on `moment = \"before\"`",
  "common are /quiet, /silent or /S": "tavallisia ovat /quiet, /silent tai /S",
+ "companies distribute it while nobody is logged in, so let your program set them when it starts": "yritykset jakavat sen, kun kukaan ei ole kirjautuneena, joten anna ohjelmasi asettaa ne käynnistyessään",
  "data of programs": "ohjelmien tiedot",
  "describe other software in a section [[software]]": "kuvaa muut ohjelmistot osiossa [[software]]",
  "desktop": "työpöytä",
@@ -780,5 +781,6 @@
  "{} needs something to install on {}": "{} tarvitsee jotain asennettavaa järjestelmälle {}",
  "{} needs the installer for {}": "{} tarvitsee asennusohjelman järjestelmälle {}",
  "{} needs the portable archive for {}": "{} tarvitsee siirrettävän arkiston järjestelmälle {}",
+ "{} values in the registry only reach the person who installs the MSI package": "rekisteriarvoja, jotka saa vain MSI-paketin asentaja: {}",
  "{} was changed while it was being read": "kohdetta {} muutettiin lukemisen aikana"
 }

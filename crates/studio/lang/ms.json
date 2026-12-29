@@ -600,6 +600,7 @@
  "choose the main program of the app, or one for this entry": "pilih program utama aplikasi, atau satu untuk entri ini",
  "commands with `moment = \"before\"` are left out of them": "perintah dengan `moment = \"before\"` dikecualikan daripadanya",
  "common are /quiet, /silent or /S": "yang lazim ialah /quiet, /silent atau /S",
+ "companies distribute it while nobody is logged in, so let your program set them when it starts": "syarikat mengedarkannya semasa tiada sesiapa log masuk, jadi biarkan program anda menetapkannya semasa dimulakan",
  "data of programs": "data program",
  "describe other software in a section [[software]]": "huraikan perisian lain dalam bahagian [[software]]",
  "desktop": "desktop",
@@ -780,5 +781,6 @@
  "{} needs something to install on {}": "{} memerlukan sesuatu untuk dipasang pada {}",
  "{} needs the installer for {}": "{} memerlukan pemasang untuk {}",
  "{} needs the portable archive for {}": "{} memerlukan arkib mudah alih untuk {}",
+ "{} values in the registry only reach the person who installs the MSI package": "{} nilai dalam Registry hanya sampai kepada orang yang memasang pakej MSI",
  "{} was changed while it was being read": "{} telah diubah semasa dibaca"
 }

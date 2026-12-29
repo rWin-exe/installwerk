@@ -600,6 +600,7 @@
  "choose the main program of the app, or one for this entry": "alege programul principal al aplicației sau unul pentru această intrare",
  "commands with `moment = \"before\"` are left out of them": "comenzile cu `moment = \"before\"` sunt omise din ele",
  "common are /quiet, /silent or /S": "uzuale sunt /quiet, /silent sau /S",
+ "companies distribute it while nobody is logged in, so let your program set them when it starts": "firmele îl distribuie când nimeni nu este conectat, așa că lasă programul tău să le stabilească la pornire",
  "data of programs": "datele programelor",
  "describe other software in a section [[software]]": "descrie alt software într-o secțiune [[software]]",
  "desktop": "desktop",
@@ -780,5 +781,6 @@
  "{} needs something to install on {}": "{} are nevoie de ceva de instalat pe {}",
  "{} needs the installer for {}": "{} are nevoie de programul de instalare pentru {}",
  "{} needs the portable archive for {}": "{} are nevoie de arhiva portabilă pentru {}",
+ "{} values in the registry only reach the person who installs the MSI package": "valori din registry care ajung doar la persoana care instalează pachetul MSI: {}",
  "{} was changed while it was being read": "{} s-a modificat în timp ce era citit"
 }

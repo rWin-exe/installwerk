@@ -600,6 +600,7 @@
  "choose the main program of the app, or one for this entry": "অ্যাপের প্রধান প্রোগ্রাম, অথবা এই এন্ট্রির জন্য একটি প্রোগ্রাম বেছে নিন",
  "commands with `moment = \"before\"` are left out of them": "`moment = \"before\"` আছে এমন কমান্ডগুলো এতে বাদ থাকে",
  "common are /quiet, /silent or /S": "সাধারণত ব্যবহৃত হয় /quiet, /silent বা /S",
+ "companies distribute it while nobody is logged in, so let your program set them when it starts": "কেউ লগ ইন না থাকা অবস্থায় প্রতিষ্ঠানগুলো এটি বিতরণ করে, তাই আপনার প্রোগ্রাম চালু হওয়ার সময় নিজেই এগুলো সেট করুক",
  "data of programs": "প্রোগ্রামের ডেটা",
  "describe other software in a section [[software]]": "[[software]] সেকশনে অন্য সফটওয়্যারের বিবরণ দিন",
  "desktop": "ডেস্কটপ",
@@ -780,5 +781,6 @@
  "{} needs something to install on {}": "{}-এর জন্য {}-এ ইনস্টল করার মতো কিছু দরকার",
  "{} needs the installer for {}": "{}-এর জন্য {}-এর ইনস্টলার দরকার",
  "{} needs the portable archive for {}": "{}-এর জন্য {}-এর পোর্টেবল আর্কাইভ দরকার",
+ "{} values in the registry only reach the person who installs the MSI package": "রেজিস্ট্রির {}টি মান শুধু MSI প্যাকেজ যিনি ইনস্টল করেন তাঁর কাছেই পৌঁছায়",
  "{} was changed while it was being read": "পড়ার সময় {} বদলে গেছে"
 }

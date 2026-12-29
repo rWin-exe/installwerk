@@ -600,6 +600,7 @@
  "choose the main program of the app, or one for this entry": "「アプリ」でメインプログラムを選ぶか、この項目のプログラムを指定してください",
  "commands with `moment = \"before\"` are left out of them": "`moment = \"before\"` のコマンドは含まれません",
  "common are /quiet, /silent or /S": "一般的なのは /quiet、/silent、/S です",
+ "companies distribute it while nobody is logged in, so let your program set them when it starts": "企業は誰もサインインしていないときに配布するため、プログラムの起動時に設定するようにしてください",
  "data of programs": "プログラムのデータ",
  "describe other software in a section [[software]]": "その他のソフトウェアは [[software]] セクションに記述してください",
  "desktop": "デスクトップ",
@@ -780,5 +781,6 @@
  "{} needs something to install on {}": "{} には、{} にインストールするものが必要です",
  "{} needs the installer for {}": "{} には {} 用のインストーラーが必要です",
  "{} needs the portable archive for {}": "{} には {} 用のポータブルアーカイブが必要です",
+ "{} values in the registry only reach the person who installs the MSI package": "レジストリの値 {} 件は、MSI パッケージをインストールする人にしか設定されません",
  "{} was changed while it was being read": "{} は読み込み中に変更されました"
 }

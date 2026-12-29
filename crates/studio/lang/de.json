@@ -600,6 +600,7 @@
  "choose the main program of the app, or one for this entry": "wähle beim Programm das Hauptprogramm oder eines für diesen Eintrag",
  "commands with `moment = \"before\"` are left out of them": "Befehle mit `moment = \"before\"` fehlen darin",
  "common are /quiet, /silent or /S": "üblich sind /quiet, /silent oder /S",
+ "companies distribute it while nobody is logged in, so let your program set them when it starts": "Firmen verteilen es, während niemand angemeldet ist. Lass sie deshalb dein Programm beim Start setzen",
  "data of programs": "Daten von Programmen",
  "describe other software in a section [[software]]": "beschreibe andere Software in einem Abschnitt [[software]]",
  "desktop": "Desktop",
@@ -780,5 +781,6 @@
  "{} needs something to install on {}": "{} braucht etwas zum Installieren für {}",
  "{} needs the installer for {}": "{} braucht den Installer für {}",
  "{} needs the portable archive for {}": "{} braucht das portable Archiv für {}",
+ "{} values in the registry only reach the person who installs the MSI package": "{} Werte in der Registry erreichen nur die Person, die das MSI-Paket installiert",
  "{} was changed while it was being read": "{} wurde verändert, während es gelesen wurde"
 }
