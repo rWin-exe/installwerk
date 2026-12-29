@@ -25,18 +25,23 @@ pub struct Place {
 
 impl Place {
     /// Everything in a folder.
-    pub fn whole(path: impl Into<PathBuf>) -> Place {
-        Place { path: path.into(), depth: ALL, contents: true }
+    pub fn whole(path: impl AsRef<Path>) -> Place {
+        Place { path: uniform(path.as_ref()), depth: ALL, contents: true }
     }
 
     /// Only which files and folders there are.
-    pub fn names(path: impl Into<PathBuf>, depth: usize) -> Place {
-        Place { path: path.into(), depth, contents: false }
+    pub fn names(path: impl AsRef<Path>, depth: usize) -> Place {
+        Place { path: uniform(path.as_ref()), depth, contents: false }
     }
 
-    fn exact(path: impl Into<PathBuf>, depth: usize) -> Place {
-        Place { path: path.into(), depth, contents: true }
+    fn exact(path: impl AsRef<Path>, depth: usize) -> Place {
+        Place { path: uniform(path.as_ref()), depth, contents: true }
     }
+}
+
+/// Windows accepts two separators. With only one of them, everything has a single name.
+fn uniform(path: &Path) -> PathBuf {
+    path.components().collect()
 }
 
 /// The places where installers usually leave something. `home` is the personal folder.
@@ -163,7 +168,7 @@ impl State {
 
     /// Everything except for one folder.
     pub fn without(mut self, folder: &Path) -> State {
-        let name = folder.display().to_string();
+        let name = uniform(folder).display().to_string();
         self.0.retain(|other, _| !is_in(other, &name) && *other != name);
         self
     }
@@ -235,7 +240,8 @@ mod tests {
         fs::write(path("new/folder/file"), "").unwrap();
         fs::write(path("new.txt"), "").unwrap();
         let changes = take(dir.path()).since(&before);
-        let names = |list: &[&str]| list.iter().map(|n| path(n).display().to_string()).collect::<Vec<_>>();
+        let name = |name: &&str| uniform(&path(name)).display().to_string();
+        let names = |list: &[&str]| list.iter().map(name).collect::<Vec<_>>();
         assert_eq!(changes.gone, names(&["three"]));
         assert_eq!(changes.changed, names(&["a/two"]));
         assert_eq!(changes.new, names(&["new", "new.txt", "new/folder", "new/folder/file"]));
