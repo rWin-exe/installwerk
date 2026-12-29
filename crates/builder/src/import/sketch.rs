@@ -201,6 +201,14 @@ impl Sketch {
         }
     }
 
+    /// The name of the installer. The version in it becomes a placeholder, so that the next one gets another name.
+    pub fn name_file(&mut self, name: &str) {
+        // A single number could stand for anything.
+        let has_version = self.version.contains(['.', '{']);
+        let name = if has_version { name.replace(&self.version, "{version}") } else { name.to_owned() };
+        self.file_name = Some(if self.targets.len() > 1 { name + "-{arch}" } else { name });
+    }
+
     /// Writes the project file. `source` is the name of the script.
     pub fn finish(mut self, source: &str) -> Imported {
         self.complete();

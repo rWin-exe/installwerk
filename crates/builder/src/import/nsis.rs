@@ -556,8 +556,8 @@ impl Reader<'_> {
         let mut urls = urls.into_iter();
         self.sketch.website = urls.next().unwrap_or_default();
         self.sketch.support = urls.next().unwrap_or_default();
-        if let (Some(name), false) = (&mut self.sketch.file_name, self.sketch.version.is_empty()) {
-            *name = name.replace(&self.sketch.version, "{version}");
+        if let Some(name) = self.sketch.file_name.take() {
+            self.sketch.name_file(&name);
         }
         self.sketch.old = self.listed.get("/key").map(|key| Old { key: key.clone(), args: "/S" });
     }

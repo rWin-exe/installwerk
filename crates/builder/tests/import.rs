@@ -158,6 +158,26 @@ Source: later.txt; DestDir: {app}; Check: IsMonday; Languages: de
 }
 
 #[test]
+fn unusual_names_do_no_harm() {
+    let values = "[Registry]
+Root: HKCU; Subkey: Environment; ValueType: string; ValueName: acme.home; ValueData: {app}
+Root: HKCU; Subkey: Environment; ValueType: string; ValueName: ACME_HOME; ValueData: {app}
+";
+    let get = |version: &str| {
+        let script = inno("OutputBaseFilename=notes-1-setup\nPrivilegesRequired=lowest", values);
+        read(&folder(&[("a.iss", &script.replace("AppVersion=1.0", version))]), "a.iss", &[]).0
+    };
+    let project = get("");
+    assert_eq!((project.app.version.as_str(), project.build.name.as_str()), ("1.0.0", "notes-1-setup"));
+    assert_eq!(project.environment.variables.keys().collect::<Vec<_>>(), ["ACME_HOME"]);
+    assert_eq!(
+        (project.registry[0].key.as_str(), project.registry[0].name.as_str()),
+        ("Environment", "acme.home")
+    );
+    assert_eq!(get("AppVersion=1").build.name, "notes-1-setup");
+}
+
+#[test]
 fn values_from_outside_stay_open() {
     let script = inno(
         "OutputBaseFilename=notes-{#AppVer}",

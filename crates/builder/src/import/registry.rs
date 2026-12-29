@@ -119,6 +119,8 @@ impl Sketch {
 
     /// Some places in the registry have settings of their own.
     pub(super) fn known_places(&mut self) {
+        // Windows allows more than a project can say.
+        let is_plain = |name: &str| name.chars().all(|c| c.is_ascii_alphanumeric() || c == '_');
         for value in std::mem::take(&mut self.registry) {
             let place = value.place();
             if place.contains("\\currentversion\\uninstall") {
@@ -138,7 +140,9 @@ impl Sketch {
                     }
                     None => self.registry.push(value),
                 }
-            } else if place == "environment" || place.ends_with("\\session manager\\environment") {
+            } else if (place == "environment" || place.ends_with("\\session manager\\environment"))
+                && is_plain(&value.name)
+            {
                 if value.name.eq_ignore_ascii_case("path") {
                     self.search_path(&value);
                 } else if !value.name.is_empty() {

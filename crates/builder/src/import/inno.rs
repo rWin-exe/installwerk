@@ -219,9 +219,7 @@ impl Reader<'_> {
         if let Some((name, line)) = self.directive("outputbasefilename")
             && let Ok(name) = self.value(&name, &line)
         {
-            let name = name.replace(&self.sketch.version, "{version}");
-            let is_same = self.sketch.targets.len() == 1;
-            self.sketch.file_name = Some(if is_same { name } else { name + "-{arch}" });
+            self.sketch.name_file(&name);
         }
         for (name, text) in [
             ("password", "Installers of Installwerk cannot be protected by a password."),
