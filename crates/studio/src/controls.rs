@@ -9,7 +9,7 @@ use installwerk_ui::{
     fonts::{bold, regular},
     icons::{self, Icon},
     theme::{RADIUS, palette},
-    widgets::focus_frame,
+    widgets::{describe, focus_frame, group},
 };
 
 pub fn mono(size: f32) -> FontId {
@@ -24,7 +24,7 @@ pub fn icon_button(ui: &mut Ui, icon: Icon, name: &str, enabled: bool) -> Respon
     response.widget_info(|| WidgetInfo::labeled(Role::Button, enabled, name));
     let hover = ui.ctx().animate_bool(response.id, response.hovered() && enabled);
     ui.painter().rect_filled(rect, RADIUS, p.button_hover.gamma_multiply(hover));
-    let color = if enabled { p.muted.lerp_to_gamma(p.text, hover) } else { p.field_line };
+    let color = p.muted.lerp_to_gamma(p.text, hover).gamma_multiply(if enabled { 1.0 } else { 0.4 });
     icons::paint(ui.painter(), icon, Rect::from_center_size(rect.center(), Vec2::splat(18.0)), color);
     focus_frame(ui, &response, rect, RADIUS);
     let response = if enabled { response.on_hover_cursor(CursorIcon::PointingHand) } else { response };
@@ -88,10 +88,10 @@ pub fn alternatives<'a>(
 ) -> Option<&'a str> {
     let width = ui.available_width();
     if segments(ui, items).iter().sum::<f32>() + 6.0 <= width {
-        return segmented(ui, items, current);
+        return segmented(ui, name, items, current);
     }
     let entries: Vec<Entry> = items.iter().map(|(value, name)| Entry::new(*value, *name)).collect();
-    let chosen = select(ui, name, &entries, current, width)?;
+    let chosen = select(ui, name, "", &entries, current, width)?;
     items.iter().map(|(value, _)| *value).find(|value| *value == chosen)
 }
 
@@ -102,7 +102,11 @@ fn segments(ui: &Ui, items: &[(&str, &str)]) -> Vec<f32> {
 }
 
 /// A few alternatives next to each other. Returns the one that was clicked.
-pub fn segmented<'a>(ui: &mut Ui, items: &[(&'a str, &str)], current: &str) -> Option<&'a str> {
+pub fn segmented<'a>(ui: &mut Ui, name: &str, items: &[(&'a str, &str)], current: &str) -> Option<&'a str> {
+    group(ui, Role::RadioGroup, name, |ui| cells(ui, items, current))
+}
+
+fn cells<'a>(ui: &mut Ui, items: &[(&'a str, &str)], current: &str) -> Option<&'a str> {
     let p = palette(ui.ctx());
     let widths = segments(ui, items);
     let (rect, _) = ui.allocate_exact_size(vec2(widths.iter().sum::<f32>() + 6.0, 34.0), Sense::hover());
@@ -129,6 +133,11 @@ pub fn segmented<'a>(ui: &mut Ui, items: &[(&'a str, &str)], current: &str) -> O
         }
     }
     chosen
+}
+
+/// Several [`chip`]s with a common name.
+pub fn chips<R>(ui: &mut Ui, name: &str, add: impl FnOnce(&mut Ui) -> R) -> R {
+    group(ui, Role::Group, name, |ui| flow(ui, add))
 }
 
 /// Something that can be switched on and off, among others of its kind.
@@ -201,8 +210,15 @@ impl Entry {
     }
 }
 
-/// Shows the current choice like a field and opens a list of all of them.
-pub fn select(ui: &mut Ui, name: &str, entries: &[Entry], current: &str, width: f32) -> Option<String> {
+/// Shows the current choice like a field and opens a list of all of them. Screen readers also say what it is `about`.
+pub fn select(
+    ui: &mut Ui,
+    name: &str,
+    about: &str,
+    entries: &[Entry],
+    current: &str,
+    width: f32,
+) -> Option<String> {
     let p = palette(ui.ctx());
     let (rect, response) = ui.allocate_exact_size(vec2(width, 36.0), Sense::click());
     let shown = entries.iter().find(|e| e.value == current).map_or(current, |e| e.name.as_str());
@@ -211,6 +227,7 @@ pub fn select(ui: &mut Ui, name: &str, entries: &[Entry], current: &str, width: 
         info.current_text_value = Some(shown.to_owned());
         info
     });
+    describe(&response, about);
     let open = egui::Popup::is_id_open(ui.ctx(), egui::Popup::default_response_id(&response));
     let line = if open { p.accent } else { p.field_line };
     let painter = ui.painter();
@@ -254,6 +271,7 @@ fn entry_row(ui: &mut Ui, entry: &Entry, selected: bool) -> Response {
     let height = name.size().y + help.as_ref().map_or(0.0, |h| h.size().y + 2.0) + 12.0;
     let (rect, response) = ui.allocate_exact_size(vec2(width, height), Sense::click());
     response.widget_info(|| WidgetInfo::selected(Role::Button, true, selected, &entry.name));
+    describe(&response, &entry.help);
     let fill = if response.hovered() || response.has_focus() {
         p.button_hover
     } else if selected {

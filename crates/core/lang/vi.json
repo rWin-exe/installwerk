@@ -10,6 +10,7 @@
   "retry": "Thử lại",
   "yes": "Có",
   "no": "Không",
+  "language": "Ngôn ngữ",
   "continue": "Tiếp tục",
   "remove": "Gỡ bỏ",
   "repair": "Sửa chữa",
@@ -101,6 +102,7 @@
   "uninstall_done": "Đã gỡ bỏ {name}",
   "uninstall_done_text": "Cảm ơn bạn đã sử dụng {name}.",
   "uninstall_left": "Không thể gỡ bỏ một số mục:",
+  "uninstall_failed": "Không thể gỡ bỏ {name}",
 
   "news_search": "Đang tìm phiên bản mới…",
   "news_latest": "Mọi thứ đã được cập nhật",
@@ -130,5 +132,6 @@
   "error_signature": "Tệp đã tải xuống không phải tệp chính gốc nên đã không được sử dụng.",
   "running_title": "{name} vẫn đang mở",
   "running_text": "Vui lòng lưu công việc và đóng chương trình trước khi tiếp tục.",
+  "running_lost": "Chương trình chưa đóng. Nếu kết thúc ngay bây giờ, công việc chưa lưu sẽ bị mất.",
   "running_close": "Đóng giúp tôi"
 }

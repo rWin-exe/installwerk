@@ -4,12 +4,16 @@ pub use super::unix::*;
 use crate::engine::action::{Action, Setting};
 use anyhow::{Context, Result, ensure};
 use installwerk_core::{
+    freedesktop::shell_quote,
     manifest::{Data, Place, Requirements, Scope},
     record::Item,
     text::escape_xml,
     version,
 };
-use std::path::{Path, PathBuf};
+use std::{
+    ffi::OsString,
+    path::{Path, PathBuf},
+};
 
 pub fn folder(name: &str, scope: Scope) -> Option<PathBuf> {
     let user = scope == Scope::User;
@@ -30,15 +34,9 @@ pub fn state_folder(scope: Scope) -> PathBuf {
     folder("data", scope).expect("known folder").join("Installwerk")
 }
 
-/// Languages the user prefers, the best one first.
-pub fn languages() -> Vec<String> {
-    let output =
-        std::process::Command::new("/usr/bin/defaults").args(["read", "-g", "AppleLanguages"]).output();
-    let text = output.map(|o| String::from_utf8_lossy(&o.stdout).into_owned()).unwrap_or_default();
-    text.lines()
-        .map(|l| l.trim().trim_matches([',', '"']).to_owned())
-        .filter(|l| !l.is_empty() && !l.starts_with(['(', ')']))
-        .collect()
+/// There is always a window here.
+pub fn open_terminal(_: &Path, _: &[OsString], _: &str) -> bool {
+    false
 }
 
 /// Opens a file or web address with the program the user has chosen for it.
@@ -133,7 +131,7 @@ pub fn integrate(setting: &Setting, _: &mut dyn FnMut(&Data) -> Result<Vec<u8>>)
         }
     }
 
-    let profile = home().join(".zprofile");
+    let profiles = profiles(".zprofile");
     let commands: Vec<_> = m.terminal.iter().filter(|t| setting.allows(&t.when)).collect();
     if !commands.is_empty() {
         let bin = folder("bin", setting.choices.scope).expect("known folder");
@@ -141,16 +139,15 @@ pub fn integrate(setting: &Setting, _: &mut dyn FnMut(&Data) -> Result<Vec<u8>>)
             let target = setting.folders.resolve(&command.target)?;
             actions.push(Action::Link { path: bin.join(&command.name), target });
         }
-        let known = std::env::var_os("PATH").is_some_and(|p| std::env::split_paths(&p).any(|p| p == bin));
-        if !everyone && !known {
-            let text = "export PATH=\"$HOME/.local/bin:$PATH\"".to_owned();
-            actions.push(Action::Line { file: profile.clone(), text });
+        if !everyone {
+            actions.extend(search_path(&bin, &profiles));
         }
     }
+    let shared = [PathBuf::from("/etc/zprofile")];
     for v in m.variables.iter().filter(|v| setting.allows(&v.when)) {
-        let text = format!("export {}='{}'", v.name, setting.folders.fill(&v.value)?.replace('\'', "'\\''"));
-        let file = if everyone { "/etc/zprofile".into() } else { profile.clone() };
-        actions.push(Action::Line { file, text });
+        let text = format!("export {}={}", v.name, shell_quote(&setting.folders.fill(&v.value)?));
+        let files = if everyone { &shared[..] } else { &profiles };
+        actions.extend(files.iter().map(|file| Action::Line { file: file.clone(), text: text.clone() }));
     }
     for s in m.services.iter().filter(|s| setting.allows(&s.when)) {
         let mut command = vec![setting.folders.resolve(&s.target)?.to_string_lossy().into_owned()];
@@ -212,9 +209,7 @@ fn domain(everyone: bool) -> String {
 }
 
 fn launchctl(args: &[&str]) -> Result<bool> {
-    let output =
-        std::process::Command::new("/bin/launchctl").args(args).output().context("cannot use launchd")?;
-    Ok(output.status.success())
+    succeeds("/bin/launchctl", args)
 }
 
 impl Service {
@@ -234,11 +229,24 @@ pub fn restore_service(name: &str, everyone: bool, _: &str) -> Result<()> {
     start_service(name, everyone)
 }
 
+/// Whether launchd knows the service. It may still wait until somebody needs it.
 pub fn is_service_running(name: &str, everyone: bool) -> bool {
     launchctl(&["print", &format!("{}/{name}", domain(everyone))]).unwrap_or(false)
 }
 
+/// Whether the program of the service runs.
+pub fn is_service_awake(name: &str, everyone: bool) -> bool {
+    let place = format!("{}/{name}", domain(everyone));
+    let output = std::process::Command::new("/bin/launchctl").args(["print", &place]).output();
+    output.is_ok_and(|o| String::from_utf8_lossy(&o.stdout).contains("state = running"))
+}
+
 pub fn start_service(name: &str, everyone: bool) -> Result<()> {
+    if is_service_running(name, everyone) {
+        let started = launchctl(&["kickstart", &format!("{}/{name}", domain(everyone))])?;
+        ensure!(started, "the service does not start");
+        return Ok(());
+    }
     let file = service_file(name, everyone);
     ensure!(
         launchctl(&["bootstrap", &domain(everyone), &file.to_string_lossy()])?,

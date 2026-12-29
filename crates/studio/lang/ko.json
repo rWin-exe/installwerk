@@ -156,7 +156,7 @@
  "Compression": "압축",
  "Contact": "연락처",
  "Continue even if the command fails. Otherwise a failure undoes the installation.": "명령이 실패해도 계속합니다. 그렇지 않으면 실패 시 설치를 되돌립니다.",
- "Continue with an installwerk.toml.": "installwerk.toml 파일로 작업을 이어 갑니다.",
+ "An installwerk.toml, or a script of Inno Setup or NSIS.": "installwerk.toml 파일, 또는 Inno Setup이나 NSIS 스크립트.",
  "Copyright": "저작권",
  "Copyright notice, for example `© 2026 Example Ltd`.": "저작권 표시입니다. 예: `© 2026 Example Ltd`.",
  "Create a key": "키 만들기",

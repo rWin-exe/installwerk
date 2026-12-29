@@ -10,6 +10,7 @@
   "retry": "Try again",
   "yes": "Yes",
   "no": "No",
+  "language": "Language",
   "continue": "Continue",
   "remove": "Remove",
   "repair": "Repair",
@@ -101,6 +102,7 @@
   "uninstall_done": "{name} has been removed",
   "uninstall_done_text": "Thank you for having used {name}.",
   "uninstall_left": "Some items could not be removed:",
+  "uninstall_failed": "{name} could not be removed",
 
   "news_search": "Looking for a new version…",
   "news_latest": "Everything is up to date",
@@ -130,5 +132,6 @@
   "error_signature": "The downloaded file is not genuine and was not used.",
   "running_title": "{name} is still open",
   "running_text": "Please save your work and close the program before you continue.",
+  "running_lost": "The program did not close. If it is ended now, unsaved work is lost.",
   "running_close": "Close it for me"
 }

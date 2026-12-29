@@ -10,6 +10,7 @@
   "retry": "Reintentar",
   "yes": "Sí",
   "no": "No",
+  "language": "Idioma",
   "continue": "Continuar",
   "remove": "Quitar",
   "repair": "Reparar",
@@ -101,6 +102,7 @@
   "uninstall_done": "{name} se ha quitado",
   "uninstall_done_text": "Gracias por haber usado {name}.",
   "uninstall_left": "No se pudieron quitar algunos elementos:",
+  "uninstall_failed": "No se pudo quitar {name}",
 
   "news_search": "Buscando una versión nueva…",
   "news_latest": "Todo está actualizado",
@@ -130,5 +132,6 @@
   "error_signature": "El archivo descargado no es auténtico y no se ha usado.",
   "running_title": "{name} sigue abierto",
   "running_text": "Guarda tu trabajo y cierra el programa antes de continuar.",
+  "running_lost": "El programa no se ha cerrado. Si se finaliza ahora, se perderá el trabajo sin guardar.",
   "running_close": "Cerrarlo por mí"
 }

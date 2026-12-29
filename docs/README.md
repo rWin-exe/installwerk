@@ -1,6 +1,7 @@
 # Installwerk documentation
 
 - **[Your first installer](guide.md)** – step by step, with the Studio or with a text editor
+- **[Moving from Inno Setup or NSIS](moving.md)** – turn an existing script into a project
 - **[Recipes](recipes.md)** – how to do common things, ready to be copied
 - **[Publishing](publishing.md)** – forms, signatures, package managers and updates
 - **[FreeBSD](freebsd.md)** – what is different there
@@ -11,6 +12,7 @@
 ## Deutsch
 
 - **[Dein erster Installer](de/anleitung.md)** – Schritt für Schritt, mit dem Studio oder einem Texteditor
+- **[Umzug von Inno Setup oder NSIS](de/umzug.md)** – aus einem vorhandenen Skript wird ein Projekt
 - **[Rezepte](de/rezepte.md)** – häufige Aufgaben, fertig zum Kopieren
 - **[Veröffentlichen](de/veroeffentlichen.md)** – Formen, Signaturen, Paketverwaltungen und Updates
 - **[FreeBSD](de/freebsd.md)** – was dort anders ist

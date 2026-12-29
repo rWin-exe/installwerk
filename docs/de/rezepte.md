@@ -238,6 +238,13 @@ formats = ["installer", "deb", "rpm", "pacman", "xbps", "eopkg", "pisi", "gpkg",
     project: .
 ```
 
+**Den fertigen Installer dort auch ausprobieren.** Der Schritt schlägt fehl, wenn nach dem Entfernen etwas übrig bleibt.
+Installer für andere Systeme werden übersprungen.
+
+```yaml
+- run: installwerk test out/*.run
+```
+
 **Auf vielen Computern ohne Fragen installieren**
 
 ```sh

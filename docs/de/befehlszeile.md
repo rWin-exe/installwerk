@@ -21,7 +21,7 @@ setup --silent --folder "/opt/notes" --components "+docs,-examples"
 | `--answers DATEI` | Nimmt alle Antworten aus einer Datei |
 | `--save-answers DATEI` | Schreibt alle Antworten außer Passwörtern in eine Datei |
 | `--log PFAD` | Schreibt das Protokoll in diese Datei |
-| `--dry-run` | Zeigt, was getan würde, ohne etwas zu ändern |
+| `--dry-run` | Zeigt, was getan würde, ohne etwas zu ändern; auch zusammen mit `--uninstall` |
 | `--list` | Listet den Inhalt auf |
 | `--verify` | Prüft, ob die Datei vollständig und unbeschädigt ist |
 | `--extract PFAD` | Packt die Dateien aus, ohne sie zu installieren |
@@ -29,6 +29,11 @@ setup --silent --folder "/opt/notes" --components "+docs,-examples"
 | `--delete-settings` | Mit `--uninstall`: löscht auch die Einstellungen |
 | `--licenses` | Zeigt die Lizenzen der Software in diesem Installer |
 | `--version`, `--help` | Zeigt Version oder Hilfe |
+
+Zwei verschiedene Aufträge auf einmal, zum Beispiel `--list --uninstall`, sind ein Fehler (Rückgabewert 2).
+
+Ohne `--silent` und `--text` öffnet der Installer ein Fenster. Ist das unter Linux oder FreeBSD nicht möglich, etwa weil
+eine Bibliothek fehlt, fragt er stattdessen im Terminal. Vom Desktop aus gestartet, öffnet er selbst eines.
 
 ## Aktualisierungen
 
@@ -89,9 +94,12 @@ mit `sudo`.
 ## Protokoll
 
 Ein Protokoll wird immer geschrieben. Nach einem Fehler wird sein Pfad angezeigt; standardmäßig liegt es im Ordner
-für temporäre Dateien und heißt `<id>-setup.log`.
+für temporäre Dateien und heißt `<id>-setup.log`. Auf macOS, Linux und FreeBSD kann es dort nur lesen, wer den
+Installer gestartet hat.
 
 ## Aktualisieren und Deinstallieren
 
 Ein neuerer Installer aktualisiert die installierte Version an Ort und Stelle und übernimmt frühere Entscheidungen,
-deshalb genügt `--silent` allein. Der Deinstaller akzeptiert ebenfalls `--silent` und `--delete-settings`.
+deshalb genügt `--silent` allein. Der Deinstaller akzeptiert ebenfalls `--silent` und `--delete-settings`, und
+`--dry-run` zeigt, was er löschen würde. Den Inhalt des Installers kennt er nicht, deshalb lehnt er `--list`,
+`--verify`, `--extract` und `--licenses` ab.

@@ -3,23 +3,23 @@
 use crate::{
     app::default_folder,
     elevate::{self, Answer, Order},
-    engine::{
-        self, Failed, Installer, Observer,
-        action::Setting,
-        reason::{Reason, Trouble},
-    },
+    engine::{self, Failed, Observer, action::Setting, reason::Reason},
     folders::Folders,
     log::Log,
-    requirements::{self, Lack},
+    messages::{self, describe},
+    requirements,
+    session::Session,
     sys,
     update::Memory,
 };
-use anyhow::{Context as _, Error};
+use anyhow::Error;
 use installwerk_core::{
     Manifest,
     container::Package,
     lang::{Language, Msg},
+    lock,
     manifest::{Image, Scope},
+    placeholder,
     record::{Choices, Record, Stage},
     update::Release,
 };
@@ -42,30 +42,6 @@ use std::{
     thread,
     time::{Duration, Instant},
 };
-
-/// What the wizard needs to know about this run.
-pub struct Session {
-    pub package: Package,
-    pub exe: PathBuf,
-    pub previous: Option<Record>,
-    pub choices: Choices,
-    pub log: Log,
-    /// This is the uninstaller.
-    pub removing: bool,
-    /// Start without questions; people have agreed to the update already.
-    pub at_once: bool,
-    /// Where to write all answers, so that they can be used again.
-    pub save_answers: Option<PathBuf>,
-}
-
-impl Session {
-    pub fn save_answers(&self, choices: &Choices) -> anyhow::Result<()> {
-        let Some(file) = &self.save_answers else { return Ok(()) };
-        let choices = choices.without_secrets(&self.package.manifest);
-        std::fs::write(file, serde_json::to_vec_pretty(&choices)?)
-            .with_context(|| format!("cannot write {}", file.display()))
-    }
-}
 
 /// The window could not be opened. Nothing has happened, so the terminal can take over.
 pub struct NoWindow {
@@ -173,24 +149,24 @@ struct Search {
 
 impl Search {
     fn state(&self) -> State {
-        self.state.lock().unwrap_or_else(|e| e.into_inner()).clone()
+        lock(&self.state).clone()
     }
 
     fn change(&self, state: State) {
-        *self.state.lock().unwrap_or_else(|e| e.into_inner()) = state;
-        if let Some(ctx) = &*self.ctx.lock().unwrap_or_else(|e| e.into_inner()) {
+        *lock(&self.state) = state;
+        if let Some(ctx) = &*lock(&self.ctx) {
             ctx.request_repaint();
         }
     }
 
     fn fail(&self, error: &Error) {
-        self.log.write(format!("no update: {error:#}"));
+        self.log.write(format!("{error:#}"));
         let language = Language::new(&self.record.choices.language, &self.manifest.texts);
-        self.change(State::Failed(language.get(Msg::ErrorDownload).to_owned()));
+        self.change(State::Failed(describe(error, &self.manifest, &language)));
     }
 
     fn release(&self) -> Option<Release> {
-        self.release.lock().unwrap_or_else(|e| e.into_inner()).clone()
+        lock(&self.release).clone()
     }
 }
 
@@ -212,13 +188,13 @@ impl update::Host for SearchHost {
     }
 
     fn search(&mut self, ctx: &Context) {
-        *self.0.ctx.lock().unwrap_or_else(|e| e.into_inner()) = Some(ctx.clone());
+        *lock(&self.0.ctx) = Some(ctx.clone());
         self.0.change(State::Searching);
         let shared = Arc::clone(&self.0);
         thread::spawn(move || match crate::update::search(&shared.manifest, &shared.record) {
             Ok(Some(release)) => {
                 let state = found_state(&release);
-                *shared.release.lock().unwrap_or_else(|e| e.into_inner()) = Some(release);
+                *lock(&shared.release) = Some(release);
                 shared.change(state);
             }
             Ok(None) => shared.change(State::Latest),
@@ -228,7 +204,7 @@ impl update::Host for SearchHost {
 
     fn load(&mut self, ctx: &Context) {
         let Some(release) = self.0.release() else { return };
-        *self.0.ctx.lock().unwrap_or_else(|e| e.into_inner()) = Some(ctx.clone());
+        *lock(&self.0.ctx) = Some(ctx.clone());
         self.0.change(State::Loading(0.0));
         let shared = Arc::clone(&self.0);
         thread::spawn(move || {
@@ -246,7 +222,7 @@ impl update::Host for SearchHost {
 
     fn skip(&mut self) {
         if let Some(release) = self.0.release() {
-            self.0.memory.lock().unwrap_or_else(|e| e.into_inner()).skip(&release.version);
+            lock(&self.0.memory).skip(&release.version);
         }
     }
 }
@@ -280,11 +256,29 @@ struct Real {
     session: Arc<Session>,
     shared: Arc<Shared>,
     choices: Choices,
-    /// Answers about folders, so that the disk is not asked for every frame.
-    problems: RefCell<BTreeMap<(PathBuf, bool), Option<Reason>>>,
-    space: RefCell<BTreeMap<PathBuf, Option<u64>>>,
+    problems: RefCell<Answers<(PathBuf, bool), Option<Reason>>>,
+    space: RefCell<Answers<PathBuf, Option<u64>>>,
     picked: Arc<Mutex<Option<PathBuf>>>,
     closing: Arc<AtomicBool>,
+}
+
+/// Answers about folders. The disk is not asked for every frame, but people may make room or create a folder meanwhile.
+struct Answers<K, V> {
+    known: BTreeMap<K, V>,
+    since: Instant,
+}
+
+impl<K: Ord, V: Clone> Answers<K, V> {
+    fn new() -> Self {
+        Answers { known: BTreeMap::new(), since: Instant::now() }
+    }
+
+    fn get(&mut self, question: K, ask: impl FnOnce() -> V) -> V {
+        if self.since.elapsed() > Duration::from_secs(2) {
+            *self = Answers::new();
+        }
+        self.known.entry(question).or_insert_with(ask).clone()
+    }
 }
 
 /// Progress and result of the thread that does the work.
@@ -297,11 +291,11 @@ struct Shared {
 
 impl Shared {
     fn change(&self, urgent: bool, change: impl FnOnce(&mut Work)) {
-        change(&mut self.work.lock().unwrap_or_else(|e| e.into_inner()));
-        let mut drawn = self.drawn.lock().unwrap_or_else(|e| e.into_inner());
+        change(&mut lock(&self.work));
+        let mut drawn = lock(&self.drawn);
         if urgent || drawn.elapsed() > Duration::from_millis(30) {
             *drawn = Instant::now();
-            if let Some(ctx) = &*self.ctx.lock().unwrap_or_else(|e| e.into_inner()) {
+            if let Some(ctx) = &*lock(&self.ctx) {
                 ctx.request_repaint();
             }
         }
@@ -341,8 +335,8 @@ impl Real {
                 ctx: Mutex::default(),
                 drawn: Mutex::new(Instant::now()),
             }),
-            problems: RefCell::default(),
-            space: RefCell::default(),
+            problems: RefCell::new(Answers::new()),
+            space: RefCell::new(Answers::new()),
             picked: Arc::default(),
             closing: Arc::default(),
         }
@@ -355,14 +349,12 @@ impl Host for Real {
     }
 
     fn free_space(&self, folder: &Path) -> Option<u64> {
-        let mut known = self.space.borrow_mut();
-        *known
-            .entry(folder.to_owned())
-            .or_insert_with(|| folder.ancestors().find(|p| p.is_dir()).and_then(sys::free_space))
+        let ask = || folder.ancestors().find(|p| p.is_dir()).and_then(sys::free_space);
+        self.space.borrow_mut().get(folder.to_owned(), ask)
     }
 
     fn lacks(&self, language: &Language) -> Vec<(String, bool)> {
-        lacks(&self.session.package.manifest, language)
+        messages::lacks(&self.session.package.manifest, language)
     }
 
     fn missing_software(&self, choices: &Choices) -> Vec<String> {
@@ -374,10 +366,9 @@ impl Host for Real {
     }
 
     fn problem_with(&self, folder: &Path, scope: Scope, language: &Language) -> Option<String> {
-        let machine = scope == Scope::Machine;
-        let mut known = self.problems.borrow_mut();
-        let reason = known.entry((folder.to_owned(), machine)).or_insert_with(|| check_folder(folder, scope));
-        reason.as_ref().map(|r| message(r, &self.session.package.manifest, language))
+        let question = (folder.to_owned(), scope == Scope::Machine);
+        let reason = self.problems.borrow_mut().get(question, || check_folder(folder, scope));
+        reason.map(|r| messages::message(&r, &self.session.package.manifest, language))
     }
 
     fn can_browse(&self) -> bool {
@@ -386,27 +377,31 @@ impl Host for Real {
 
     fn browse(&mut self, what: Browse, current: &Path, ctx: &Context) {
         let start = current.ancestors().find(|p| p.is_dir()).unwrap_or(Path::new("")).to_owned();
-        let name =
-            self.session.package.manifest.install.user_folder.rsplit('/').next().unwrap_or("").to_owned();
+        let suggested = &self.session.package.manifest.install.user_folder;
+        // Without a name of its own, there is nothing to complete.
+        let name = suggested.rsplit('/').next().and_then(|name| placeholder::expand(name, |_| None).ok());
         let (picked, ctx) = (Arc::clone(&self.picked), ctx.clone());
         let kind = if what == Browse::File { Pick::File(&[]) } else { Pick::Folder };
         dialogs::pick(kind, start, move |path| {
             // People choose the place for the program, not a folder that only belongs to it.
-            let complete = what != Browse::Installation
-                || name.contains('{')
-                || path.file_name().is_some_and(|f| *f == *name);
-            let path = if complete { path } else { path.join(name) };
-            *picked.lock().unwrap_or_else(|e| e.into_inner()) = Some(path);
+            let path = match &name {
+                Some(name) if what == Browse::Installation && !path.ends_with(name) => path.join(name),
+                _ => path,
+            };
+            *lock(&picked) = Some(path);
             ctx.request_repaint();
         });
     }
 
     fn browsed(&mut self) -> Option<PathBuf> {
-        self.picked.lock().unwrap_or_else(|e| e.into_inner()).take()
+        lock(&self.picked).take()
     }
 
     fn start(&mut self, job: Job, ctx: &Context) {
-        *self.shared.ctx.lock().unwrap_or_else(|e| e.into_inner()) = Some(ctx.clone());
+        *lock(&self.shared.ctx) = Some(ctx.clone());
+        // This may be another attempt.
+        *lock(&self.shared.work) = Work::default();
+        self.shared.cancel.store(false, Ordering::Relaxed);
         if let Job::Install(choices) = &job {
             self.choices = choices.clone();
             if let Err(e) = self.session.save_answers(choices) {
@@ -426,7 +421,7 @@ impl Host for Real {
     }
 
     fn work(&self) -> Work {
-        self.shared.work.lock().unwrap_or_else(|e| e.into_inner()).clone()
+        lock(&self.shared.work).clone()
     }
 
     fn has_settings(&self) -> bool {
@@ -444,12 +439,12 @@ impl Host for Real {
         names
     }
 
-    fn close_programs(&mut self, ctx: &Context) {
+    fn close_programs(&mut self, ctx: &Context, force: bool) {
         let (session, closing, ctx) = (Arc::clone(&self.session), Arc::clone(&self.closing), ctx.clone());
         closing.store(true, Ordering::Relaxed);
         thread::spawn(move || {
             if let Some(record) = &session.previous {
-                engine::close_programs(record, true, &session.log);
+                engine::close_programs(record, force, &session.log);
             }
             closing.store(false, Ordering::Relaxed);
             ctx.request_repaint();
@@ -505,25 +500,17 @@ fn work(session: &Session, shared: &Shared, job: Job, language: &Language) -> Ou
         };
     }
     match job {
-        Job::Install(choices) => {
-            let installer = Installer {
-                package: &session.package,
-                runtime: &session.exe,
-                observer: shared,
-                log: &session.log,
-            };
-            match installer.install(&choices) {
-                Ok(done) => Outcome::Done { restart: done.restart },
-                Err(Failed { error, .. }) if error.downcast_ref() == Some(&Reason::Cancelled) => {
-                    Outcome::Cancelled
-                }
-                Err(Failed { error, problems }) => failed(&error, problems.is_empty()),
+        Job::Install(choices) => match session.installer(shared).install(&choices) {
+            Ok(done) => Outcome::Done { restart: done.restart },
+            Err(Failed { error, .. }) if error.downcast_ref() == Some(&Reason::Cancelled) => {
+                Outcome::Cancelled
             }
-        }
+            Err(Failed { error, problems }) => failed(&error, problems.is_empty()),
+        },
         Job::Remove { delete_settings } => {
             let Some(record) = &session.previous else { return Outcome::Done { restart: false } };
             let state = Folders::new(record.choices.scope, PathBuf::new()).state(&record.app.id);
-            match engine::uninstall(record, &state, delete_settings, shared, &session.log) {
+            match engine::uninstall(&state, delete_settings, shared, &session.log) {
                 Ok(left) if left.is_empty() => Outcome::Done { restart: false },
                 Ok(left) => Outcome::Left(left.iter().map(|p| p.display().to_string()).collect()),
                 Err(e) => failed(&e, true),
@@ -566,81 +553,4 @@ fn check_folder(folder: &Path, scope: Scope) -> Option<Reason> {
     }
     // Shared installations are written with administrator rights, whatever this process may do.
     (scope == Scope::User && !sys::is_writable(existing)).then(|| Reason::Access(existing.to_owned()))
-}
-
-/// Why the program does not fit this computer, and whether that is final.
-pub fn lacks(manifest: &Manifest, language: &Language) -> Vec<(String, bool)> {
-    let explain = |lack: &Lack| match lack {
-        Lack::System(needed, found) => {
-            (language.fill(Msg::ErrorSystem, &[("needed", needed), ("found", found)]), true)
-        }
-        Lack::Memory(needed, found) => {
-            let (needed, found) = (language.size(*needed), language.size(*found));
-            (language.fill(Msg::ErrorMemory, &[("needed", &needed), ("found", &found)]), false)
-        }
-    };
-    requirements::lacks(&manifest.requirements).iter().map(explain).collect()
-}
-
-/// Explains an error in the language of the user.
-pub fn describe(error: &Error, manifest: &Manifest, language: &Language) -> String {
-    if engine::is_damaged(error) {
-        return language.get(Msg::ErrorDamaged).to_owned();
-    }
-    match error.downcast_ref::<Reason>() {
-        Some(reason) => message(reason, manifest, language),
-        None => format!("{error:#}"),
-    }
-}
-
-fn message(reason: &Reason, manifest: &Manifest, language: &Language) -> String {
-    let path = |p: &Path| p.display().to_string();
-    let version = manifest.app.version.as_str();
-    match reason {
-        Reason::Cancelled => language.get(Msg::CancelledText).to_owned(),
-        Reason::Newer(old) => language.fill(Msg::ErrorNewer, &[("old", old), ("version", version)]),
-        Reason::Space { needed, free } => language
-            .fill(Msg::ErrorSpace, &[("needed", &language.size(*needed)), ("free", &language.size(*free))]),
-        Reason::Full => language.get(Msg::ErrorFull).to_owned(),
-        Reason::Access(p) => language.fill(Msg::ErrorAccess, &[("path", &path(p))]),
-        Reason::InUse(p) => language.fill(Msg::ErrorInUse, &[("path", &path(p))]),
-        Reason::Occupied(p) => language.fill(Msg::ErrorOccupied, &[("path", &path(p))]),
-        Reason::Folder(_) => language.get(Msg::ErrorFolder).to_owned(),
-        Reason::NeedsAdmin => language.get(Msg::ErrorAdmin).to_owned(),
-        Reason::Running(_) => language.fill(Msg::RunningTitle, &[("name", &manifest.app.name)]),
-        Reason::System(needed, found) => {
-            language.fill(Msg::ErrorSystem, &[("needed", needed), ("found", found)])
-        }
-        Reason::Command(text) => text.clone(),
-        Reason::Software(name, trouble) => {
-            let reason = match trouble {
-                Trouble::Download => language.get(Msg::ErrorDownload).to_owned(),
-                Trouble::Signature => language.get(Msg::ErrorSignature).to_owned(),
-                Trouble::Code(code) => code.to_string(),
-            };
-            language.fill(Msg::ErrorSoftware, &[("name", name), ("reason", &reason)])
-        }
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::engine::action::run_and_wait;
-    use installwerk_core::manifest::Run;
-
-    /// The log also tells which command it was, but that does not help the people in front of the window.
-    #[test]
-    fn commands_explain_failures_in_their_own_words() {
-        let (program, args) = if cfg!(windows) {
-            ("cmd", ["/c", "echo The port is taken.>&2& exit 3"])
-        } else {
-            ("sh", ["-c", "echo 'The port is taken.' >&2; exit 3"])
-        };
-        let run = Run { program: program.into(), args: args.map(str::to_owned).into() };
-        let error = run_and_wait(&run, Path::new("")).unwrap_err();
-        assert!(format!("{error:#}").starts_with(&format!("{program} failed (exit ")));
-        let manifest = Manifest::default();
-        assert_eq!(describe(&error, &manifest, &Language::new("en", &manifest.texts)), "The port is taken.");
-    }
 }

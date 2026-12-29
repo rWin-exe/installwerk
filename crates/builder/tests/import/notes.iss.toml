@@ -1,0 +1,205 @@
+# Taken over from notes.iss. Build it with: installwerk build
+# What needs your attention is at the end of this file.
+
+[app]
+id = "acme.acme-notes"
+name = "Acme Notes"
+version = "1.4.2"
+publisher = "Acme"
+copyright = "(C) Acme"
+website = "https://acme.example/"
+support = "https://acme.example/help"
+main = "Notes"
+icon = "notes.ico"
+license = "licence.txt"
+
+[install]
+scope = "machine"
+
+[[files]]
+from = "dist"
+exclude = ["*.pdb", "./logs"]
+component = "main"
+
+[[files]]
+from = "manual/*.pdf"
+to = "{app}/manual"
+component = "manual"
+
+[[files]]
+from = "samples"
+to = "{app}/samples"
+component = "samples"
+
+[[files]]
+from = "defaults/settings.ini"
+keep = true
+
+[[files]]
+from = "extra/shell.dll"
+
+[[files]]
+from = "licence.txt"
+rename = "LICENCE"
+
+[[files]]
+from = "acme.ttf"
+
+[[components]]
+id = "main"
+name = "Acme Notes"
+required = true
+
+[[components]]
+id = "manual"
+name = { de = "Handbuch", en = "Manual" }
+
+[[components]]
+id = "samples"
+name = "Examples"
+selected = false
+
+[[options]]
+id = "associate"
+label = "Open .note files with Acme Notes"
+selected = true
+
+[shortcuts]
+desktop = "optional"
+
+[[shortcuts.extra]]
+name = { de = "Handbuch", en = "Manual" }
+target = "manual/notes.pdf"
+component = "manual"
+
+[[shortcuts.extra]]
+name = "Acme Notes"
+target = "Notes"
+args = ["--hidden"]
+menu = false
+autostart = true
+
+[[file_types]]
+extension = "note"
+name = "Acme note"
+mime = "application/x-acme-note"
+option = "associate"
+
+[[links]]
+scheme = "acme-notes"
+
+[environment]
+commands = ["Notes"]
+
+[environment.variables]
+ACME_HOME = "{app}"
+
+[[registry]]
+key = 'Software\Acme\Notes'
+name = "Folder"
+value = "{app}"
+
+[[registry]]
+key = 'Software\Acme\Notes'
+name = "Channel"
+value = 31
+
+[[registry]]
+key = 'Software\Acme\Notes'
+name = "Formats"
+value = ["note", "txt"]
+
+[[registry]]
+key = 'Software\WOW6432Node\Acme\Notes'
+name = "Old"
+value = "yes"
+
+[[services]]
+name = "AcmeSync"
+label = "Acme Sync"
+description = "Keeps notes on all computers the same"
+program = "Sync"
+args = ["--service"]
+
+[[commands]]
+run = "regsvr32"
+args = ["/s", '{app}\shell.dll']
+undo = { run = "regsvr32", args = ["/u", "/s", '{app}\shell.dll'] }
+
+[[commands]]
+run = "netsh"
+args = ["advfirewall", "firewall", "add", "rule", "name=Acme Notes", "dir=in", "action=allow", 'program={app}\Sync.exe']
+optional = true
+undo = { run = "netsh", args = ["advfirewall", "firewall", "delete", "rule", "name=Acme Notes"] }
+
+[[commands]]
+run = "Notes"
+args = ["--index", '{config}\Acme']
+optional = true
+
+[requirements]
+windows = "10.0.17763"
+software = ["vcredist"]
+
+[design]
+theme = "dark"
+languages = ["en", "de"]
+
+[build]
+output = "finished"
+name = "notes-{version}-stable"
+targets = ["windows-x64"]
+
+# These parts of notes.iss need your attention:
+#
+# - The script contains code of its own (7 lines). Installwerk has settings
+#   instead.
+# - Nothing in the project file depends on these questions, so they are left
+#   out: path
+# - Line 33: The picture of the wizard has another shape here. Save one as
+#   PNG and enter it as design.banner.
+# - Line 34: The finished installers can be signed as well: see [signing].
+# - Lines 47, 48 and 49: There are no kinds of installation such as
+#   "compact". People choose the parts themselves, and the first kind
+#   decides what is ticked: full, small, custom
+# - Line 69: The last page does not offer to read this: {app}/LICENCE
+# - Line 73: Installwerk has no counterpart of {autofonts}. The folder of
+#   the program takes its place: acme.ttf
+# - Line 73: The script leaves these files behind when uninstalling. With
+#   keep = true, Installwerk does that as well, but then updates do not
+#   replace them: {app}/acme.ttf
+# - Line 73: The file is copied, but not registered with Windows:
+#   {app}/acme.ttf
+# - Line 76: Installwerk does not change who may write here: {app}\cache
+# - Line 84: Shortcuts can only open something in the folder of the program,
+#   and not this: https://acme.example/
+# - Line 97: Installwerk cannot write this kind of value:
+#   HKLM\Software\Acme\Notes\Stamp
+# - Line 100: The program can always be started in a terminal now. The
+#   script made that optional.
+# - Line 104: This software is loaded from its publisher if it is missing,
+#   and is no longer a part of your installer: vcredist
+# - Line 105: Another installer runs. Describe it in [[software]] with from
+#   and found, so that it only runs if something is missing:
+#   "{tmp}\driver.exe" /S
+# - Line 111: Left out, because Installwerk waits until a command has
+#   finished: "{app}\Tray.exe"
+# - Line 118: Runs when uninstalling. In Installwerk, that is the undo of a
+#   command that runs while installing: "{app}\Tray.exe" --quit
+# - Line 121: When uninstalling, Installwerk only deletes what it has
+#   installed. More is possible with the undo of a command: {app}\cache
+# - Line 129: What CurStepChanged does may be possible with [[commands]].
+
+# People who already have the program would see it twice in the list of
+# installed programs, because it was installed by another installer. This
+# command removes the old one first, with everything that it has installed.
+# Try it before you publish it: settings are lost if they are next to the
+# program.
+#
+# [[commands]]
+# run = "powershell"
+# args = ["-NoProfile", "-Command", '''Get-ItemProperty -LiteralPath 'HKLM:\Software\Microsoft\Windows\CurrentVersion\Uninstall\{{8C1B2E1A-6C7D-4E52-9A43-6B1E4D2F7A10}}_is1', 'HKLM:\Software\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall\{{8C1B2E1A-6C7D-4E52-9A43-6B1E4D2F7A10}}_is1' -ErrorAction Ignore | ForEach-Object {{ Start-Process -Wait $_.UninstallString.Trim([char]34) '/VERYSILENT /SUPPRESSMSGBOXES /NORESTART' }}''']
+# on = "install"
+# moment = "before"
+# optional = true
+# only = "windows"

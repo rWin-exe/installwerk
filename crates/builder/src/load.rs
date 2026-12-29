@@ -2,6 +2,7 @@
 
 use crate::{
     diagnostic::{Diagnostic, Place, say, similar},
+    edit::{self, Node},
     project::{self, Project},
 };
 use anyhow::{Context, Result};
@@ -9,7 +10,7 @@ use std::{
     ops::Range,
     path::{Path, PathBuf},
 };
-use toml_edit::{Document, Item, TableLike};
+use toml_edit::{Document, Item};
 
 pub const FILE_NAME: &str = "installwerk.toml";
 
@@ -165,31 +166,13 @@ fn section_of(name: &str) -> Option<String> {
 
 /// Finds the text range of `files[2].from`. If the setting does not exist, its surroundings are used.
 fn find(root: &Item, field: &str) -> Option<Range<usize>> {
-    let mut item = root;
+    let mut node = Node::Item(root);
     let mut best = None;
-    for part in field.split('.') {
-        let (name, index) = match part.split_once('[') {
-            Some((name, rest)) => (name, rest.trim_end_matches(']').parse::<usize>().ok()),
-            None => (part, None),
-        };
-        let table: &dyn TableLike = item.as_table_like()?;
-        let Some((key, value)) = table.get_key_value(name) else { return best };
-        best = value.span().or_else(|| key.span()).or(best);
-        item = value;
-        if let Some(i) = index {
-            if let Some(tables) = item.as_array_of_tables() {
-                let table = tables.get(i)?;
-                best = table.span().or(best);
-                let Some(next) = field.split_once(part).and_then(|(_, rest)| rest.strip_prefix('.')) else {
-                    return best;
-                };
-                return table
-                    .get_key_value(next.split(['.', '[']).next()?)
-                    .and_then(|(key, value)| value.span().or_else(|| key.span()))
-                    .or(best);
-            }
-            return item.as_array().and_then(|a| a.get(i)).and_then(|v| v.span()).or(best);
-        }
+    for part in edit::parts(field) {
+        let Some(next) = node.child(&part) else { break };
+        // Sections that are only named by others have no place of their own.
+        best = next.span().or(best);
+        node = next;
     }
     best
 }
@@ -258,7 +241,8 @@ mod tests {
     #[test]
     fn finds_the_line_of_a_setting() {
         let text = format!(
-            "{HEAD}[[files]]\nfrom = \"a\"\n[[files]]\nfrom = \"b\"\nexclude = [\"x\", \"y\"]\n[build]\ntargets = [\"linux\"]\n"
+            "{HEAD}[[files]]\nfrom = \"a\"\n[[files]]\nfrom = \"b\"\nexclude = [\"x\", \"y\"]\n[build]\ntargets = [\"linux\"]\n\
+             [[pages]]\ntitle = \"One\"\n[[pages.fields]]\nid = \"port\"\nlabel = \"Port\"\nchoices = [\"a\", {{ value = \"b\", label = \"B\" }}]\n"
         );
         let loaded = Loaded::from_text(Path::new("x.toml"), text).unwrap();
         for (field, line, column) in [
@@ -268,6 +252,11 @@ mod tests {
             ("files[1].to", 6, 1),
             ("build.targets[0]", 10, 12),
             ("app.icon", 1, 1),
+            ("files[1].exclude[1]", 8, 17),
+            ("pages[0].title", 12, 9),
+            ("pages[0].fields[0].id", 14, 6),
+            ("pages[0].fields[0].choices[1].label", 16, 40),
+            ("pages[0].fields[0].help", 13, 1),
         ] {
             let mut d = [Diagnostic::error(field, say!("test"))];
             loaded.locate(&mut d);

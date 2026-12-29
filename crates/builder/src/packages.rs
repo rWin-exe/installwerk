@@ -20,7 +20,7 @@ mod version;
 pub mod xbps;
 
 use crate::{
-    compile::{Compiled, slug},
+    compile::{Compiled, short_name, slug},
     diagnostic::{Diagnostic, Explain, say},
     project::{Format, Project},
     publish::license_name,
@@ -365,7 +365,7 @@ struct Package {
 fn label(compiled: &Compiled, format: Format) -> (String, String) {
     let app = &compiled.manifest.app;
     // Names consist of at least two simple letters.
-    let mut name = Some(slug(&app.name)).filter(|n| n.len() > 1).unwrap_or_else(|| slug(&app.id));
+    let mut name = Some(slug(&app.name)).filter(|n| n.len() > 1).unwrap_or_else(|| short_name("", &app.id));
     // Gentoo would take a number at the end for the version.
     while format == Format::Gpkg
         && let Some((start, end)) =

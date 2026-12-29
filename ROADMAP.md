@@ -21,6 +21,7 @@ finished only when everything under "Done when" has been checked on real systems
 | 9 | Signing and updates | done |
 | 10 | Version 1.0 | done |
 | 11 | FreeBSD and more package managers | done |
+| 12 | Trials and moving | done |
 
 ## Goal
 
@@ -213,3 +214,12 @@ installer that was built on another system installs and uninstalls cleanly on Fr
 | System behaviour differs | Every feature is tested on the real system in CI, not only simulated |
 | The project grows too large | Size budget in CI, written list of things we do not do |
 | Right-to-left scripts | The text engine of egui cannot do them, so a documented copy of it can (`vendor/epaint`); tests fail if an update loses it |
+
+### 12 · Trials and moving
+
+- [x] `installwerk test` – installs, repairs, upgrades and removes a finished installer, and tells what is left behind
+- [x] `installwerk import` – turns scripts of Inno Setup and NSIS into projects, and lists what needs attention
+- [x] A command that removes the program of the old installer first
+
+**Done when** the trial finds files and settings that are left behind on all systems, and scripts of well-known programs
+become projects that can be read without knowing the script.

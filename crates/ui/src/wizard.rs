@@ -1,5 +1,6 @@
 //! The setup wizard. The runtime shows it to users, the Studio shows the very same code as preview.
 
+mod express;
 mod pages;
 
 use crate::{
@@ -50,8 +51,8 @@ pub trait Host {
     fn has_settings(&self) -> bool;
     /// Names of programs that have to be closed before anything can be changed.
     fn open_programs(&mut self) -> Vec<String>;
-    /// Closes them in the background, if necessary by force.
-    fn close_programs(&mut self, ctx: &Context);
+    /// Asks them to close, or ends them by force, and waits in the background until that has worked.
+    fn close_programs(&mut self, ctx: &Context, force: bool);
     /// Whether that is still going on.
     fn is_closing(&self) -> bool;
     /// Opens the installed program.
@@ -149,6 +150,8 @@ pub struct Wizard<H> {
     /// Programs that are in the way, while asking what to do about them.
     open_programs: Vec<String>,
     closing: bool,
+    /// They were asked to close and did not. The next attempt would lose unsaved work.
+    refused: bool,
     reading: bool,
     finished: bool,
     /// Why the program does not fit this computer, and whether that is final.
@@ -217,6 +220,7 @@ impl<H: Host> Wizard<H> {
             asking: false,
             open_programs: Vec::new(),
             closing: false,
+            refused: false,
             reading: false,
             finished: false,
             lacks: Vec::new(),
@@ -364,7 +368,9 @@ impl<H: Host> Wizard<H> {
             _ if same => Page::Installed,
             _ => Page::Welcome,
         }];
-        if self.purpose != Purpose::Remove && !self.removing {
+        if self.purpose != Purpose::Remove && self.removing {
+            pages.push(Page::Remove);
+        } else if self.purpose != Purpose::Remove {
             // An express installation mentions the licence below the button.
             if m.license.is_some() && !known && !self.is_express() {
                 pages.push(Page::License);
@@ -408,7 +414,8 @@ impl<H: Host> Wizard<H> {
             return self.manifest.forms.get(i).map_or("", |f| f.title.get(&self.language.code));
         }
         self.text(match page {
-            Page::Welcome | Page::Installed | Page::Remove => Msg::StepWelcome,
+            Page::Welcome | Page::Installed => Msg::StepWelcome,
+            Page::Remove => Msg::Remove,
             Page::License => Msg::StepLicense,
             Page::Folder => Msg::StepFolder,
             Page::Components => Msg::StepComponents,
@@ -427,9 +434,24 @@ impl<H: Host> Wizard<H> {
         if let Some(page) = position.checked_sub(1).and_then(|i| self.pages().get(i).copied()) {
             self.page = page;
             if matches!(page, Page::Welcome | Page::Installed) {
-                self.customize = false;
+                (self.customize, self.removing) = (false, false);
             }
+            self.choices_changed();
         }
+    }
+
+    /// Other parts of the program may need other software.
+    fn choices_changed(&mut self) {
+        self.software = self.host.missing_software(&self.choices);
+    }
+
+    /// A failed job is undone, so nothing stands in the way of another attempt.
+    fn try_again(&mut self, ctx: &Context) {
+        let pages = self.pages();
+        let last = pages.iter().rposition(|p| !matches!(p, Page::Progress | Page::Result)).unwrap_or(0);
+        self.page = pages[last];
+        self.outcome = None;
+        self.go_on(ctx);
     }
 
     fn go_on(&mut self, ctx: &Context) {
@@ -440,18 +462,31 @@ impl<H: Host> Wizard<H> {
                 return;
             }
             self.start(ctx);
+        } else {
+            self.choices_changed();
         }
         self.page = next;
     }
 
     fn start(&mut self, ctx: &Context) {
+        self.refused = false;
         self.choices.folder = PathBuf::from(self.folder.trim());
-        let job = if self.removing || self.purpose == Purpose::Remove {
+        let job = if self.is_removing() {
             Job::Remove { delete_settings: self.delete_settings }
         } else {
             Job::Install(self.choices.clone())
         };
         self.host.start(job, ctx);
+    }
+
+    /// Whether this run removes the program, as uninstaller or because somebody has chosen that.
+    fn is_removing(&self) -> bool {
+        self.removing || self.purpose == Purpose::Remove
+    }
+
+    /// Whether a question or a text is in front of the page.
+    fn is_covered(&self) -> bool {
+        self.asking || self.reading || !self.open_programs.is_empty()
     }
 
     /// Whether the next click changes the computer.
@@ -474,7 +509,8 @@ impl<H: Host> Wizard<H> {
         let items: Vec<(&str, &str)> =
             self.manifest.languages.iter().map(|c| (c.as_str(), Language::name(c))).collect();
         let current = Language::name(&self.language.code).to_owned();
-        let chosen = widgets::menu(ui, Icon::Globe, &current, &items).map(str::to_owned);
+        let name = self.text(Msg::Language);
+        let chosen = widgets::menu(ui, Icon::Globe, name, &current, &items).map(str::to_owned);
         if let Some(code) = chosen {
             self.set_language(&code);
         }
@@ -503,11 +539,17 @@ impl<H: Host> Wizard<H> {
             ui.add(egui::Label::new(widgets::rich(&app.version, regular(13.0), p.muted)).truncate());
             ui.add_space(26.0);
             ui.spacing_mut().item_spacing.y = 0.0;
-            let pages = self.pages();
-            let current = self.position();
+            // Removing is short enough for a single step.
+            let is_step = |p: &Page| !(self.removing && *p == Page::Progress);
+            let pages: Vec<Page> = self.pages().into_iter().filter(is_step).collect();
+            let current = if is_step(&self.page) { self.page } else { Page::Remove };
+            let current = pages.iter().position(|p| *p == current).unwrap_or(0);
             let all_done = matches!(self.outcome, Some(Outcome::Done { .. }));
+            let failed = matches!(self.outcome, Some(Outcome::Failed { .. } | Outcome::Cancelled));
             for (i, page) in pages.iter().enumerate() {
                 let state = match i.cmp(&current) {
+                    // The last page tells how the step before it has ended.
+                    Ordering::Less if failed && i + 1 == current => StepState::Failed,
                     Ordering::Less => StepState::Done,
                     Ordering::Equal if all_done => StepState::Done,
                     Ordering::Equal => StepState::Current,
@@ -563,16 +605,10 @@ impl<H: Host> Wizard<H> {
             self.asking = false;
             return;
         }
-        let (yes, no) = widgets::modal(ctx, "cancel", |ui| {
+        let question = self.text(Msg::CancelQuestion);
+        let (yes, no) = widgets::modal(ctx, "cancel", question, |ui| {
             ui.spacing_mut().item_spacing.y = 16.0;
-            ui.add(
-                egui::Label::new(widgets::rich(
-                    self.text(Msg::CancelQuestion),
-                    regular(15.0),
-                    palette(ctx).text,
-                ))
-                .wrap(),
-            );
+            ui.add(egui::Label::new(widgets::rich(question, regular(15.0), palette(ctx).text)).wrap());
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                 let no = widgets::button(ui, Kind::Primary, self.text(Msg::No)).clicked();
                 let yes = widgets::button(ui, Kind::Secondary, self.text(Msg::Yes)).clicked();
@@ -595,11 +631,12 @@ impl<H: Host> Wizard<H> {
         }
         let p = palette(ctx);
         let closing = self.host.is_closing();
-        let (close, retry, cancel) = widgets::modal(ctx, "running", |ui| {
+        let title = self.fill(Msg::RunningTitle);
+        let (close, retry, cancel) = widgets::modal(ctx, "running", &title, |ui| {
             ui.spacing_mut().item_spacing.y = 10.0;
-            let title = self.fill(Msg::RunningTitle);
             widgets::title(ui, &title, 18.0);
-            widgets::paragraph(ui, self.text(Msg::RunningText));
+            let text = if self.refused && !closing { Msg::RunningLost } else { Msg::RunningText };
+            widgets::announce(&widgets::paragraph(ui, self.text(text)));
             widgets::small(ui, &self.open_programs.join(", "), p.muted);
             ui.add_space(6.0);
             if closing {
@@ -635,10 +672,11 @@ impl<H: Host> Wizard<H> {
             (close, retry, cancel)
         });
         if close {
-            self.host.close_programs(ctx);
-            self.closing = true;
+            self.host.close_programs(ctx, self.refused);
+            (self.closing, self.refused) = (true, true);
         } else if cancel || (!closing && ctx.input(|i| i.key_pressed(Key::Escape))) {
             self.open_programs.clear();
+            self.refused = false;
         } else if retry || (self.closing && !self.host.is_closing()) {
             self.closing = false;
             self.open_programs.clear();
@@ -658,7 +696,7 @@ impl<H: Host> Wizard<H> {
     }
 
     fn can_launch(&self) -> bool {
-        self.manifest.app.main.is_some() && !self.removing && self.purpose != Purpose::Remove
+        self.manifest.app.main.is_some() && !self.is_removing()
     }
 }
 
@@ -685,12 +723,13 @@ impl<H: Host> View for Wizard<H> {
         self.contents(ui);
         self.cancel_question(&ui.ctx().clone());
         self.running_question(&ui.ctx().clone());
+        widgets::end_of_dialogs(ui.ctx());
     }
 
     fn close_requested(&mut self) -> bool {
         if self.page == Page::Progress && self.outcome.is_none() {
             // Uninstalling is short and cannot be stopped sensibly.
-            self.asking = !self.removing && self.purpose != Purpose::Remove;
+            self.asking = !self.is_removing();
             return false;
         }
         true

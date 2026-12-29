@@ -7,7 +7,7 @@ mod window;
 use super::{Node, Suggested, Tree};
 use crate::{compile::Compiled, macos};
 use anyhow::{Context, Result};
-use installwerk_core::container::Content;
+use installwerk_core::{container::Content, placeholder};
 use lzma_rust2::{XzOptions, XzWriter};
 use miniz_oxide::deflate::compress_to_vec_zlib;
 use std::{
@@ -23,11 +23,11 @@ const SECTOR: u64 = 512;
 /// The application that can be dragged, if copying it is all that has to be done.
 pub fn application(compiled: &Compiled) -> Option<String> {
     let m = &compiled.manifest;
-    let bundle = m.app.main.as_ref()?.strip_prefix("{app}/")?.to_owned();
-    let inside = format!("{{app}}/{bundle}");
+    let main = m.app.main.as_ref()?;
+    let bundle = placeholder::inside_app(main)?;
     let alone = m.entries.iter().all(|e| {
         let choice = e.when.component.is_some() || e.when.option.is_some();
-        !choice && (e.path == inside || e.path.starts_with(&format!("{inside}/")))
+        !choice && (e.path == *main || e.path.starts_with(&format!("{main}/")))
     });
     let nothing_else = m.commands.is_empty()
         && m.services.is_empty()

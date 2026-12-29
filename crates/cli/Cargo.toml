@@ -15,9 +15,10 @@ clap_mangen = "0.3"
 installwerk-builder.workspace = true
 installwerk-core.workspace = true
 serde_json.workspace = true
-
-[dev-dependencies]
 tempfile.workspace = true
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.101", features = ["Win32_Foundation", "Win32_System_Registry"] }
 
 [target.'cfg(windows)'.dev-dependencies]
 windows-sys = { version = "0.101", features = ["Win32_Foundation", "Win32_System_Services"] }

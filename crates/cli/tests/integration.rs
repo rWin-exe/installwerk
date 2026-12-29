@@ -49,7 +49,8 @@ impl Computer {
         let out = command.env("INSTALLWERK_RUNTIMES", runtimes()).output().unwrap();
         assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
         let mut files = fs::read_dir(self.path("out")).unwrap().map(|e| e.unwrap().path());
-        let file = files.find(|p| p.to_string_lossy().contains(&format!("-{version}-"))).unwrap();
+        let is_installer = |name: &str| name.contains(&format!("-{version}-")) && !name.contains("Portable");
+        let file = files.find(|p| is_installer(&p.to_string_lossy())).unwrap();
         if file.extension().is_none_or(|e| e != "zip") {
             return file;
         }
@@ -202,6 +203,103 @@ fn everything_appears_and_disappears() {
     check_present(&c, &app);
     c.uninstall();
     assert_eq!((snapshot(&home), system_state()), before);
+}
+
+/// Commands and variables have to arrive in every shell, also after upgrades and as long as any program needs them.
+#[cfg(unix)]
+#[test]
+fn shells_find_commands_until_the_last_program_is_gone() {
+    let _alone = ALONE.lock().unwrap_or_else(|e| e.into_inner());
+    let c = computer("shells", "user");
+    let home = c.path("home");
+    // Nobody promises that these files are valid texts. Bash ignores the first one as soon as the second one exists.
+    fs::write(home.join(".profile"), b"# caf\xe9\n").unwrap();
+    fs::write(home.join(".bash_profile"), "# mine\n").unwrap();
+    for os in ["linux", "freebsd", "macos"] {
+        fs::copy(c.path(&format!("dist/{os}/notes")), c.path(&format!("dist/{os}/other"))).unwrap();
+    }
+    let before = snapshot(&home);
+
+    let start = PROJECT.find("[shortcuts]").unwrap();
+    let project = |id: &str, command: &str| {
+        // Without the icon, only the records of both programs share a folder in some places.
+        let head = PROJECT[..start].replace("ID", id).replace("Acme Notes", command);
+        let head = head.replace("icon = \"icon.png\"\n", "");
+        let variables = "variables = { ACME_TEXT = \"one\\ntwo\" }\n";
+        format!(
+            "{head}[shortcuts]\nmenu = false\ndesktop = false\n[environment]\ncommands = [\"{command}\"]\n{variables}"
+        )
+    };
+    let bin = home.join(".local/bin");
+    // What people have after they have logged in again.
+    let path = env::join_paths([&bin, Path::new("/usr/bin"), Path::new("/bin")]).unwrap();
+    let install = |setup: &Path, folder: &str| {
+        let mut command = Command::new(setup);
+        command.args(["--silent", "--folder"]).arg(c.path(folder)).env("PATH", &path).env("HOME", &home);
+        assert!(command.env_remove("XDG_DATA_HOME").status().unwrap().success());
+    };
+    let check = |command: &str| {
+        for shell in ["sh", "bash", "zsh"] {
+            let script = format!("command -v {command} && echo \"$ACME_TEXT\"");
+            let mut login = Command::new(shell);
+            login.args(["-l", "-c", &script]).env_clear().env("HOME", &home).env("PATH", "/usr/bin:/bin");
+            let Ok(out) = login.output() else { continue };
+            let expected = format!("{}\none\ntwo\n", bin.join(command).display());
+            assert_eq!(String::from_utf8_lossy(&out.stdout), expected, "{command} in {shell}");
+        }
+    };
+
+    assert_eq!(c.run(&c.build("1.0", &project("ID", "notes")), &["--silent"]).0, 0);
+    check("notes");
+    install(&c.build("2.0", &project("ID", "notes")), "notes");
+    check("notes");
+    let other = format!("{}-other", c.id);
+    install(&c.build("3.0", &project(&other, "other")), "other");
+    c.uninstall();
+    check("other");
+    let uninstaller = c.uninstaller().parent().unwrap().with_file_name(&other).join("uninstall");
+    assert_eq!(c.run(&uninstaller, &["--silent"]).0, 0);
+    assert_eq!(snapshot(&home), before);
+}
+
+/// Templates of other programs often have names like that. Nothing may take them for placeholders.
+#[test]
+fn braces_in_names_and_arguments_stay() {
+    let _alone = ALONE.lock().unwrap_or_else(|e| e.into_inner());
+    let c = computer("braces", "user");
+    let names = ["a{b}.txt", "{{name}}.tpl", "{x}/y.txt"];
+    for os in ["windows", "linux", "freebsd", "macos"] {
+        for name in names {
+            let path = c.path(&format!("dist/{os}/{name}"));
+            fs::create_dir_all(path.parent().unwrap()).unwrap();
+            fs::write(path, name).unwrap();
+        }
+    }
+    let start = PROJECT.find("[shortcuts]").unwrap();
+    let rest = "[shortcuts]\nmenu = false\ndesktop = false\n[[commands]]\nrun = \"notes\"\nargs = [\"{app}/{{ran}}.txt\"]\n\
+                [build]\nformats = [\"installer\", \"portable\"]\n";
+    let setup = c.build("1.0", &format!("{}{rest}", &PROJECT[..start]));
+    let list = c.run(&setup, &["--list"]).1;
+    let (app, unpacked) = (c.path("Acme Notes"), c.path("unpacked"));
+    assert_eq!(c.run(&setup, &["--extract", unpacked.to_str().unwrap()]).0, 0);
+    assert_eq!(c.run(&setup, &["--silent", "--folder", app.to_str().unwrap()]), (0, String::new()));
+    for name in names {
+        assert!(list.contains(&format!("{{app}}/{name}\n")), "{list}");
+        for folder in [&app, &unpacked] {
+            assert_eq!(fs::read_to_string(folder.join(name)).unwrap(), name);
+        }
+    }
+    assert_eq!(fs::read_to_string(app.join("{ran}.txt")).unwrap().trim(), "done");
+    if cfg!(target_os = "linux") {
+        let mut files = fs::read_dir(c.path("out")).unwrap().map(|e| e.unwrap().path());
+        let archive = files.find(|p| p.extension().is_some_and(|e| e == "gz")).unwrap();
+        let contents = Command::new("tar").arg("-tzf").arg(archive).output().unwrap().stdout;
+        let contents = String::from_utf8_lossy(&contents).into_owned();
+        assert!(names.iter().all(|name| contents.contains(&format!("/{name}\n"))), "{contents}");
+    }
+    fs::remove_file(app.join("{ran}.txt")).unwrap();
+    c.uninstall();
+    assert!(!app.exists());
 }
 
 /// Programs with data of their own have to know whether people want to get rid of that as well.
@@ -425,4 +523,56 @@ fn check_absent(_: &Computer) {
     for folder in shortcut_folders() {
         assert!(!folder.join("Acme Notes.lnk").exists());
     }
+}
+
+/// Small desktops lack libraries for windows. Whoever starts the installer with a click must not be left with nothing.
+#[cfg(all(unix, not(target_os = "macos")))]
+#[test]
+fn without_a_window_the_installer_asks_in_a_terminal() {
+    use std::{os::unix::fs::PermissionsExt, process::Stdio};
+    let _alone = ALONE.lock().unwrap_or_else(|e| e.into_inner());
+    let c = computer("terminal", "user");
+    let installer = c.build("1.0.0", PROJECT);
+    // Stands for the program that opens a terminal. It types, shows nothing and ends at the end.
+    let (folder, shown) = (c.path("programs"), c.path("shown.txt"));
+    fs::create_dir(&folder).unwrap();
+    let terminal = folder.join("xdg-terminal-exec");
+    let script = format!(
+        "#!/bin/sh\nyes \"$ANSWER\" | \"$@\" > '{0}.new' 2>&1\nmv '{0}.new' '{0}'\n",
+        shown.display()
+    );
+    fs::write(&terminal, script).unwrap();
+    fs::set_permissions(&terminal, fs::Permissions::from_mode(0o755)).unwrap();
+    let start = |program: &Path, answer: &str, search_path: &str| {
+        let mut command = Command::new(program);
+        command.args(["--language", "en"]).current_dir(c.dir.path()).stdin(Stdio::null());
+        command.env("PATH", search_path).env("ANSWER", answer);
+        // A screen that nobody can reach.
+        command.env("DISPLAY", ":4711").env_remove("WAYLAND_DISPLAY").env_remove("WAYLAND_SOCKET");
+        command.env("HOME", c.path("home")).env_remove("XDG_DATA_HOME").env_remove("XDG_CONFIG_HOME");
+        let out = command.output().unwrap();
+        (out.status.code(), String::from_utf8_lossy(&out.stderr).into_owned())
+    };
+    let (code, error) = start(&installer, "", "/nowhere");
+    assert!(code == Some(1) && !error.is_empty() && !c.uninstaller().exists(), "{code:?} {error}");
+
+    let search_path = format!("{}:{}", folder.display(), env::var("PATH").unwrap());
+    assert_eq!(start(&installer, "", &search_path), (Some(0), String::new()));
+    let wait = || {
+        for _ in 0..200 {
+            if let Ok(text) = fs::read_to_string(&shown) {
+                fs::remove_file(&shown).unwrap();
+                return text;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(100));
+        }
+        panic!("nothing was shown");
+    };
+    let text = wait();
+    assert!(text.contains("Acme Notes is ready") && text.trim_end().ends_with("Close / Enter"), "{text}");
+    assert!(c.uninstaller().is_file());
+
+    assert_eq!(start(&c.uninstaller(), "y", &search_path), (Some(0), String::new()));
+    let text = wait();
+    assert!(text.contains("Acme Notes") && !c.uninstaller().exists(), "{text}");
 }

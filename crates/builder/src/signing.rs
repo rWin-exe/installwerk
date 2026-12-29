@@ -3,6 +3,7 @@
 
 use crate::{
     diagnostic::{Diagnostic, Explain, mistake, say},
+    edit::quoted,
     load::Loaded,
     packages::{Node, Tree},
 };
@@ -161,7 +162,7 @@ pub fn check(loaded: &Loaded) -> Vec<Diagnostic> {
             messages.push(
                 Diagnostic::error(field, say!("the command does not say where the file belongs"))
                     .help(say!("write {file} in its place"))
-                    .fix(say!("Append the file"), format!("{:?}", format!("{command} \"{{file}}\""))),
+                    .fix(say!("Append the file"), quoted(&format!("{command} \"{{file}}\""))),
             );
         }
     }

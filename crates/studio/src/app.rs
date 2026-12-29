@@ -8,7 +8,7 @@ use crate::{
     preferences::{Look, Preferences},
     start::{self, Choice},
 };
-use installwerk_builder::load::FILE_NAME;
+use installwerk_builder::{import::import, load::FILE_NAME};
 use installwerk_ui::{
     dialogs::Pick,
     egui::{
@@ -16,13 +16,14 @@ use installwerk_ui::{
         accesskit::Live, vec2,
     },
     fonts::{self, SystemFonts, bold, regular},
-    mirror,
+    languages, mirror,
     picture::Picture,
     shell::View,
     theme::{self, palette},
     widgets::{self, Field, Kind, rich},
 };
 use std::{
+    collections::BTreeMap,
     path::{Path, PathBuf},
     sync::Arc,
     time::{Duration, Instant},
@@ -84,7 +85,10 @@ impl Studio {
     }
 
     fn apply_preferences(&mut self, ctx: &Context) {
-        lang::set(self.preferences.language.as_deref().unwrap_or(&system_language()));
+        match &self.preferences.language {
+            Some(language) => lang::set(std::slice::from_ref(language)),
+            None => lang::set(&languages::preferred()),
+        }
         ctx.set_theme(match self.preferences.look {
             Look::System => ThemePreference::System,
             Look::Light => ThemePreference::Light,
@@ -103,6 +107,9 @@ impl Studio {
     fn open(&mut self, ctx: &Context, path: &Path) {
         let file = if path.is_dir() { path.join(FILE_NAME) } else { path.to_owned() };
         let file = std::path::absolute(&file).unwrap_or(file);
+        if is_script(&file) {
+            return self.take_over(ctx, &file);
+        }
         match Document::open(&file) {
             Ok(document) => {
                 self.editor = Some(Box::new(Editor::new(ctx, document)));
@@ -114,6 +121,34 @@ impl Studio {
                     fill(t("{0} cannot be opened: {1}"), &[&file.display().to_string(), &lang::failure(&e)]),
                     true,
                 );
+            }
+        }
+    }
+
+    /// Turns the script of another installer into a project. Like a new one, it is only written when somebody saves it.
+    fn take_over(&mut self, ctx: &Context, script: &Path) {
+        let file = script.with_file_name(FILE_NAME);
+        if file.is_file() {
+            self.open(ctx, &file);
+            return self.tell(t("This folder already has a project.").to_owned(), false);
+        }
+        match import(script, &BTreeMap::new()) {
+            Ok(imported) => {
+                let remarks = imported.remarks();
+                let document = Document::new(&file, imported.text, String::new());
+                let mut editor = Editor::new(ctx, document);
+                // What needs attention can only be read in the text.
+                if let Some(line) = remarks {
+                    editor.show_line(line);
+                }
+                self.editor = Some(Box::new(editor));
+            }
+            Err(e) => {
+                let text = fill(
+                    t("{0} cannot be opened: {1}"),
+                    &[&script.display().to_string(), &lang::failure(&e)],
+                );
+                self.tell(text, true);
             }
         }
     }
@@ -204,7 +239,7 @@ impl Studio {
     }
 
     fn ask_open(&mut self, ctx: &Context) {
-        self.picker.ask(Wish::Open, Pick::File(&["toml"]), &self.usual_folder(), ctx);
+        self.picker.ask(Wish::Open, Pick::File(&["toml", "iss", "nsi"]), &self.usual_folder(), ctx);
     }
 
     fn answers(&mut self, ctx: &Context) {
@@ -222,7 +257,7 @@ impl Studio {
         let dropped: Vec<PathBuf> =
             ctx.input(|i| i.raw.dropped_files.iter().map(|f| f.path().to_owned()).collect());
         let Some(first) = dropped.first() else { return };
-        let is_project = first.extension().is_some_and(|e| e == "toml");
+        let is_project = is_script(first) || first.extension().is_some_and(|e| e == "toml");
         match &mut self.editor {
             _ if is_project => self.leave(ctx, After::Open(first.clone())),
             Some(editor) => editor.add_files(&dropped.iter().map(PathBuf::as_path).collect::<Vec<_>>()),
@@ -250,9 +285,9 @@ impl Studio {
     fn unsaved_question(&mut self, ctx: &Context) {
         let Some(after) = self.question.clone() else { return };
         let name = self.editor.as_ref().map(|e| e.name()).unwrap_or_default();
-        let (save, discard, cancel) = widgets::modal(ctx, "unsaved", |ui| {
+        let title = fill(t("Save the changes to {0}?"), &[&name]);
+        let (save, discard, cancel) = widgets::modal(ctx, "unsaved", &title, |ui| {
             ui.spacing_mut().item_spacing.y = 10.0;
-            let title = fill(t("Save the changes to {0}?"), &[&name]);
             widgets::title(ui, &title, 18.0);
             widgets::paragraph(ui, t("Otherwise they are lost."));
             ui.add_space(6.0);
@@ -289,11 +324,13 @@ impl Studio {
             Wish::LoadKey => t("File with the key"),
         };
         let exists = Path::new(text.trim()).exists();
-        let (ok, cancel) = widgets::modal(ctx, "typing", |ui| {
+        let (ok, cancel) = widgets::modal(ctx, "typing", title, |ui| {
             ui.spacing_mut().item_spacing.y = 10.0;
             widgets::title(ui, title, 18.0);
             let field = Field { label: title, width: 380.0, wrong: !exists, ..Default::default() };
-            widgets::text_field(ui, &mut text, field).request_focus();
+            let field = widgets::text_field(ui, &mut text, field);
+            // Whoever clicks somewhere else can go on typing.
+            widgets::focus_in_dialog(ui, &field);
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                 let ok = ui
                     .add_enabled_ui(exists, |ui| widgets::button(ui, Kind::Primary, t("OK")).clicked())
@@ -320,7 +357,7 @@ impl Studio {
         }
         let p = palette(ctx);
         let before = self.preferences.clone();
-        let close = widgets::modal(ctx, "preferences", |ui| {
+        let close = widgets::modal(ctx, "preferences", t("Preferences"), |ui| {
             ui.spacing_mut().item_spacing.y = 8.0;
             widgets::title(ui, t("Preferences"), 18.0);
             ui.add_space(4.0);
@@ -336,7 +373,7 @@ impl Studio {
                 Look::Light => "light",
                 Look::Dark => "dark",
             };
-            match crate::controls::segmented(ui, &looks, current) {
+            match crate::controls::segmented(ui, t("Look of the Studio"), &looks, current) {
                 Some("light") => self.preferences.look = Look::Light,
                 Some("dark") => self.preferences.look = Look::Dark,
                 Some(_) => self.preferences.look = Look::System,
@@ -429,6 +466,7 @@ impl View for Studio {
         self.unsaved_question(&ctx);
         self.typing(&ctx);
         self.preferences(&ctx);
+        widgets::end_of_dialogs(&ctx);
         self.show_notice(&ctx);
     }
 
@@ -464,10 +502,8 @@ fn home() -> Option<PathBuf> {
     std::env::var_os(name).map(PathBuf::from).filter(|p| p.is_dir())
 }
 
-/// Language of the computer, as far as it can be recognised without asking the system.
-fn system_language() -> String {
-    ["LC_ALL", "LC_MESSAGES", "LANG"]
-        .iter()
-        .find_map(|name| std::env::var(name).ok().filter(|v| !v.is_empty()))
-        .unwrap_or_default()
+/// Whether this is a script of Inno Setup or NSIS.
+fn is_script(file: &Path) -> bool {
+    file.extension()
+        .is_some_and(|ending| ending.eq_ignore_ascii_case("iss") || ending.eq_ignore_ascii_case("nsi"))
 }

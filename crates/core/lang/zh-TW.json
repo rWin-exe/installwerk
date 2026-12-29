@@ -10,6 +10,7 @@
   "retry": "重試",
   "yes": "是",
   "no": "否",
+  "language": "語言",
   "continue": "繼續",
   "remove": "移除",
   "repair": "修復",
@@ -101,6 +102,7 @@
   "uninstall_done": "{name} 已移除",
   "uninstall_done_text": "感謝您使用 {name}。",
   "uninstall_left": "部分項目無法移除：",
+  "uninstall_failed": "無法移除 {name}",
 
   "news_search": "正在尋找新版本…",
   "news_latest": "已是最新版本",
@@ -130,5 +132,6 @@
   "error_signature": "下載的檔案不是原始檔案，因此沒有使用。",
   "running_title": "{name} 仍處於開啟狀態",
   "running_text": "繼續之前，請儲存您的工作並關閉此程式。",
+  "running_lost": "此程式沒有關閉。如果現在強制結束，未儲存的工作將會遺失。",
   "running_close": "替我關閉"
 }

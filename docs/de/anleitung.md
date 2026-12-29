@@ -47,6 +47,9 @@ main = "notes"
 from = "dist"
 ```
 
+Wenn du schon ein Skript für Inno Setup oder NSIS hast, macht `installwerk import setup.iss` daraus ein Projekt:
+[Umzug](umzug.md) erklärt, was dich erwartet.
+
 `installwerk check` sucht nach Fehlern, `installwerk build` erstellt den Installer. Editoren, die TOML kennen,
 zeigen Vorschläge und Erklärungen, wenn die erste Zeile der Datei so lautet:
 
@@ -93,6 +96,29 @@ eigene. Systeme, für die du kein Programm hast, lässt du weg. Was unter FreeBS
 
 Ändere `version` und baue noch einmal. Der neue Installer erkennt die alte Version, aktualisiert sie, entfernt
 Dateien, die es nicht mehr gibt, und behält die Einstellungen der Benutzer. Ändere dafür nie die `id`.
+
+## Bevor du veröffentlichst
+
+```sh
+installwerk test out/Acme-Notes-Setup-1.4.0-linux-x64.run --from Acme-Notes-Setup-1.3.0-linux-x64.run
+```
+
+probiert den fertigen Installer aus: Er installiert das Programm, installiert es noch einmal, aktualisiert es von der
+älteren Version und entfernt es wieder. Danach sagt der Befehl, was übrig geblieben ist, zum Beispiel weil einem Befehl
+das `undo` fehlt, und ob die Einstellungen der Benutzer die Aktualisierung überstanden haben. Ohne `--from` entfällt die
+Aktualisierung.
+
+Unter macOS, Linux und FreeBSD wird ein Programm für eine einzelne Person in einem eigenen persönlichen Ordner
+ausprobiert. Windows kennt so etwas nicht, und ein Programm für alle oder mit einem Hintergrunddienst gehört dem ganzen
+Computer; dort wird also wirklich installiert. Der Versuch beginnt gar nicht erst, wenn das Programm schon installiert ist
+oder Dateien von ihm vorhanden sind. Am besten passt er in die [automatischen Abläufe](rezepte.md#bauen), wo jeder
+Computer neu ist.
+
+Stellt der Installer Fragen, beantwortest du sie [wie gewohnt](befehlszeile.md) am Ende, hinter zwei Bindestrichen:
+
+```sh
+installwerk test out/Acme-Notes-Setup-1.4.0-linux-x64.run -- --answer port=8080
+```
 
 ## Was andere sehen
 

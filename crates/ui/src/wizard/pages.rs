@@ -1,19 +1,35 @@
 //! The individual pages.
 
-use super::{Browse, Host, Outcome, Page, Purpose, Wizard, hint};
+use super::{Browse, Host, Outcome, Page, Wizard, hint};
 use crate::{
     fonts::{bold, regular},
     icons::{self, Icon},
     theme::palette,
     widgets::{self, Check, Field, Kind as ButtonKind},
 };
-use egui::{Align, Key, Label, Layout, Margin, ScrollArea, Sense, Stroke, Ui, Vec2, vec2};
+use egui::{Align, Key, Label, Layout, Margin, Role, ScrollArea, Sense, Stroke, Ui, Vec2, vec2};
 use installwerk_core::{
     lang::Msg,
     manifest::{Kind, Question, Scope},
     record::Stage,
 };
 use std::path::Path;
+
+/// What there is to say about the space on the disk.
+struct Space {
+    text: String,
+    enough: bool,
+}
+
+impl Space {
+    fn show(&self, ui: &mut Ui) {
+        let p = palette(ui.ctx());
+        let label = widgets::small(ui, &self.text, if self.enough { hint(&p) } else { p.danger });
+        if !self.enough {
+            widgets::announce(&label);
+        }
+    }
+}
 
 impl<H: Host> Wizard<H> {
     pub(super) fn body(&mut self, ui: &mut Ui) {
@@ -26,8 +42,9 @@ impl<H: Host> Wizard<H> {
             Page::Options => self.options(ui),
             Page::Form(i) => self.form(ui, i),
             Page::Progress => {
-                let title = self.fill(if self.removing { Msg::UninstallWork } else { Msg::InstallTitle });
-                widgets::heading(ui, &title, if self.removing { "" } else { self.text(Msg::InstallText) });
+                let removing = self.is_removing();
+                let title = self.fill(if removing { Msg::UninstallWork } else { Msg::InstallTitle });
+                widgets::heading(ui, &title, if removing { "" } else { self.text(Msg::InstallText) });
                 ui.add_space(12.0);
                 self.progress(ui);
             }
@@ -38,7 +55,14 @@ impl<H: Host> Wizard<H> {
                     self.result(ui);
                 });
             }
-            Page::Remove => {}
+            Page::Remove => {
+                let title = self.fill(Msg::UninstallQuestion);
+                widgets::heading(ui, &title, self.text(Msg::UninstallText));
+                if self.host.has_settings() {
+                    let label = self.text(Msg::UninstallData).to_owned();
+                    self.row(ui, |ui, wizard| widgets::checkbox(ui, &mut wizard.delete_settings, &label));
+                }
+            }
         }
     }
 
@@ -47,7 +71,7 @@ impl<H: Host> Wizard<H> {
         let ctx = ui.ctx().clone();
         match self.page {
             Page::Progress => {
-                let possible = !self.removing && self.host.work().stage != Stage::Undo;
+                let possible = !self.is_removing() && self.host.work().stage != Stage::Undo;
                 ui.add_enabled_ui(possible, |ui| {
                     if widgets::button(ui, ButtonKind::Secondary, self.text(Msg::Cancel)).clicked() {
                         self.asking = true;
@@ -60,8 +84,24 @@ impl<H: Host> Wizard<H> {
                 if self.primary(ui, text.to_owned(), true) {
                     self.finish();
                 }
-                if failed && widgets::button(ui, ButtonKind::Secondary, self.text(Msg::ShowLog)).clicked() {
-                    self.host.show_log();
+                if self.can_try_again()
+                    && widgets::button(ui, ButtonKind::Secondary, self.text(Msg::Retry)).clicked()
+                {
+                    self.try_again(&ctx);
+                } else if failed {
+                    ui.with_layout(Layout::left_to_right(Align::Center), |ui| {
+                        if widgets::link(ui, self.text(Msg::ShowLog)).clicked() {
+                            self.host.show_log();
+                        }
+                    });
+                }
+            }
+            // Nobody should delete something by accident, so Enter does nothing here.
+            Page::Remove => {
+                if widgets::button(ui, ButtonKind::Danger, self.text(Msg::Remove)).clicked() {
+                    self.go_on(&ctx);
+                } else if widgets::button(ui, ButtonKind::Secondary, self.text(Msg::Back)).clicked() {
+                    self.go_back();
                 }
             }
             // The cards on this page are the buttons.
@@ -107,16 +147,20 @@ impl<H: Host> Wizard<H> {
     }
 
     /// The main button; Enter works from everywhere on the page.
-    fn primary(&mut self, ui: &mut Ui, text: String, enabled: bool) -> bool {
+    pub(super) fn primary(&mut self, ui: &mut Ui, text: String, enabled: bool) -> bool {
         let response = ui.add_enabled_ui(enabled, |ui| widgets::button(ui, ButtonKind::Primary, &text)).inner;
         let other_focus = ui.memory(|m| m.focused()).is_some_and(|id| id != response.id);
         let in_text = ui.ctx().text_edit_focused();
-        let enter =
-            enabled && !self.asking && ui.input(|i| i.key_pressed(Key::Enter)) && (!other_focus || in_text);
-        response.clicked() || enter
+        let free = enabled && !self.is_covered() && (!other_focus || in_text);
+        response.clicked() || (free && ui.input(|i| i.key_pressed(Key::Enter)))
     }
 
-    fn has_details(&self) -> bool {
+    /// After a failure that was undone, for example because a file was in use.
+    pub(super) fn can_try_again(&self) -> bool {
+        matches!(self.outcome, Some(Outcome::Failed { undone: true, .. }))
+    }
+
+    pub(super) fn has_details(&self) -> bool {
         !self.manifest.components.is_empty() || !self.manifest.options.is_empty()
     }
 
@@ -191,12 +235,12 @@ impl<H: Host> Wizard<H> {
                     let (rect, _) = ui.allocate_exact_size(Vec2::splat(22.0), Sense::hover());
                     icons::paint(ui.painter(), icon, rect, color);
                     ui.add_space(4.0);
-                    ui.vertical(|ui| widgets::paragraph(ui, text));
+                    ui.vertical(|ui| widgets::announce(&widgets::paragraph(ui, text)));
                 });
             });
     }
 
-    fn installed(&mut self, ui: &mut Ui) {
+    pub(super) fn installed(&mut self, ui: &mut Ui) {
         let (title, text) = (self.fill(Msg::InstalledTitle), self.fill(Msg::InstalledText));
         if !self.is_express() {
             widgets::heading(ui, &title, &text);
@@ -274,27 +318,12 @@ impl<H: Host> Wizard<H> {
         let scopes = self.manifest.install.scopes.clone();
         if scopes.len() > 1 {
             ui.spacing_mut().item_spacing.y = 10.0;
-            for scope in [Scope::User, Scope::Machine] {
-                let (icon, title, text) = match scope {
-                    Scope::User => (Icon::Person, Msg::ScopeUser, Msg::ScopeUserText),
-                    Scope::Machine => (Icon::People, Msg::ScopeMachine, Msg::ScopeMachineText),
-                };
-                let selected = self.choices.scope == scope;
-                let clicked =
-                    widgets::card(ui, Some(selected), icon, self.text(title), self.text(text)).clicked();
-                if clicked && !selected {
-                    // Keep a folder that was chosen by hand.
-                    let suggested = self.host.default_folder(self.choices.scope);
-                    if Path::new(self.folder.trim()) == suggested {
-                        self.folder = self.host.default_folder(scope).display().to_string();
-                    }
-                    self.choices.scope = scope;
-                }
-            }
+            widgets::group(ui, Role::RadioGroup, &title, |ui| self.scopes(ui));
             ui.add_space(10.0);
         }
         let p = palette(ui.ctx());
         let problem = self.folder_problem();
+        let space = self.space(true);
         if self.manifest.install.ask_folder {
             let label = self.text(Msg::FolderLabel).to_owned();
             ui.add(Label::new(widgets::rich(&label, bold(13.0), p.text)));
@@ -307,7 +336,9 @@ impl<H: Host> Wizard<H> {
                     0.0
                 };
                 let width = ui.available_width() - room;
-                let field = Field { label: &label, width, wrong: problem.is_some(), ..Default::default() };
+                let about = problem.as_ref().unwrap_or(&space.text);
+                let wrong = problem.is_some();
+                let field = Field { label: &label, width, wrong, about, ..Default::default() };
                 widgets::text_field(ui, &mut self.folder, field);
                 if browse && widgets::button(ui, ButtonKind::Secondary, &button).clicked() {
                     self.browsing = None;
@@ -315,24 +346,58 @@ impl<H: Host> Wizard<H> {
                 }
             });
         }
-        let needed =
-            self.language.fill(Msg::SpaceNeeded, &[("size", &self.language.size(self.needed_space()))]);
-        let free = self.host.free_space(Path::new(self.folder.trim()));
-        let free = free.map(|f| self.language.fill(Msg::SpaceFree, &[("size", &self.language.size(f))]));
         match problem {
-            Some(problem) => widgets::small(ui, &problem, p.danger),
-            None => widgets::small(
-                ui,
-                &[Some(needed), free].into_iter().flatten().collect::<Vec<_>>().join("  ·  "),
-                hint(&p),
-            ),
-        };
+            Some(problem) => widgets::announce(&widgets::small(ui, &problem, p.danger)),
+            None => space.show(ui),
+        }
+    }
+
+    /// For whom the program is installed.
+    fn scopes(&mut self, ui: &mut Ui) {
+        for scope in [Scope::User, Scope::Machine] {
+            let (icon, title, text) = match scope {
+                Scope::User => (Icon::Person, Msg::ScopeUser, Msg::ScopeUserText),
+                Scope::Machine => (Icon::People, Msg::ScopeMachine, Msg::ScopeMachineText),
+            };
+            let selected = self.choices.scope == scope;
+            let card = widgets::card(ui, Some(selected), icon, self.text(title), self.text(text));
+            if card.clicked() && !selected {
+                // Keep a folder that was chosen by hand.
+                let suggested = self.host.default_folder(self.choices.scope);
+                if Path::new(self.folder.trim()) == suggested {
+                    self.folder = self.host.default_folder(scope).display().to_string();
+                }
+                self.choices.scope = scope;
+            }
+        }
+    }
+
+    /// How much space is needed. What is available only matters for choosing the folder, unless it is not enough.
+    fn space(&self, both: bool) -> Space {
+        let needed = self.needed_space();
+        let free = self.host.free_space(Path::new(self.folder.trim()));
+        let size = |bytes| self.language.size(bytes);
+        if let Some(free) = free.filter(|free| *free < needed) {
+            let values = [("needed", size(needed)), ("free", size(free))];
+            let values = values.each_ref().map(|(name, size)| (*name, size.as_str()));
+            return Space { text: self.language.fill(Msg::ErrorSpace, &values), enough: false };
+        }
+        let needed = self.language.fill(Msg::SpaceNeeded, &[("size", &size(needed))]);
+        let free =
+            free.filter(|_| both).map(|free| self.language.fill(Msg::SpaceFree, &[("size", &size(free))]));
+        let text = [Some(needed), free].into_iter().flatten().collect::<Vec<_>>().join("  ·  ");
+        Space { text, enough: true }
     }
 
     fn components(&mut self, ui: &mut Ui) {
         let title = self.text(Msg::ComponentsTitle).to_owned();
         widgets::heading(ui, &title, self.text(Msg::ComponentsText));
-        let height = ui.available_height() - 28.0;
+        let p = palette(ui.ctx());
+        let software = (!self.software.is_empty())
+            .then(|| format!("{} {}", self.fill(Msg::SoftwareNeeded), self.software.join(", ")));
+        let layout = |text: String| ui.painter().layout(text, regular(12.5), p.muted, ui.available_width());
+        let more = software.clone().map_or(0.0, |text| layout(text).size().y + 6.0);
+        let height = ui.available_height() - 28.0 - more;
         self.row(ui, |ui, wizard| {
             ScrollArea::vertical().max_height(height).show(ui, |ui| {
                 ui.spacing_mut().item_spacing.y = 2.0;
@@ -356,14 +421,17 @@ impl<H: Host> Wizard<H> {
                         } else {
                             wizard.choices.components.remove(&component.id);
                         }
+                        wizard.choices_changed();
                     }
                 }
             });
         });
-        let p = palette(ui.ctx());
-        let total =
-            self.language.fill(Msg::SpaceNeeded, &[("size", &self.language.size(self.needed_space()))]);
-        ui.with_layout(Layout::bottom_up(Align::LEFT), |ui| widgets::small(ui, &total, hint(&p)));
+        ui.with_layout(Layout::bottom_up(Align::LEFT), |ui| {
+            self.space(false).show(ui);
+            if let Some(software) = software {
+                widgets::small(ui, &software, hint(&p));
+            }
+        });
     }
 
     fn options(&mut self, ui: &mut Ui) {
@@ -420,13 +488,17 @@ impl<H: Host> Wizard<H> {
         }
         ui.add(Label::new(widgets::rich(label, bold(13.0), p.text)).wrap());
         let problem = question.problem(&answer).filter(|_| self.touched.contains(&question.id));
+        let problem = problem.map(|(msg, value)| self.language.fill(msg, &[("value", &value)]));
+        let help = question.help.get(code);
         if question.kind == Kind::Choice {
-            for choice in &question.choices {
-                let selected = choice.value == answer;
-                if widgets::radio(ui, selected, choice.label.get(code)).clicked() {
-                    answer.clone_from(&choice.value);
+            widgets::group(ui, Role::RadioGroup, label, |ui| {
+                for choice in &question.choices {
+                    let selected = choice.value == answer;
+                    if widgets::radio(ui, selected, choice.label.get(code)).clicked() {
+                        answer.clone_from(&choice.value);
+                    }
                 }
-            }
+            });
         } else {
             let path = matches!(question.kind, Kind::Folder | Kind::File) && self.host.can_browse();
             ui.horizontal(|ui| {
@@ -438,6 +510,7 @@ impl<H: Host> Wizard<H> {
                     label,
                     width: if question.kind == Kind::Number { width.min(180.0) } else { width },
                     wrong: problem.is_some(),
+                    about: problem.as_deref().unwrap_or(help),
                     secret: question.kind == Kind::Password,
                     ..Default::default()
                 };
@@ -456,17 +529,13 @@ impl<H: Host> Wizard<H> {
             self.choices.answers.insert(question.id.clone(), answer);
         }
         match problem {
-            Some((msg, value)) => {
-                widgets::small(ui, &self.language.fill(msg, &[("value", &value)]), p.danger);
-            }
-            None if !question.help.is_empty() => {
-                widgets::small(ui, question.help.get(code), hint(&p));
-            }
+            Some(problem) => widgets::announce(&widgets::small(ui, &problem, p.danger)),
+            None if !help.is_empty() => drop(widgets::small(ui, help, hint(&p))),
             None => {}
         }
     }
 
-    fn progress(&mut self, ui: &mut Ui) {
+    pub(super) fn progress(&mut self, ui: &mut Ui) {
         let work = self.host.work();
         let msg = match work.stage {
             Stage::Prepare => Msg::WorkPrepare,
@@ -478,7 +547,7 @@ impl<H: Host> Wizard<H> {
             Stage::Undo => Msg::WorkUndo,
         };
         let label = self.language.fill(msg, &[("name", &work.about)]);
-        let label = if self.removing || self.purpose == Purpose::Remove { String::new() } else { label };
+        let label = if self.is_removing() { String::new() } else { label };
         // How much there is to load may be unknown.
         let busy = matches!(work.stage, Stage::Prepare | Stage::Software | Stage::Undo)
             || (work.stage == Stage::Download && work.fraction == 0.0);
@@ -487,7 +556,7 @@ impl<H: Host> Wizard<H> {
         let p = palette(ui.ctx());
         ui.horizontal(|ui| {
             ui.set_width(ui.available_width());
-            widgets::small(ui, &label, hint(&p));
+            widgets::announce(&widgets::small(ui, &label, hint(&p)));
             if !busy {
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                     widgets::small(ui, &format!("{:.0} %", work.fraction * 100.0), hint(&p));
@@ -496,9 +565,9 @@ impl<H: Host> Wizard<H> {
         });
     }
 
-    fn result(&mut self, ui: &mut Ui) {
+    pub(super) fn result(&mut self, ui: &mut Ui) {
         let p = palette(ui.ctx());
-        let removed = self.removing || self.purpose == Purpose::Remove;
+        let removed = self.is_removing();
         let outcome = self.outcome.clone().unwrap_or(Outcome::Done { restart: false });
         let (icon, color, title, text) = match &outcome {
             Outcome::Done { .. } if removed => {
@@ -513,8 +582,9 @@ impl<H: Host> Wizard<H> {
                 (Icon::Check, p.success, self.fill(Msg::DoneTitle), self.fill(msg))
             }
             Outcome::Left(paths) => {
-                let list = paths.iter().take(4).cloned().collect::<Vec<_>>().join("\n");
-                let text = format!("{}\n{list}", self.text(Msg::UninstallLeft));
+                let mut list: Vec<&str> = paths.iter().take(4).map(String::as_str).collect();
+                list.extend((paths.len() > 4).then_some("…"));
+                let text = format!("{}\n{}", self.text(Msg::UninstallLeft), list.join("\n"));
                 (Icon::Info, p.accent, self.fill(Msg::UninstallDone), text)
             }
             Outcome::Cancelled => {
@@ -522,7 +592,8 @@ impl<H: Host> Wizard<H> {
             }
             Outcome::Failed { message, undone } => {
                 let state = self.text(if *undone { Msg::FailedText } else { Msg::FailedPartly });
-                (Icon::Cross, p.danger, self.fill(Msg::FailedTitle), format!("{message}\n\n{state}"))
+                let title = self.fill(if removed { Msg::UninstallFailed } else { Msg::FailedTitle });
+                (Icon::Cross, p.danger, title, format!("{message}\n\n{state}"))
             }
         };
         let on_badge = if p.dark { p.background } else { egui::Color32::WHITE };
@@ -531,10 +602,10 @@ impl<H: Host> Wizard<H> {
         icons::paint_badge(ui.painter(), icon, rect.center(), 34.0 * grown, color, on_badge);
         ui.add_space(16.0);
         ui.spacing_mut().item_spacing.y = 8.0;
-        widgets::title(ui, &title, 24.0);
+        widgets::announce(&widgets::title(ui, &title, 24.0));
         ui.scope(|ui| {
             ui.set_max_width(420.0);
-            widgets::paragraph(ui, &text);
+            widgets::announce(&widgets::paragraph(ui, &text));
         });
         if matches!(outcome, Outcome::Done { restart: false }) && self.can_launch() {
             ui.add_space(14.0);
@@ -544,185 +615,6 @@ impl<H: Host> Wizard<H> {
                 ui.set_max_width(width.min(ui.available_width()));
                 widgets::checkbox(ui, &mut self.start_now, &label);
             });
-        }
-    }
-
-    /// Everything on one page, in the middle of the window.
-    pub(super) fn express(&mut self, ui: &mut Ui) {
-        let ctx = ui.ctx().clone();
-        let p = palette(&ctx);
-        if self.page == Page::Result {
-            let space = (ui.available_height() - 290.0).max(0.0) / 2.0;
-            ui.add_space(space);
-            self.result(ui);
-            ui.with_layout(Layout::bottom_up(Align::Center), |ui| {
-                let failed = matches!(self.outcome, Some(Outcome::Failed { .. }));
-                if self.primary(ui, self.text(if failed { Msg::Close } else { Msg::Finish }).to_owned(), true)
-                {
-                    self.finish();
-                }
-                if failed && widgets::link(ui, self.text(Msg::ShowLog)).clicked() {
-                    self.host.show_log();
-                }
-            });
-            return;
-        }
-
-        ui.add_space(if self.purpose == Purpose::Remove { 4.0 } else { 18.0 });
-        let edge = if self.purpose == Purpose::Remove { 72.0 } else { 96.0 };
-        if let Some(icon) = &self.icon {
-            let (rect, _) = ui.allocate_exact_size(Vec2::splat(edge), Sense::hover());
-            icon.paint(ui, rect);
-            ui.add_space(10.0);
-        }
-        ui.spacing_mut().item_spacing.y = 6.0;
-        let app = self.manifest.app.clone();
-        let (title, text) = match self.page {
-            Page::Remove => (self.fill(Msg::UninstallQuestion), self.text(Msg::UninstallText).to_owned()),
-            Page::Installed => (self.fill(Msg::InstalledTitle), self.fill(Msg::InstalledText)),
-            Page::Progress if self.removing || self.purpose == Purpose::Remove => {
-                (self.fill(Msg::UninstallWork), String::new())
-            }
-            Page::Progress => (self.fill(Msg::InstallTitle), self.text(Msg::InstallText).to_owned()),
-            _ if self.is_blocked() => (app.name.clone(), self.blocked().unwrap_or_default()),
-            _ if self.is_update() => (self.fill(Msg::UpdateTitle), self.fill(Msg::UpdateText)),
-            _ => {
-                let about = app.description.get(&self.language.code);
-                let line = [app.version.as_str(), app.publisher.as_str()];
-                let line = line.iter().filter(|s| !s.is_empty()).copied().collect::<Vec<_>>().join("  ·  ");
-                // There is not enough space for everything, and hints are more important.
-                let short = about.is_empty() || !self.lacks.is_empty() || !self.software.is_empty();
-                (app.name.clone(), if short { line } else { format!("{line}\n{about}") })
-            }
-        };
-        widgets::title(ui, &title, 24.0);
-        ui.scope(|ui| {
-            ui.set_max_width(400.0);
-            if !text.is_empty() {
-                widgets::paragraph(ui, &text);
-            }
-        });
-        ui.add_space(20.0);
-        match self.page {
-            Page::Progress => {
-                ui.scope(|ui| {
-                    ui.set_max_width(380.0);
-                    ui.with_layout(Layout::top_down(Align::LEFT), |ui| self.progress(ui));
-                });
-                let possible = !self.removing && self.purpose != Purpose::Remove;
-                if possible && self.host.work().stage != Stage::Undo {
-                    ui.with_layout(Layout::bottom_up(Align::Center), |ui| {
-                        if widgets::button(ui, ButtonKind::Secondary, self.text(Msg::Cancel)).clicked() {
-                            self.asking = true;
-                        }
-                    });
-                }
-            }
-            Page::Installed => {
-                ui.scope(|ui| {
-                    ui.set_max_width(440.0);
-                    ui.with_layout(Layout::top_down(Align::LEFT), |ui| self.installed(ui));
-                });
-            }
-            Page::Remove => {
-                if self.host.has_settings() {
-                    let label = self.text(Msg::UninstallData).to_owned();
-                    let line = ui.painter().layout_no_wrap(label.clone(), regular(14.0), p.text);
-                    ui.scope(|ui| {
-                        ui.set_max_width(line.size().x + 52.0);
-                        widgets::checkbox(ui, &mut self.delete_settings, &label);
-                    });
-                }
-                ui.with_layout(Layout::bottom_up(Align::Center), |ui| {
-                    let (remove, cancel) =
-                        (self.text(Msg::Remove).to_owned(), self.text(Msg::Cancel).to_owned());
-                    let width = widgets::button_width(ui, ButtonKind::Danger, &remove)
-                        + widgets::button_width(ui, ButtonKind::Secondary, &cancel)
-                        + ui.spacing().item_spacing.x;
-                    ui.allocate_ui(vec2(width, 40.0), |ui| {
-                        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                            if widgets::button(ui, ButtonKind::Danger, &remove).clicked() {
-                                self.go_on(&ctx);
-                            }
-                            if widgets::button(ui, ButtonKind::Secondary, &cancel).clicked() {
-                                self.finished = true;
-                            }
-                        });
-                    });
-                });
-            }
-            _ if self.is_blocked() => {
-                if self.primary(ui, self.text(Msg::Close).to_owned(), true) {
-                    self.finished = true;
-                }
-            }
-            _ => {
-                self.customize = false;
-                let msg = match (self.is_last_question(), self.is_update()) {
-                    (false, _) => Msg::Next,
-                    (true, true) => Msg::Update,
-                    (true, false) => Msg::Install,
-                };
-                if self.primary(ui, self.text(msg).to_owned(), true) {
-                    self.go_on(&ctx);
-                    return;
-                }
-                let known = self.is_update();
-                let folder =
-                    !known && (self.manifest.install.ask_folder || self.manifest.install.scopes.len() > 1);
-                if folder || self.has_details() {
-                    ui.add_space(6.0);
-                    if widgets::link(ui, self.text(Msg::Customize)).clicked() {
-                        self.customize = true;
-                        self.go_on(&ctx);
-                        return;
-                    }
-                }
-                ui.add_space(8.0);
-                ui.scope(|ui| {
-                    ui.set_max_width(460.0);
-                    for (text, _) in &self.lacks {
-                        widgets::small(ui, text, p.danger);
-                    }
-                    if !self.software.is_empty() {
-                        let text = format!("{} {}", self.fill(Msg::SoftwareNeeded), self.software.join(", "));
-                        widgets::small(ui, &text, hint(&p));
-                    }
-                });
-                ui.with_layout(Layout::bottom_up(Align::Center), |ui| {
-                    self.language_menu(ui);
-                    if self.manifest.license.is_some() && !known {
-                        widgets::small(ui, self.text(Msg::LicenseImplied), hint(&p));
-                        if widgets::link(ui, self.text(Msg::LicenseTitle)).clicked() {
-                            self.reading = true;
-                        }
-                    }
-                });
-            }
-        }
-        self.license_window(&ctx);
-    }
-
-    /// Shows the licence of an express installation.
-    fn license_window(&mut self, ctx: &egui::Context) {
-        if !self.reading {
-            return;
-        }
-        let close = widgets::modal(ctx, "license", |ui| {
-            ui.set_width(460.0);
-            ui.spacing_mut().item_spacing.y = 14.0;
-            widgets::title(ui, self.text(Msg::LicenseTitle), 18.0);
-            ScrollArea::vertical().max_height(280.0).show(ui, |ui| {
-                let text = self.manifest.license.as_ref().map_or("", |l| l.get(&self.language.code));
-                widgets::paragraph(ui, text);
-            });
-            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                widgets::button(ui, ButtonKind::Primary, self.text(Msg::Close)).clicked()
-            })
-            .inner
-        });
-        if close || ctx.input(|i| i.key_pressed(Key::Escape)) {
-            self.reading = false;
         }
     }
 }

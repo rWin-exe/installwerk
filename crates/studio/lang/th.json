@@ -156,7 +156,7 @@
  "Compression": "การบีบอัด",
  "Contact": "ข้อมูลติดต่อ",
  "Continue even if the command fails. Otherwise a failure undoes the installation.": "ดำเนินการ​ต่อ​แม้​คำสั่ง​จะ​ล้มเหลว มิฉะนั้น​หาก​คำสั่ง​ล้มเหลว จะ​เลิกทำ​การ​ติดตั้ง",
- "Continue with an installwerk.toml.": "ทำงาน​ต่อ​จาก installwerk.toml",
+ "An installwerk.toml, or a script of Inno Setup or NSIS.": "ไฟล์ installwerk.toml หรือ​สคริปต์​ของ Inno Setup หรือ NSIS",
  "Copyright": "ลิขสิทธิ์",
  "Copyright notice, for example `© 2026 Example Ltd`.": "ข้อความ​แจ้ง​ลิขสิทธิ์ เช่น `© 2026 Example Ltd`",
  "Create a key": "สร้างคีย์",

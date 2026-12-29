@@ -156,7 +156,7 @@
  "Compression": "Compressió",
  "Contact": "Contacte",
  "Continue even if the command fails. Otherwise a failure undoes the installation.": "Es continua encara que l’ordre falli. Si no, un error desfà la instal·lació.",
- "Continue with an installwerk.toml.": "Continueu amb un installwerk.toml.",
+ "An installwerk.toml, or a script of Inno Setup or NSIS.": "Un installwerk.toml o un script d’Inno Setup o NSIS.",
  "Copyright": "Copyright",
  "Copyright notice, for example `© 2026 Example Ltd`.": "Avís de copyright, per exemple `© 2026 Example Ltd`.",
  "Create a key": "Crea una clau",

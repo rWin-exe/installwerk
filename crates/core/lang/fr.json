@@ -10,6 +10,7 @@
   "retry": "Réessayer",
   "yes": "Oui",
   "no": "Non",
+  "language": "Langue",
   "continue": "Continuer",
   "remove": "Supprimer",
   "repair": "Réparer",
@@ -101,6 +102,7 @@
   "uninstall_done": "{name} a été supprimé",
   "uninstall_done_text": "Merci d’avoir utilisé {name}.",
   "uninstall_left": "Certains éléments n’ont pas pu être supprimés :",
+  "uninstall_failed": "{name} n’a pas pu être supprimé",
 
   "news_search": "Recherche d’une nouvelle version…",
   "news_latest": "Tout est à jour",
@@ -130,5 +132,6 @@
   "error_signature": "Le fichier téléchargé n’est pas authentique et n’a pas été utilisé.",
   "running_title": "{name} est encore ouvert",
   "running_text": "Veuillez enregistrer votre travail et fermer le programme avant de continuer.",
+  "running_lost": "Le programme ne s’est pas fermé. S’il est arrêté maintenant, le travail non enregistré sera perdu.",
   "running_close": "Le fermer pour moi"
 }

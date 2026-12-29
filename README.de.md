@@ -98,6 +98,8 @@ und [FreeBSD](docs/de/freebsd.md).
 
 - **Für Einsteiger gemacht.** Programmordner auswählen, fertig. Fehler werden erklärt, und die meisten
   sind mit einem Klick behoben.
+- **Leicht umzuziehen.** `installwerk import` übernimmt Skripte von Inno Setup und NSIS und listet auf, worum du dich
+  kümmern musst.
 - **Ein Projekt, vier Systeme.** Alles auf dem Rechner bauen, den du ohnehin hast.
 - **Überall zu Hause.** Assistent und Studio sprechen 44 Sprachen und nehmen von selbst die des Computers,
   Arabisch, Persisch, Hebräisch und Urdu von rechts nach links mit gespiegeltem Fenster.
@@ -105,12 +107,14 @@ und [FreeBSD](docs/de/freebsd.md).
   Updates, die installierte Programme selbst laden, alles mit gewöhnlichem Webspace.
 - **Hinterlässt keine Reste.** Jede Änderung wird notiert, bevor sie passiert. Bricht eine Installation
   ab, wird alles zurückgenommen, und die Deinstallation entfernt genau das, was installiert wurde.
+  `installwerk test` beweist es für deinen Installer.
 - **Klein.** Ein eigenständiges Programm; auf dem Zielrechner muss nichts vorinstalliert sein.
 - **Kostenlos.** MIT-Lizenz, keine Bezahlstufen, keine gesperrten Funktionen.
 
 ## Dokumente
 
 - [Dein erster Installer](docs/de/anleitung.md) – Schritt für Schritt
+- [Umzug von Inno Setup oder NSIS](docs/de/umzug.md) – aus einem vorhandenen Skript wird ein Projekt
 - [Rezepte](docs/de/rezepte.md) – Lösungen für häufige Aufgaben, fertig zum Kopieren
 - [FreeBSD](docs/de/freebsd.md) – was dort anders ist
 - [Referenz der Projektdatei](docs/de/referenz.md) – jede Einstellung

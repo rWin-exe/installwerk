@@ -156,7 +156,7 @@
  "Compression": "Pemampatan",
  "Contact": "Maklumat hubungan",
  "Continue even if the command fails. Otherwise a failure undoes the installation.": "Teruskan walaupun perintah gagal. Jika tidak, kegagalan akan membatalkan pemasangan.",
- "Continue with an installwerk.toml.": "Teruskan dengan installwerk.toml.",
+ "An installwerk.toml, or a script of Inno Setup or NSIS.": "Fail installwerk.toml, atau skrip Inno Setup atau NSIS.",
  "Copyright": "Hak cipta",
  "Copyright notice, for example `© 2026 Example Ltd`.": "Notis hak cipta, contohnya `© 2026 Example Ltd`.",
  "Create a key": "Cipta kunci",

@@ -10,6 +10,7 @@
   "retry": "Försök igen",
   "yes": "Ja",
   "no": "Nej",
+  "language": "Språk",
   "continue": "Fortsätt",
   "remove": "Ta bort",
   "repair": "Reparera",
@@ -101,6 +102,7 @@
   "uninstall_done": "{name} har tagits bort",
   "uninstall_done_text": "Tack för att du har använt {name}.",
   "uninstall_left": "Några objekt kunde inte tas bort:",
+  "uninstall_failed": "{name} kunde inte tas bort",
 
   "news_search": "Söker efter en ny version…",
   "news_latest": "Allt är uppdaterat",
@@ -130,5 +132,6 @@
   "error_signature": "Den hämtade filen är inte äkta och har inte använts.",
   "running_title": "{name} är fortfarande öppet",
   "running_text": "Spara ditt arbete och stäng programmet innan du fortsätter.",
+  "running_lost": "Programmet stängdes inte. Om det avslutas nu går osparat arbete förlorat.",
   "running_close": "Stäng det åt mig"
 }

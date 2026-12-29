@@ -9,13 +9,13 @@ use crate::{
     work::Report,
 };
 use installwerk_builder::{
-    Diagnostic, Severity,
+    Diagnostic, Severity, arguments,
     diagnostic::Fix,
     edit::{
         self,
         toml_edit::{Array, Value},
     },
-    keys, signing,
+    keys,
 };
 use installwerk_core::{Os, lang::LANGUAGES, placeholder::FOLDERS};
 use installwerk_ui::{
@@ -101,6 +101,11 @@ pub struct Form<'a> {
     focus: bool,
     /// Inside of an entry: names and controls in two narrow columns, explanations on demand.
     compact: bool,
+    about: String,
+    /// The next field is only for this system or language.
+    variant: String,
+    /// Somebody is typing into the field of this row.
+    typing: bool,
 }
 
 impl<'a> Form<'a> {
@@ -110,7 +115,23 @@ impl<'a> Form<'a> {
         state: &'a mut FormState,
         picker: &'a Picker,
     ) -> Self {
-        Form { document, report, state, picker, first: true, focus: false, compact: false }
+        Form {
+            document,
+            report,
+            state,
+            picker,
+            first: true,
+            focus: false,
+            compact: false,
+            about: String::new(),
+            variant: String::new(),
+            typing: false,
+        }
+    }
+
+    /// What screen readers say about the control in the current row: the problem with it or its explanation.
+    pub fn about(&self) -> &str {
+        &self.about
     }
 
     pub fn text_of(&self, path: &str) -> Option<String> {
@@ -178,6 +199,9 @@ impl<'a> Form<'a> {
         }
         let arrives = self.state.wants(path);
         self.focus = arrives;
+        let problem = self.report.messages.iter().find(|d| belongs_to(&d.field, path));
+        self.about = problem.map_or_else(|| help.to_owned(), |d| capital(&phrase(&d.message)));
+        self.typing = false;
         let light = ui.painter().add(Shape::Noop);
         let response = ui.push_id(path, |ui| {
             let width = ui.available_width();
@@ -295,7 +319,7 @@ impl<'a> Form<'a> {
 
     fn message(&mut self, ui: &mut Ui, message: &Diagnostic) {
         ui.push_id(("message", &message.field, message.message.text), |ui| {
-            if let Some(fix) = message_row(ui, message, false) {
+            if let Some(fix) = message_row(ui, message, false, self.typing) {
                 self.apply(&fix);
             }
         });
@@ -336,11 +360,16 @@ impl<'a> Form<'a> {
         let typed = typed.filter(|(revision, _)| *revision == self.document.revision);
         let mut text = typed.map_or(shown, |(_, text)| text);
         let wrong = self.has_error(path);
-        let label = catalog::label(path);
+        let label = match std::mem::take(&mut self.variant) {
+            variant if variant.is_empty() => catalog::label(path).to_owned(),
+            variant => format!("{} · {variant}", catalog::label(path)),
+        };
         let hint = self.usual_value(path);
         let own = Some(id.with("field"));
-        let field = Field { label, width, wrong, hint: &hint, id: own, ..Default::default() };
+        let about = self.about.as_str();
+        let field = Field { label: &label, width, wrong, about, hint: &hint, id: own, ..Default::default() };
         let response = widgets::text_field(ui, &mut text, field);
+        self.typing |= response.has_focus();
         if std::mem::take(&mut self.focus) {
             response.request_focus();
         }
@@ -434,9 +463,10 @@ impl<'a> Form<'a> {
         for code in &used {
             let part = format!("{path}.{code}");
             controls::line(ui, |ui| {
-                self.tag(ui, &code.to_uppercase(), 26.0);
+                let language = installwerk_core::lang::Language::name(code);
+                self.tag(ui, &code.to_uppercase(), language, 26.0);
                 self.line(ui, &part, pick, &[], BUTTON);
-                let text = lang::fill(t("Remove {0}"), &[installwerk_core::lang::Language::name(code)]);
+                let text = lang::fill(t("Remove {0}"), &[language]);
                 if controls::icon_button(ui, Icon::Cross, &text, true).clicked() {
                     let last = used.iter().find(|c| *c != code).filter(|_| used.len() == 2);
                     self.document.edit(path, |d| match last {
@@ -469,7 +499,9 @@ impl<'a> Form<'a> {
         all.map(|os| (os.key(), os.label())).collect()
     }
 
-    fn tag(&self, ui: &mut Ui, text: &str, width: f32) {
+    /// Says in front of a field for which system or language it is.
+    fn tag(&mut self, ui: &mut Ui, text: &str, name: &str, width: f32) {
+        name.clone_into(&mut self.variant);
         let p = palette(ui.ctx());
         let (rect, _) = ui.allocate_exact_size(vec2(width, 36.0), egui::Sense::hover());
         let place = rect.left_center();
@@ -506,7 +538,7 @@ impl<'a> Form<'a> {
         }
         for (system, name) in &systems {
             controls::line(ui, |ui| {
-                self.tag(ui, name, 62.0);
+                self.tag(ui, name, name, 62.0);
                 self.line(ui, &format!("{path}.{system}"), None, &programs, 0.0);
             });
         }
@@ -520,9 +552,9 @@ impl<'a> Form<'a> {
     pub fn flag(&mut self, ui: &mut Ui, path: &str, usual: bool) {
         self.row(ui, path, |form, ui| {
             let mut on = edit::flag(&form.document.toml, path).unwrap_or(usual);
-            let changed =
-                controls::line(ui, |ui| controls::switch(ui, &mut on, catalog::label(path)).changed());
-            if changed {
+            let switch = controls::line(ui, |ui| controls::switch(ui, &mut on, catalog::label(path)));
+            widgets::describe(&switch, &form.about);
+            if switch.changed() {
                 form.choose(path, on, on == usual);
             }
         });
@@ -576,7 +608,8 @@ impl<'a> Form<'a> {
         self.row(ui, path, |form, ui| {
             let current = form.text_of(path).unwrap_or_default();
             let width = ui.available_width().min(260.0);
-            if let Some(new) = controls::select(ui, catalog::label(path), entries, &current, width) {
+            let name = catalog::label(path);
+            if let Some(new) = controls::select(ui, name, &form.about, entries, &current, width) {
                 form.write(path, &new);
             }
         });
@@ -594,7 +627,8 @@ impl<'a> Form<'a> {
                 Entry::new("false", t("Never")),
             ];
             let width = ui.available_width().min(240.0);
-            if let Some(new) = controls::select(ui, catalog::label(path), &entries, &current, width) {
+            let name = catalog::label(path);
+            if let Some(new) = controls::select(ui, name, &form.about, &entries, &current, width) {
                 let value = match new.as_str() {
                     "true" => Value::from(true),
                     "false" => Value::from(false),
@@ -615,7 +649,7 @@ impl<'a> Form<'a> {
 
     /// Arguments of a program, written as in a terminal.
     pub fn arguments(&mut self, ui: &mut Ui, path: &str) {
-        self.list(ui, path, join_arguments, signing::split);
+        self.list(ui, path, arguments::join, arguments::split);
     }
 
     fn list(
@@ -650,26 +684,27 @@ impl<'a> Form<'a> {
             if form.compact {
                 ui.add_space(3.0);
             }
-            controls::flow(ui, |ui| {
+            let mut clicked = None;
+            controls::chips(ui, catalog::label(path), |ui| {
                 for (system, name) in &entries {
-                    let on = chosen.contains(system);
-                    if !controls::chip(ui, name, on).clicked() {
-                        continue;
+                    if controls::chip(ui, name, chosen.contains(system)).clicked() {
+                        clicked = Some(system);
                     }
-                    if on {
-                        chosen.retain(|c| c != system)
-                    } else {
-                        chosen.push(system.clone())
-                    }
-                    let everywhere = systems.iter().all(|(s, _)| chosen.iter().any(|c| c == s));
-                    let value = match chosen.as_slice() {
-                        [one] => Value::from(one.as_str()),
-                        several => Value::Array(several.iter().map(String::as_str).collect()),
-                    };
-                    // Nowhere at all would make no sense.
-                    form.choose(path, value, everywhere || chosen.is_empty());
                 }
             });
+            let Some(system) = clicked else { return };
+            if chosen.contains(system) {
+                chosen.retain(|c| c != system)
+            } else {
+                chosen.push(system.clone())
+            }
+            let everywhere = systems.iter().all(|(s, _)| chosen.iter().any(|c| c == s));
+            let value = match chosen.as_slice() {
+                [one] => Value::from(one.as_str()),
+                several => Value::Array(several.iter().map(String::as_str).collect()),
+            };
+            // Nowhere at all would make no sense.
+            form.choose(path, value, everywhere || chosen.is_empty());
         });
     }
 
@@ -689,7 +724,8 @@ impl<'a> Form<'a> {
         }
         self.row(ui, path, |form, ui| {
             let width = ui.available_width().min(260.0);
-            if let Some(new) = controls::select(ui, catalog::label(path), &entries, &current, width) {
+            let name = catalog::label(path);
+            if let Some(new) = controls::select(ui, name, &form.about, &entries, &current, width) {
                 form.write(path, &new);
             }
         });
@@ -821,8 +857,8 @@ fn usual_text(path: &str) -> &'static str {
 }
 
 /// A message with its remedy. `notation` adds what to write into the file. Returns the fix if somebody has
-/// asked for it.
-pub fn message_row(ui: &mut Ui, message: &Diagnostic, notation: bool) -> Option<Fix> {
+/// asked for it. A message about something that is just being typed is `new`, so screen readers say it at once.
+pub fn message_row(ui: &mut Ui, message: &Diagnostic, notation: bool, new: bool) -> Option<Fix> {
     let p = palette(ui.ctx());
     let (icon, color) = match message.severity {
         Severity::Error => (Icon::Warning, p.danger),
@@ -840,7 +876,10 @@ pub fn message_row(ui: &mut Ui, message: &Diagnostic, notation: bool) -> Option<
         ui.vertical(|ui| {
             ui.set_width(ui.available_width());
             ui.spacing_mut().item_spacing.y = 1.0;
-            widgets::small(ui, &capital(&phrase(&message.message)), color);
+            let label = widgets::small(ui, &capital(&phrase(&message.message)), color);
+            if new {
+                widgets::announce(&label);
+            }
             for help in message.help.iter().chain(message.notation.iter().filter(|_| notation)) {
                 widgets::small(ui, &capital(&phrase(help)), p.muted);
             }
@@ -885,12 +924,6 @@ fn starts_with_code(text: &str) -> bool {
         || rest.starts_with("://")
 }
 
-/// Splits like a terminal: spaces separate, quotes keep together.
-fn join_arguments(list: &[String]) -> String {
-    let quote = |w: &String| if w.is_empty() || w.contains(' ') { format!("\"{w}\"") } else { w.clone() };
-    list.iter().map(quote).collect::<Vec<_>>().join(" ")
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -900,22 +933,15 @@ mod tests {
         for (language, text, expected) in
             [("en", "it is", "It is"), ("tr", "iyi", "İyi"), ("nl", "ijs", "IJs"), ("el", "ένα", "Ένα")]
         {
-            crate::lang::set(language);
+            crate::lang::set(&[language.to_owned()]);
             assert_eq!(capital(text), expected, "{language}");
         }
-        crate::lang::set("en");
+        crate::lang::set(&[]);
         for code in
             ["macOS is older", "name = \"x\" is missing", "https:// is needed", "environment.commands"]
         {
             assert_eq!(capital(code), code);
         }
-    }
-
-    #[test]
-    fn arguments_are_written_as_in_a_terminal() {
-        let list = signing::split("--folder \"{app}/my files\" -v  \"\"");
-        assert_eq!(list, ["--folder", "{app}/my files", "-v", ""]);
-        assert_eq!(signing::split(&join_arguments(&list)), list);
     }
 
     #[test]

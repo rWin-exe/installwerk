@@ -156,7 +156,7 @@
  "Compression": "圧縮",
  "Contact": "連絡先",
  "Continue even if the command fails. Otherwise a failure undoes the installation.": "コマンドが失敗しても続行します。オフの場合、失敗するとインストールは元に戻されます。",
- "Continue with an installwerk.toml.": "installwerk.toml の作業を続けます。",
+ "An installwerk.toml, or a script of Inno Setup or NSIS.": "installwerk.toml、または Inno Setup や NSIS のスクリプト。",
  "Copyright": "著作権",
  "Copyright notice, for example `© 2026 Example Ltd`.": "著作権表示。例: `© 2026 Example Ltd`。",
  "Create a key": "鍵を作成",

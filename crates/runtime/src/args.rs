@@ -4,7 +4,7 @@ use installwerk_core::manifest::Scope;
 use serde::Deserialize;
 use std::{
     collections::{BTreeMap, BTreeSet},
-    ffi::OsString,
+    ffi::{OsStr, OsString},
     path::{Path, PathBuf},
 };
 
@@ -27,7 +27,6 @@ pub enum Action {
     CheckUpdate,
     /// Look quietly, once a day, and open a window only if there is something new.
     OfferUpdate,
-    DryRun,
     List,
     Verify,
     Extract(PathBuf),
@@ -41,6 +40,8 @@ pub enum Action {
 pub struct Args {
     pub mode: Mode,
     pub action: Action,
+    /// Only show what the action would do.
+    pub dry_run: bool,
     pub scope: Option<Scope>,
     pub folder: Option<PathBuf>,
     pub components: Option<Selection>,
@@ -63,6 +64,7 @@ impl Default for Args {
         Args {
             mode: Mode::Auto,
             action: Action::Install,
+            dry_run: false,
             scope: None,
             folder: None,
             components: None,
@@ -135,7 +137,7 @@ Options:
   --save-answers FILE    Write all answers except for passwords into a file
   --log PATH             Write the log to this file
 
-  --dry-run              Show what would be done without changing anything
+  --dry-run              Show what would be done without changing anything, also with --uninstall
   --list                 List the contents
   --verify               Check whether the file is complete and undamaged
   --extract PATH         Unpack the files without installing them
@@ -161,15 +163,10 @@ Exit codes: 0 success, 1 failed and undone, 2 wrong command line, 3 cancelled,
 impl Args {
     pub fn parse(args: impl IntoIterator<Item = OsString>) -> Result<Args, String> {
         let mut out = Args::default();
+        let mut order: Option<(Action, String)> = None;
         let mut args = args.into_iter();
         while let Some(arg) = args.next() {
-            let text = arg.to_string_lossy().into_owned();
-            let (name, inline) = match text.split_once('=') {
-                Some((name, value)) if name.starts_with("--") => {
-                    (name.to_owned(), Some(OsString::from(value)))
-                }
-                _ => (text.clone(), None),
-            };
+            let (name, inline) = split(&arg);
             let takes_value = matches!(
                 name.as_str(),
                 "--scope"
@@ -189,6 +186,17 @@ impl Args {
             let mut value = || inline.clone().or_else(|| args.next()).ok_or(format!("{name} needs a value"));
             let text_value =
                 |v: OsString| v.into_string().map_err(|_| format!("the value of {name} is not readable"));
+            let mut wants = |action: Action| match &order {
+                // Whoever asks for help gets nothing else.
+                Some((Action::Help, _)) => Ok(()),
+                Some((other, first)) if action != Action::Help && *other != action => {
+                    Err(format!("{first} and {name} exclude each other"))
+                }
+                _ => {
+                    order = Some((action, name.clone()));
+                    Ok(())
+                }
+            };
             match name.as_str() {
                 "--silent" | "/S" => out.mode = Mode::Silent,
                 "--text" => out.mode = Mode::Text,
@@ -217,20 +225,32 @@ impl Args {
                 "--answers" => out.answers_file = Some(value()?.into()),
                 "--save-answers" => out.save_answers = Some(value()?.into()),
                 "--log" => out.log = Some(value()?.into()),
-                "--dry-run" => out.action = Action::DryRun,
-                "--list" => out.action = Action::List,
-                "--verify" => out.action = Action::Verify,
-                "--extract" => out.action = Action::Extract(value()?.into()),
-                "--uninstall" => out.action = Action::Uninstall,
+                "--dry-run" => out.dry_run = true,
+                "--list" => wants(Action::List)?,
+                "--verify" => wants(Action::Verify)?,
+                "--extract" => wants(Action::Extract(value()?.into()))?,
+                "--uninstall" => wants(Action::Uninstall)?,
                 "--delete-settings" => out.delete_settings = true,
-                "--update" => out.action = Action::Update,
-                "--check-update" => out.action = Action::CheckUpdate,
-                "--offer-update" => out.action = Action::OfferUpdate,
-                "--version" => out.action = Action::Version,
-                "--licenses" => out.action = Action::Licenses,
-                "--help" | "-h" | "/?" => out.action = Action::Help,
-                _ => return Err(format!("unknown option {text}; --help shows all of them")),
+                "--update" => wants(Action::Update)?,
+                "--check-update" => wants(Action::CheckUpdate)?,
+                "--offer-update" => wants(Action::OfferUpdate)?,
+                "--version" => wants(Action::Version)?,
+                "--licenses" => wants(Action::Licenses)?,
+                "--help" | "-h" | "/?" => wants(Action::Help)?,
+                _ => {
+                    return Err(format!(
+                        "unknown option {}; --help shows all of them",
+                        arg.to_string_lossy()
+                    ));
+                }
             }
+        }
+        if let Some((action, name)) = order {
+            // Nobody who wants to change nothing may be surprised.
+            if out.dry_run && matches!(action, Action::Extract(_) | Action::OfferUpdate) {
+                return Err(format!("--dry-run and {name} exclude each other"));
+            }
+            out.action = action;
         }
         if let Some(file) = out.answers_file.clone() {
             out.take_preset(&file)?;
@@ -241,7 +261,9 @@ impl Args {
     fn take_preset(&mut self, file: &Path) -> Result<(), String> {
         let explain = |e: &dyn std::fmt::Display| format!("{}: {e}", file.display());
         let text = std::fs::read_to_string(file).map_err(|e| explain(&e))?;
-        let preset: Preset = serde_json::from_str(&text).map_err(|e| explain(&e))?;
+        // Programs on Windows like to put this invisible letter in front.
+        let preset: Preset =
+            serde_json::from_str(text.trim_start_matches('\u{feff}')).map_err(|e| explain(&e))?;
         self.scope = self.scope.or(preset.scope);
         // An empty folder means the suggestion.
         let folder = preset.folder.filter(|f| !f.as_os_str().is_empty());
@@ -255,6 +277,16 @@ impl Args {
         }
         Ok(())
     }
+}
+
+/// Takes `--name=value` apart. The value may be a path that is not valid text.
+fn split(arg: &OsStr) -> (String, Option<OsString>) {
+    let bytes = arg.as_encoded_bytes();
+    let end = bytes.iter().position(|b| *b == b'=').filter(|_| bytes.starts_with(b"--"));
+    let Some(end) = end else { return (arg.to_string_lossy().into_owned(), None) };
+    // SAFETY: the bytes come from such a text and begin right after an ASCII character.
+    let value = unsafe { OsStr::from_encoded_bytes_unchecked(&bytes[end + 1..]) };
+    (String::from_utf8_lossy(&bytes[..end]).into_owned(), Some(value.to_owned()))
 }
 
 #[cfg(test)]
@@ -288,6 +320,10 @@ mod tests {
         assert_eq!(args.scope, Some(Scope::Machine));
         let answers: Vec<_> = args.answers.iter().map(|(k, v)| format!("{k}={v}")).collect();
         assert_eq!(answers, ["host=example.org", "port=80", "tls=true"]);
+        // PowerShell marks its files as Unicode with an invisible letter.
+        std::fs::write(&file, "\u{feff}{\"language\": \"de\"}").unwrap();
+        let args = Args::parse(["--answers".into(), file.clone().into_os_string()]).unwrap();
+        assert_eq!(args.language.as_deref(), Some("de"));
         std::fs::write(&file, r#"{"compnents": []}"#).unwrap();
         assert!(Args::parse(["--answers".into(), file.into_os_string()]).unwrap_err().contains("compnents"));
     }
@@ -296,6 +332,28 @@ mod tests {
     fn rejects_mistakes() {
         for line in ["--slient", "--folder", "--scope all", "--silent=yes", "setup.txt"] {
             assert!(parse(line).is_err(), "{line}");
+        }
+    }
+
+    #[test]
+    fn orders_do_not_replace_each_other() {
+        let uninstall = parse("--dry-run --uninstall").unwrap();
+        assert_eq!((uninstall.action, uninstall.dry_run), (Action::Uninstall, true));
+        assert_eq!(parse("--uninstall --dry-run").unwrap().action, Action::Uninstall);
+        assert_eq!(parse("--uninstall --help --list").unwrap().action, Action::Help);
+        for line in ["--uninstall --verify", "--list --licenses", "--dry-run --extract x"] {
+            assert!(parse(line).unwrap_err().contains("exclude each other"), "{line}");
+        }
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn paths_do_not_have_to_be_valid_text() {
+        use std::os::unix::ffi::OsStrExt;
+        let path = OsStr::from_bytes(b"/opt/caf\xe9=1");
+        let joined = [OsStr::new("--folder="), path].into_iter().collect::<OsString>();
+        for args in [vec![joined], vec!["--folder".into(), path.to_owned()]] {
+            assert_eq!(Args::parse(args).unwrap().folder, Some(path.into()));
         }
     }
 

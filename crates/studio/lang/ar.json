@@ -156,7 +156,7 @@
  "Compression": "الضغط",
  "Contact": "التواصل",
  "Continue even if the command fails. Otherwise a failure undoes the installation.": "المتابعة حتى لو فشل الأمر. وإلا فإن الفشل يؤدي إلى التراجع عن التثبيت.",
- "Continue with an installwerk.toml.": "تابع العمل على ملف installwerk.toml.",
+ "An installwerk.toml, or a script of Inno Setup or NSIS.": "ملف installwerk.toml، أو نص برمجي من Inno Setup أو NSIS.",
  "Copyright": "حقوق النشر",
  "Copyright notice, for example `© 2026 Example Ltd`.": "إشعار حقوق النشر، مثل `© 2026 Example Ltd`.",
  "Create a key": "إنشاء مفتاح",

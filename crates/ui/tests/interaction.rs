@@ -4,14 +4,14 @@
 use installwerk_core::{
     Manifest, Text,
     lang::{self, Language, Msg},
-    manifest::{Choice, Component, Form, Kind, Question, Scope, Style},
+    manifest::{Choice, Component, Data, Entry, Form, Kind, Question, Scope, Style},
     record::Choices,
 };
 use installwerk_testing::Person;
 use installwerk_ui::{
     egui::{
         Context, Key, Theme,
-        accesskit::{Role, Toggled},
+        accesskit::{Invalid, Live, Node, Role, Toggled},
     },
     offscreen::Offscreen,
     shell::View,
@@ -30,8 +30,14 @@ struct Fake {
     open: Vec<String>,
     lacks: Vec<(String, bool)>,
     software: Vec<String>,
+    /// The manual needs a program that shows it.
+    reader: bool,
     settings: bool,
-    closed: bool,
+    free: Option<u64>,
+    /// Whether programs were closed by force, for each attempt.
+    closed: Vec<bool>,
+    /// They only close by force.
+    stubborn: bool,
     cancelled: bool,
 }
 
@@ -40,13 +46,14 @@ impl Host for Fake {
         if scope == Scope::User { "/home/notes".into() } else { "/opt/notes".into() }
     }
     fn free_space(&self, _: &Path) -> Option<u64> {
-        None
+        self.free
     }
     fn lacks(&self, _: &Language) -> Vec<(String, bool)> {
         self.lacks.clone()
     }
-    fn missing_software(&self, _: &Choices) -> Vec<String> {
-        self.software.clone()
+    fn missing_software(&self, choices: &Choices) -> Vec<String> {
+        let manual = choices.components.contains("docs").then(|| "Reader".to_owned());
+        self.software.iter().cloned().chain(manual.filter(|_| self.reader)).collect()
     }
     fn problem_with(&self, folder: &Path, _: Scope, _: &Language) -> Option<String> {
         folder.as_os_str().is_empty().then(|| "empty".into())
@@ -71,10 +78,14 @@ impl Host for Fake {
         self.settings
     }
     fn open_programs(&mut self) -> Vec<String> {
-        std::mem::take(&mut self.open)
+        match self.closed.last() {
+            Some(true) => Vec::new(),
+            _ if self.stubborn => self.open.clone(),
+            _ => std::mem::take(&mut self.open),
+        }
     }
-    fn close_programs(&mut self, _: &Context) {
-        self.closed = true;
+    fn close_programs(&mut self, _: &Context, force: bool) {
+        self.closed.push(force);
     }
     fn is_closing(&self) -> bool {
         false
@@ -211,9 +222,9 @@ fn open_programs_are_closed_only_after_asking() {
     p.view.host.open = vec!["notes".into()];
     p.click("Update");
     assert!(p.sees("Notes is still open"));
-    assert!(p.view.host.jobs.is_empty() && !p.view.host.closed);
+    assert!(p.view.host.jobs.is_empty() && p.view.host.closed.is_empty());
     p.click("Close it for me");
-    assert!(p.view.host.closed);
+    assert_eq!(p.view.host.closed, [false]);
     assert_eq!(p.view.host.jobs.len(), 1, "continues by itself afterwards");
 
     let mut p = person(manifest(), installed());
@@ -221,6 +232,32 @@ fn open_programs_are_closed_only_after_asking() {
     p.click("Update");
     p.click("Cancel");
     assert!(p.sees("Update Notes") && p.view.host.jobs.is_empty());
+}
+
+/// Nobody loses unsaved work without a warning.
+#[test]
+fn programs_are_ended_by_force_only_after_a_warning() {
+    let installed = Installed { version: "1.0".into(), choices: Choices::default() };
+    let mut p = person(manifest(), Purpose::Install(Some(installed)));
+    (p.view.host.open, p.view.host.stubborn) = (vec!["notes".into()], true);
+    p.click("Update");
+    assert!(!p.sees("The program did not close."));
+    assert_eq!(p.focused(), "Try again");
+    p.click("Close it for me");
+    assert!(p.sees("The program did not close.") && p.view.host.jobs.is_empty());
+    p.click("Close it for me");
+    assert_eq!((&p.view.host.closed[..], p.view.host.jobs.len()), (&[false, true][..], 1));
+
+    // Whoever goes back and starts again is asked politely again.
+    let mut p = person(manifest(), Purpose::Remove);
+    (p.view.host.open, p.view.host.stubborn) = (vec!["notes".into()], true);
+    p.click("Remove");
+    p.click("Close it for me");
+    p.click("Cancel");
+    p.click("Remove");
+    assert!(!p.sees("The program did not close."));
+    p.click("Close it for me");
+    assert_eq!(p.view.host.closed, [false, false]);
 }
 
 /// The window of the uninstaller is small, and some languages need many letters.
@@ -231,8 +268,11 @@ fn the_choices_about_open_programs_fit_in_every_language() {
         manifest.languages = vec![code.to_string()];
         let language = Language::new(code, &manifest.texts);
         let mut p = person_with(manifest, Purpose::Remove, code);
-        p.view.host.open = vec!["notes".into()];
+        (p.view.host.open, p.view.host.stubborn) = (vec!["notes".into()], true);
         p.click(language.get(Msg::Remove));
+        // The warning is the longer one of both texts.
+        p.click(language.get(Msg::RunningClose));
+        assert!(p.sees(language.get(Msg::RunningLost)), "{code}");
         // Mistakes in the layout let a dialog grow from frame to frame.
         for _ in 0..20 {
             p.look();
@@ -263,7 +303,9 @@ fn the_choices_about_open_programs_fit_in_every_language() {
 #[test]
 fn the_language_can_be_changed_at_any_time() {
     let mut p = person(manifest(), Purpose::Install(None));
-    p.click("English");
+    let menu = p.find("Language").unwrap();
+    assert_eq!((menu.role(), menu.value()), (Role::ComboBox, Some("English")));
+    p.click("Language");
     p.click("Deutsch");
     assert!(p.sees("Willkommen bei Notes"));
     assert_eq!(p.view.title().as_deref(), Some("Notes – Setup"));
@@ -361,9 +403,102 @@ fn an_installed_program_can_be_repaired_or_removed() {
     let mut p = person(manifest(), same());
     p.click("Repair");
     assert!(matches!(p.view.host.jobs[..], [Job::Install(_)]));
-    let mut p = person(manifest(), same());
+    for style in [Style::Guided, Style::Express] {
+        let mut m = manifest();
+        m.design.style = style;
+        let mut p = person(m, same());
+        p.view.host.settings = true;
+        p.click("Remove");
+        assert!(p.sees("Remove Notes?") && p.view.host.jobs.is_empty(), "a single click deletes nothing");
+        p.assert_is_accessible_page();
+        p.press(Key::Enter);
+        p.click("Back");
+        assert!(p.sees("Notes is already installed") && p.view.host.jobs.is_empty());
+        p.click("Remove");
+        p.click("Also delete my settings");
+        p.click("Remove");
+        assert_eq!(p.view.host.jobs, [Job::Remove { delete_settings: true }]);
+        p.view.host.work.result = Some(Outcome::Done { restart: false });
+        p.look();
+        assert!(p.sees("Notes has been removed"));
+    }
+}
+
+/// It is not the installation that has failed.
+#[test]
+fn a_failed_removal_is_called_that() {
+    let mut p = person(manifest(), Purpose::Remove);
     p.click("Remove");
-    assert_eq!(p.view.host.jobs, [Job::Remove { delete_settings: false }]);
+    let message = "Administrator rights are needed for this.".to_owned();
+    p.view.host.work.result = Some(Outcome::Failed { message, undone: true });
+    p.look();
+    assert!(p.sees("Notes could not be removed") && !p.sees("Notes could not be installed"));
+}
+
+#[test]
+fn a_failed_installation_can_be_repeated() {
+    for style in [Style::Guided, Style::Express] {
+        let mut m = manifest();
+        m.design.style = style;
+        let installed = Installed { version: "1.0".into(), choices: Choices::default() };
+        let mut p = person(m, Purpose::Install(Some(installed)));
+        p.click("Update");
+        let message = "A file is being used by another program.".to_owned();
+        p.view.host.work.result = Some(Outcome::Failed { message: message.clone(), undone: false });
+        p.look();
+        assert!(!p.sees("Try again"), "nobody knows in which state the program is");
+        p.view.host.work.result = Some(Outcome::Failed { message, undone: true });
+        p.view.show(Page::Progress);
+        p.look();
+        p.view.host.work = Work::default();
+        p.click("Try again");
+        assert_eq!((p.view.page(), p.view.host.jobs.len()), (Page::Progress, 2));
+        assert_eq!(p.view.outcome(), None);
+    }
+}
+
+#[test]
+fn texts_in_front_of_the_page_catch_the_keyboard() {
+    let mut m = manifest();
+    m.design.style = Style::Express;
+    let mut p = person(m, Purpose::Install(None));
+    p.click("Licence agreement");
+    assert!(p.sees("Be nice."));
+    p.press(Key::Enter);
+    assert!(p.view.host.jobs.is_empty(), "nobody has agreed to anything yet");
+}
+
+/// Leaving out parts may help, so this is only a warning.
+#[test]
+fn people_learn_early_that_the_space_is_not_enough() {
+    let mut m = manifest();
+    for (component, size) in [("core", 1_000_000), ("docs", 5_000_000)] {
+        let mut entry = Entry { data: Some(Data { size, ..Default::default() }), ..Default::default() };
+        entry.when.component = Some(component.into());
+        m.entries.push(entry);
+    }
+    let mut p = person(m, Purpose::Install(None));
+    p.view.host.free = Some(3_000_000);
+    p.view.show(Page::Folder);
+    p.look();
+    let warning = "There is not enough free space. 6.0 MB are needed, 3.0 MB are available.";
+    assert!(p.sees(warning), "{:?}", p.names());
+    p.click("Next");
+    assert!(p.sees(warning));
+    p.click("Manual");
+    assert!(p.sees("1.0 MB needed") && !p.sees("There is not enough free space."));
+}
+
+#[test]
+fn software_follows_the_chosen_parts() {
+    let mut p = person(manifest(), Purpose::Install(None));
+    p.view.host.reader = true;
+    p.view.show(Page::Folder);
+    p.look();
+    p.click("Next");
+    assert!(p.names().iter().any(|n| n.ends_with("Reader")), "{:?}", p.names());
+    p.click("Manual");
+    assert!(!p.names().iter().any(|n| n.ends_with("Reader")), "{:?}", p.names());
 }
 
 #[test]
@@ -412,4 +547,62 @@ fn every_page_can_be_heard() {
         p.look();
         p.assert_is_accessible_page();
     }
+}
+
+/// Whoever cannot see that something is in front of the page has to land there.
+#[test]
+fn dialogs_take_the_focus_and_give_it_back() {
+    let mut p = person(manifest(), Purpose::Install(None));
+    p.view.show(Page::Progress);
+    p.look();
+    let question = "Do you want to stop? All changes made so far are undone.";
+    for (key, stops) in [(Key::Escape, false), (Key::Space, false), (Key::Tab, true)] {
+        while p.focused() != "Cancel" {
+            p.press(Key::Tab);
+        }
+        p.press(Key::Space);
+        assert!(p.nodes.iter().any(|n| n.role() == Role::Dialog && n.label() == Some(question)));
+        assert_eq!(p.focused(), "No", "the harmless answer");
+        p.press(key);
+        if stops {
+            assert_eq!(p.focused(), "Yes");
+            p.press(Key::Space);
+        }
+        assert!(!p.sees(question));
+        assert_eq!((p.focused(), p.view.host.cancelled), ("Cancel", stops));
+    }
+}
+
+/// Screen readers get the same explanations that others see, and say by themselves what changes.
+#[test]
+fn explanations_and_news_can_be_heard() {
+    let spoken = |p: &Person<Wizard<Fake>>, text: &str| p.find(text).unwrap().live() == Some(Live::Polite);
+    let mut m = with_question(Kind::Number);
+    m.components[1].description = "How everything works".into();
+    m.entries
+        .push(Entry { data: Some(Data { size: 3_000_000, ..Default::default() }), ..Default::default() });
+    m.entries[0].when.component = Some("docs".into());
+    let mut p = person(m, Purpose::Install(None));
+    assert!(spoken(&p, "Welcome to Notes"));
+    p.view.show(Page::Folder);
+    p.look();
+    let group = |n: &Node| n.role() == Role::RadioGroup && n.label().is_some_and(|l| l.contains("Notes"));
+    assert!(p.nodes.iter().any(group), "the choices need a question");
+    let about = "Available to all users of this computer, needs administrator rights";
+    assert_eq!(p.find("For everyone").unwrap().description(), Some(about));
+    p.view.show(Page::Components);
+    p.look();
+    assert_eq!(p.find("Manual").unwrap().description(), Some("How everything works · 3.0 MB"));
+    p.view.show(Page::Form(0));
+    p.look();
+    p.fill("Port", "99999");
+    let (field, problem) = (p.find_control("Port").unwrap(), "The largest possible value is 65535.");
+    assert_eq!((field.description(), field.invalid()), (Some(problem), Some(Invalid::True)));
+    assert!(spoken(&p, problem));
+    p.view.show(Page::Progress);
+    p.look();
+    assert!(p.nodes.iter().any(|n| n.live().is_some() && n.value() == Some("Preparing…")));
+    p.view.host.work.result = Some(Outcome::Cancelled);
+    p.look();
+    assert!(spoken(&p, "Installation cancelled"));
 }

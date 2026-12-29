@@ -1,7 +1,10 @@
 //! Looking at a folder and writing a first project file for it.
 
-use crate::{compile::slug, picture};
-use installwerk_core::{Arch, Os, Platform};
+pub(crate) mod programs;
+
+use crate::{compile::suggested_id, picture};
+use installwerk_core::{Os, Platform};
+use programs::{details, find_programs};
 use std::{
     collections::{BTreeMap, BTreeSet},
     fmt::Write,
@@ -239,133 +242,6 @@ pub fn inspect(project: &Path, from: &str) -> Draft {
     draft
 }
 
-struct Program {
-    platform: Platform,
-    file: PathBuf,
-    /// Relative to the folder.
-    path: String,
-    depth: usize,
-    size: u64,
-}
-
-#[derive(Default)]
-struct Details {
-    name: String,
-    version: String,
-    publisher: String,
-    copyright: String,
-}
-
-fn find_programs(folder: &Path, max_depth: usize) -> Vec<Program> {
-    let mut found = Vec::new();
-    let mut walker = WalkDir::new(folder).min_depth(1).max_depth(max_depth).sort_by_file_name().into_iter();
-    while let Some(item) = walker.next() {
-        let Ok(item) = item else { continue };
-        let file = item.path().to_owned();
-        let path = slashes(file.strip_prefix(folder).unwrap_or(&file));
-        let depth = item.depth() - 1;
-        if item.file_type().is_dir() {
-            if path.ends_with(".app") {
-                walker.skip_current_dir();
-                let platform = Platform::new(Os::Macos, None);
-                found.push(Program { platform, file, path, depth, size: u64::MAX });
-            }
-            continue;
-        }
-        let Some(platform) = platform_of(&file) else { continue };
-        let is_library =
-            [".dll", ".so", ".dylib", ".node", ".sys"].iter().any(|e| path.to_lowercase().contains(e));
-        if !is_library {
-            let size = item.metadata().map_or(0, |m| m.len());
-            found.push(Program { platform, file, path, depth, size });
-        }
-    }
-    found
-}
-
-/// What a program says about itself.
-fn details(program: &Path, os: Os) -> Details {
-    match os {
-        Os::Windows => windows_details(program),
-        Os::Macos => macos_details(program),
-        Os::Linux | Os::Freebsd => Details::default(),
-    }
-}
-
-fn macos_details(bundle: &Path) -> Details {
-    let plist = fs::read_to_string(bundle.join("Contents/Info.plist")).unwrap_or_default();
-    let value = |key: &str| {
-        let rest = plist.split_once(&format!("<key>{key}</key>"))?.1;
-        let text = rest.split_once("<string>")?.1.split_once("</string>")?.0;
-        Some(text.trim().to_owned())
-    };
-    Details {
-        name: value("CFBundleDisplayName").or_else(|| value("CFBundleName")).unwrap_or_default(),
-        version: value("CFBundleShortVersionString").unwrap_or_default(),
-        copyright: value("NSHumanReadableCopyright").unwrap_or_default(),
-        ..Default::default()
-    }
-}
-
-/// Which system a program was compiled for.
-fn platform_of(path: &Path) -> Option<Platform> {
-    use std::io::Read;
-    let mut head = Vec::new();
-    fs::File::open(path).ok()?.take(4096).read_to_end(&mut head).ok()?;
-    let short = |at: usize| Some(u16::from_le_bytes(head.get(at..at + 2)?.try_into().ok()?));
-    let (os, machine) = if head.starts_with(b"MZ") {
-        let pe = u32::from_le_bytes(head.get(60..64)?.try_into().ok()?) as usize;
-        (Os::Windows, short(pe.checked_add(4)?))
-    } else if head.starts_with(b"\x7fELF") {
-        (if is_for_freebsd(&head) { Os::Freebsd } else { Os::Linux }, short(18))
-    } else if matches!(head.get(..4)?, [0xcf, 0xfa, 0xed, 0xfe] | [0xca, 0xfe, 0xba, 0xbe]) {
-        (Os::Macos, None)
-    } else {
-        return None;
-    };
-    let arch = match machine {
-        Some(0xaa64 | 183) => Some(Arch::Arm64),
-        Some(0x8664 | 62) => Some(Arch::X64),
-        _ => None,
-    };
-    Some(Platform::new(os, arch.or((os != Os::Macos).then_some(Arch::X64))))
-}
-
-/// Programs for Linux and FreeBSD look the same from the outside. Those for FreeBSD say it at the beginning: in their
-/// head, by the name of the program that loads them, or in a note.
-fn is_for_freebsd(head: &[u8]) -> bool {
-    let has = |text: &[u8]| head.windows(text.len()).any(|w| w == text);
-    head.get(7) == Some(&9) || has(b"/libexec/ld-elf.so.1\0") || has(b"FreeBSD\0")
-}
-
-/// Reads the version details that Windows shows in the file properties.
-fn windows_details(path: &Path) -> Details {
-    let Ok(bytes) = fs::read(path) else { return Details::default() };
-    // The entries are stored as UTF-16 text: name, zero, padding, value, zero.
-    let value = |name: &str| -> String {
-        let key: Vec<u8> = name.encode_utf16().chain([0]).flat_map(u16::to_le_bytes).collect();
-        let Some(at) = bytes.windows(key.len()).rposition(|w| w == key) else { return String::new() };
-        let units = bytes[at + key.len()..].as_chunks().0.iter().map(|c| u16::from_le_bytes(*c));
-        let text: Vec<u16> = units.skip_while(|u| *u == 0).take_while(|u| *u != 0).take(200).collect();
-        String::from_utf16_lossy(&text).trim().to_owned()
-    };
-    let mut version = value("ProductVersion");
-    if !version.starts_with(|c: char| c.is_ascii_digit()) {
-        version = value("FileVersion");
-    }
-    // `1.4.0.0` is the usual padding for `1.4.0`.
-    if version.split('.').count() == 4 && version.ends_with(".0") {
-        version.truncate(version.len() - 2);
-    }
-    let version = version.split(['+', ' ']).next().unwrap_or_default().to_owned();
-    Details {
-        name: value("ProductName"),
-        version: if version.starts_with(|c: char| c.is_ascii_digit()) { version } else { String::new() },
-        publisher: value("CompanyName"),
-        copyright: value("LegalCopyright"),
-    }
-}
-
 /// A square picture with a telling name: that of the program, `icon` or `logo`. The largest one wins.
 fn find_icon(project: &Path, places: &[&Path], program: &str) -> Option<String> {
     let mut found = Vec::new();
@@ -443,10 +319,7 @@ impl Draft {
     /// The project file, with short comments for the next steps.
     pub fn to_toml(&self) -> String {
         let text = |s: &str| toml_edit::Value::from(s).to_string();
-        let id = match (slug(&self.publisher), slug(&self.name)) {
-            (p, n) if p.is_empty() || p == n => n,
-            (p, n) => format!("{p}.{n}"),
-        };
+        let id = suggested_id(&self.publisher, &self.name);
         let mut out = String::from("# Installwerk project. Build it with: installwerk build\n\n[app]\n");
         let _ =
             writeln!(out, "id = {}   # connects updates with installed versions; never change it", text(&id));
@@ -526,7 +399,18 @@ mod tests {
         exe[60] = 128;
         exe[128..134].copy_from_slice(b"PE\0\0\x64\x86");
         for (name, value) in details {
-            exe.extend(format!("{name}\0\0{value}\0").encode_utf16().flat_map(u16::to_le_bytes));
+            let name: Vec<u16> = name.encode_utf16().chain([0]).collect();
+            // The value starts at a multiple of four bytes, and nothing is written for an empty one.
+            let padding = usize::from(name.len().is_multiple_of(2));
+            let mut value: Vec<u16> = value.encode_utf16().collect();
+            if !value.is_empty() {
+                value.push(0);
+            }
+            let length = 2 * (3 + name.len() + padding + value.len());
+            let head = [length as u16, value.len() as u16, 1];
+            let entry = head.into_iter().chain(name).chain(vec![0; padding]).chain(value);
+            exe.extend(entry.flat_map(u16::to_le_bytes));
+            exe.resize(exe.len().next_multiple_of(4), 0);
         }
         exe
     }
@@ -562,6 +446,59 @@ mod tests {
         let loaded = Loaded::from_text(&root.join("installwerk.toml"), text.clone())
             .unwrap_or_else(|p| panic!("{}\n{text}", p.diagnostic));
         assert_eq!(compile::check(&loaded), [], "{text}");
+    }
+
+    /// Many programs are built without them.
+    #[test]
+    fn missing_details_are_not_taken_from_the_next_entry() {
+        let dir = tempfile::tempdir().unwrap();
+        let entries = [
+            ("CompanyName", ""),
+            ("FileDescription", "Notes"),
+            ("LegalCopyright", ""),
+            ("ProductName", "Notes"),
+        ];
+        write(dir.path(), "notes.exe", &windows_program(&entries));
+        let found = details(&dir.path().join("notes.exe"), Os::Windows);
+        assert_eq!(
+            (found.name.as_str(), found.publisher, found.copyright),
+            ("Notes", String::new(), String::new())
+        );
+    }
+
+    #[test]
+    fn details_of_macos_are_understood_in_every_notation() {
+        let dir = tempfile::tempdir().unwrap();
+        let text = "<plist version=\"1.0\"><dict><key>CFBundleName</key><!-- a <string>comment</string> -->\
+                    <string>Cut &amp; Paste</string><key>CFBundleShortVersionString</key><string>2.1</string>\
+                    </dict></plist>";
+        let binary = {
+            let value = plist::Value::from_reader(std::io::Cursor::new(text)).unwrap();
+            let mut out = Vec::new();
+            value.to_writer_binary(&mut out).unwrap();
+            out
+        };
+        for (name, bytes) in [("A.app", text.as_bytes()), ("B.app", &binary)] {
+            write(dir.path(), &format!("{name}/Contents/Info.plist"), bytes);
+            let found = details(&dir.path().join(name), Os::Macos);
+            assert_eq!((found.name.as_str(), found.version.as_str()), ("Cut & Paste", "2.1"), "{name}");
+        }
+    }
+
+    #[test]
+    fn names_in_every_alphabet_lead_to_a_valid_project() {
+        let dir = tempfile::tempdir().unwrap();
+        write(dir.path(), "记事本/notes", &elf());
+        let draft =
+            Draft {
+                name: "记事本".into(), publisher: "Заметки".into(), ..inspect(dir.path(), "记事本")
+            };
+        let text = draft.to_toml();
+        let loaded = Loaded::from_text(&dir.path().join("installwerk.toml"), text.clone()).unwrap();
+        assert_eq!(compile::check(&loaded), [], "{text}");
+        let other = Draft { name: "日记".into(), ..draft.clone() }.to_toml();
+        let id = |text: &str| text.lines().find(|l| l.starts_with("id")).unwrap().to_owned();
+        assert_eq!((id(&text), id(&text) == id(&other)), (id(&draft.to_toml()), false));
     }
 
     /// Finished programs often have a folder `bin`. Only next to source code it is all there is to install.

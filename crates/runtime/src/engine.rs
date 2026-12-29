@@ -4,13 +4,14 @@ pub mod action;
 pub mod journal;
 pub mod plan;
 pub mod reason;
+mod unpack;
 
 use crate::{
     folders::Folders,
     log::{Log, timestamp},
     requirements,
 };
-use action::{Action, Setting};
+use action::{Action, Setting, is_among};
 use anyhow::{Context, Error, Result, ensure};
 use installwerk_core::{
     Manifest,
@@ -21,16 +22,18 @@ use installwerk_core::{
     version,
 };
 use journal::{Journal, remove_file, retry};
-use plan::{Plan, PlannedFile};
+use plan::Plan;
 use reason::{Reason, explain};
 use std::{
     cmp::Ordering,
     collections::{BTreeMap, BTreeSet},
     fs::{self, File},
-    io::{ErrorKind, Read, Write},
+    io::{ErrorKind, Read},
     path::{Path, PathBuf},
     time::{Duration, Instant, SystemTime},
 };
+use unpack::Unpacker;
+pub use unpack::{extract, verify};
 
 /// The connection to the user interface.
 pub trait Observer: Sync {
@@ -103,8 +106,9 @@ impl Installer<'_> {
         if let Some(record) = &previous {
             self.check_version(record)?;
         }
+        let choices = &with_known_folder(choices, previous.as_ref());
         let actions = self.actions(choices, &state, previous.as_ref())?;
-        Plan::new(self.manifest(), choices, previous.as_ref(), &actions)
+        Plan::new(&self.setting(choices, &state), previous.as_ref(), &Record::others(&state), &actions)
     }
 
     fn setting<'a>(&'a self, choices: &'a Choices, state: &Path) -> Setting<'a> {
@@ -202,10 +206,14 @@ impl Installer<'_> {
         self.log.write(format!("choices: {:?}", choices.without_secrets(self.manifest())));
         let state = Folders::new(choices.scope, choices.folder.clone()).state(&app.id);
         let mut journal = Journal::open(&state, self.log)?;
-        match self.run(choices, &state, &mut journal) {
-            Ok(Finished { plan, old, restart }) => {
-                let left = journal.finish(self.log)?;
-                self.remove_old_items(&plan, &old, &choices.folder);
+        let result = self.run(choices, &state, &mut journal).and_then(|finished| {
+            journal.commit()?;
+            Ok(finished)
+        });
+        match result {
+            Ok(Finished { plan, old, folder, restart }) => {
+                let left = journal.clean_up(self.log);
+                self.remove_old_items(&plan, &old, &state, &folder);
                 // The system updates its lists only as long as the folders exist.
                 let touched = [old, plan.items].concat();
                 crate::sys::refresh(&touched);
@@ -238,8 +246,10 @@ impl Installer<'_> {
             self.check_version(record)?;
             self.log.write(format!("version {} is installed", record.app.version));
         }
+        let choices = &with_known_folder(choices, previous.as_ref());
         let actions = self.actions(choices, state, previous.as_ref())?;
-        let mut plan = Plan::new(self.manifest(), choices, previous.as_ref(), &actions)?;
+        let others = Record::others(state);
+        let mut plan = Plan::new(&self.setting(choices, state), previous.as_ref(), &others, &actions)?;
         plan.check_space(&choices.folder)?;
         self.log.write(format!(
             "{} files to write, {} unchanged, {} obsolete",
@@ -257,19 +267,11 @@ impl Installer<'_> {
         let owned = previous.as_ref().map_or(&[][..], |r| &r.items);
         let dropped = self.dropped(choices, state, owned)?;
         journal.announce(actions.iter().chain(&dropped).filter_map(|a| a.again(owned)))?;
-        let changes = plan.changes();
-        journal.announce(changes.iter().cloned())?;
+        journal.announce(plan.changes())?;
         self.checkpoint()?;
 
         // Services hold on to their files, and commands may prepare the ground.
-        for item in owned {
-            if let Item::Service { name, everyone } = item
-                && crate::sys::is_service_running(name, *everyone)
-            {
-                journal.announce([journal::Change::Stopped { name: name.clone(), everyone: *everyone }])?;
-                crate::sys::stop_service(name, *everyone).with_context(|| format!("cannot stop {name}"))?;
-            }
-        }
+        let stopped = stop_services(owned, journal)?;
         for action in self.first_actions(choices, state, previous.as_ref())? {
             restart |= action.apply(journal, &mut plan.items, owned, self.log)?;
             self.checkpoint()?;
@@ -281,23 +283,13 @@ impl Installer<'_> {
         }
 
         self.observer.stage(Stage::Files);
-        for folder in &plan.folders {
-            let programs = choices.scope == Scope::Machine && choices.folder.starts_with(folder);
-            match crate::sys::create_folder(folder, programs) {
-                // Another installer needs the same folder and was faster. Programs for everyone are different: only a
-                // folder of our own is safe from others.
-                Err(e) if e.kind() == ErrorKind::AlreadyExists && !programs && folder.is_dir() => {}
-                result => result.map_err(|e| explain(e, "create", folder))?,
-            }
+        for aside in &plan.in_the_way {
+            put_aside(&aside.path, Some(&aside.backup))?;
             self.checkpoint()?;
         }
+        self.create_folders(&plan, choices)?;
         self.write_files(&plan)?;
-        for link in &plan.links {
-            put_aside(&link.path, link.backup.as_deref())?;
-            crate::sys::create_link(&link.target, &link.path)
-                .map_err(|e| explain(e, "create", &link.path))?;
-            self.checkpoint()?;
-        }
+        self.create_links(&plan)?;
 
         self.observer.stage(Stage::System);
         // Keys that an earlier version created are still ours. They come before the values, so that
@@ -307,28 +299,28 @@ impl Installer<'_> {
             restart |= action.apply(journal, &mut plan.items, owned, self.log)?;
             self.checkpoint()?;
         }
+        start_again(stopped.into_iter().filter(|item| is_among(item, &plan.items)))?;
         restart |= crate::sys::wants_restart(start);
-        for change in &changes {
-            if let journal::Change::Aside { path, backup } = change
-                && plan.obsolete.contains(path)
-            {
-                put_aside(path, Some(backup))?;
-                self.checkpoint()?;
-            }
+        for aside in &plan.obsolete {
+            put_aside(&aside.path, Some(&aside.backup))?;
+            self.checkpoint()?;
         }
 
         self.observer.stage(Stage::Cleanup);
         self.remember(choices, state, &plan, journal)?;
         self.checkpoint()?;
-        Ok(Finished { plan, old: previous.map(|r| r.items).unwrap_or_default(), restart })
+        let folder = choices.folder.clone();
+        Ok(Finished { plan, old: previous.map(|r| r.items).unwrap_or_default(), folder, restart })
     }
 
     /// Integrations of the old version that the new one no longer has. The new version is valid already, so
     /// problems are only noted.
-    fn remove_old_items(&self, plan: &Plan, old: &[Item], folder: &Path) {
-        for item in old.iter().rev().filter(|i| i.path().is_none() && !plan.items.contains(i)) {
+    fn remove_old_items(&self, plan: &Plan, old: &[Item], state: &Path, folder: &Path) {
+        let others = Record::others(state);
+        let new: Vec<&Item> = plan.items.iter().filter(|i| i.path().is_none()).collect();
+        for item in old.iter().rev().filter(|i| i.path().is_none() && !is_among(i, new.iter().copied())) {
             // The new version has replaced the commands, and those of deselected parts are taken back already.
-            if matches!(item, Item::Undo(_)) {
+            if matches!(item, Item::Undo(_)) || action::is_shared(item, &others) {
                 continue;
             }
             self.log.write(format!("removing {item:?}"));
@@ -347,49 +339,44 @@ impl Installer<'_> {
         Ok(())
     }
 
-    /// Writes all files in the order of the package, so that every block is unpacked only once.
+    fn create_folders(&self, plan: &Plan, choices: &Choices) -> Result<()> {
+        for folder in &plan.folders {
+            let programs = choices.scope == Scope::Machine && choices.folder.starts_with(folder);
+            match create_folder(folder, programs) {
+                // Another installer needs the same folder and was faster. Programs for everyone are different: only a
+                // folder of our own is safe from others.
+                Err(e) if e.kind() == ErrorKind::AlreadyExists && !programs && folder.is_dir() => {}
+                result => result.map_err(|e| explain(e, "create", folder))?,
+            }
+            self.checkpoint()?;
+        }
+        Ok(())
+    }
+
+    fn create_links(&self, plan: &Plan) -> Result<()> {
+        for link in &plan.links {
+            put_aside(&link.path, link.backup.as_deref())?;
+            crate::sys::create_link(&link.target, &link.path)
+                .map_err(|e| explain(e, "create", &link.path))?;
+            self.checkpoint()?;
+        }
+        Ok(())
+    }
+
     fn write_files(&self, plan: &Plan) -> Result<()> {
         let mut done = 0;
-        let mut start = 0;
         self.observer.progress(0, plan.bytes);
-        while start < plan.files.len() {
-            let group = plan.files[start].data.group;
-            let len = plan.files[start..].iter().take_while(|f| f.data.group == group).count();
-            let files = &plan.files[start..start + len];
-            let mut wanted: Vec<_> = files.iter().map(|f| &f.data).collect();
-            wanted.dedup();
-            let mut reader = self.package.read_group(group, &wanted)?;
-            let mut written: Option<&PlannedFile> = None;
-            for file in files {
-                put_aside(&file.path, file.backup.as_deref())?;
-                match written {
-                    // The package contains identical files only once.
-                    Some(same) if same.data == file.data => {
-                        fs::copy(&same.path, &file.path).map_err(|e| explain(e, "write", &file.path))?;
-                        done += file.data.size;
-                    }
-                    _ => {
-                        let mut out = retry(|| File::create_new(&file.path))
-                            .map_err(|e| explain(e, "create", &file.path))?;
-                        reader.read(&file.data, &mut |bytes| {
-                            // Small steps keep the progress smooth and cancelling immediate.
-                            for part in bytes.chunks(1 << 20) {
-                                self.checkpoint()?;
-                                out.write_all(part).map_err(|e| explain(e, "write", &file.path))?;
-                                done += part.len() as u64;
-                                self.observer.progress(done, plan.bytes);
-                            }
-                            Ok(())
-                        })?;
-                        written = Some(file);
-                    }
-                }
-                crate::sys::set_executable(&file.path, file.executable)
-                    .map_err(|e| explain(e, "change", &file.path))?;
+        let mut unpacker = Unpacker::new(self.package, plan.files.iter().map(|file| &file.data));
+        for file in &plan.files {
+            put_aside(&file.path, file.backup.as_deref())?;
+            unpacker.write(&file.data, &file.path, &mut |bytes| {
+                done += bytes;
                 self.observer.progress(done, plan.bytes);
-                self.checkpoint()?;
-            }
-            start += len;
+                self.checkpoint()
+            })?;
+            crate::sys::set_executable(&file.path, file.executable)
+                .map_err(|e| explain(e, "change", &file.path))?;
+            self.checkpoint()?;
         }
         Ok(())
     }
@@ -453,8 +440,20 @@ struct Finished {
     plan: Plan,
     /// What the old version had created.
     old: Vec<Item>,
+    /// Where the program is now.
+    folder: PathBuf,
     /// Software of others or a command wants the computer to be restarted.
     restart: bool,
+}
+
+/// The same folder can have several names: Windows and macOS ignore case, and links lead to it as well. Whoever chooses
+/// another name of the present folder does not want to move the program, so the known one remains.
+fn with_known_folder(choices: &Choices, previous: Option<&Record>) -> Choices {
+    let place = |folder: &Path| crate::sys::identity(&folder.canonicalize().ok()?);
+    let known = previous.map(|r| &r.choices.folder);
+    let same = |known: &&PathBuf| place(known).is_some_and(|p| place(&choices.folder) == Some(p));
+    let folder = known.filter(same).unwrap_or(&choices.folder).clone();
+    Choices { folder, ..choices.clone() }
 }
 
 /// The wanted commands. Those that are not due only stay known with what takes them back.
@@ -489,10 +488,24 @@ fn undos(setting: &Setting, wanted: impl Fn(&Command) -> bool) -> Result<Vec<Run
     mine.filter_map(|c| c.undo.as_ref()).map(|undo| setting.run(undo)).collect()
 }
 
-/// Deletes folders that are empty. Those with files of the user stay.
-fn remove_folders<'a>(folders: impl Iterator<Item = &'a PathBuf>) {
+/// Creates a folder. Whoever uninstalls something at the same moment may have deleted the empty one around it.
+fn create_folder(folder: &Path, programs: bool) -> std::io::Result<()> {
+    let result = crate::sys::create_folder(folder, programs);
+    match folder.parent() {
+        Some(parent) if result.is_err() && !parent.exists() => {
+            // If this fails as well, the second attempt explains why.
+            let _ = create_folder(parent, programs);
+            crate::sys::create_folder(folder, programs)
+        }
+        _ => result,
+    }
+}
+
+/// Deletes folders that are empty. Those with files of the user stay. On Windows, a command that has just ended can hold
+/// on to the folder it was started in for a moment.
+fn remove_folders(folders: impl Iterator<Item = impl AsRef<Path>>) {
     for folder in folders {
-        let _ = fs::remove_dir(folder);
+        let _ = retry(|| fs::remove_dir(folder.as_ref()));
     }
 }
 
@@ -550,39 +563,40 @@ pub fn open_programs(record: &Record) -> Vec<(u32, PathBuf)> {
     open
 }
 
-/// Asks open programs to close and waits. With `force` they are ended if they do not react.
+/// Asks open programs to close and waits until they have done so. They may ask themselves what to do with unsaved work.
+/// With `force` they are ended without asking. Returns whether all of them are closed.
 pub fn close_programs(record: &Record, force: bool, log: &Log) -> bool {
-    for by_force in [false, true] {
-        for (id, path) in open_programs(record) {
-            log.write(format!("closing {} ({id}), by force: {by_force}", path.display()));
-            crate::sys::end_process(id, by_force);
+    for (id, path) in open_programs(record) {
+        log.write(format!("closing {} ({id}), by force: {force}", path.display()));
+        crate::sys::end_process(id, force);
+    }
+    let start = Instant::now();
+    while start.elapsed() < Duration::from_secs(if force { 5 } else { 10 }) {
+        if open_programs(record).is_empty() {
+            return true;
         }
-        let start = Instant::now();
-        while start.elapsed() < Duration::from_secs(if by_force { 5 } else { 10 }) {
-            if open_programs(record).is_empty() {
-                return true;
-            }
-            std::thread::sleep(Duration::from_millis(100));
-        }
-        if !force {
-            break;
-        }
+        std::thread::sleep(Duration::from_millis(100));
     }
     false
 }
 
 /// Removes an installed program. Nothing stops this halfway: whatever cannot be deleted is returned.
 pub fn uninstall(
-    record: &Record,
     state: &Path,
     delete_settings: bool,
     observer: &dyn Observer,
     log: &Log,
 ) -> Result<Vec<PathBuf>> {
-    log.write(format!("removing {} {}", record.app.name, record.app.version));
-    // Finishes or undoes an interrupted installation first and locks out others.
+    // Finishes or undoes an interrupted installation first and locks out others. Only then it is certain what is there.
     let journal = Journal::open(state, log)?;
+    let Some(record) = Record::load(state)? else {
+        log.write("nothing is installed any more");
+        journal.remove()?;
+        return Ok(Vec::new());
+    };
+    log.write(format!("removing {} {}", record.app.name, record.app.version));
     observer.stage(Stage::Files);
+    let others = Record::others(state);
     let mut left = Vec::new();
     let total = record.items.len() as u64;
     for (done, item) in record.items.iter().rev().enumerate() {
@@ -593,6 +607,10 @@ pub fn uninstall(
         }
         // Folders come last, when the system has updated its lists.
         if matches!(item, Item::Folder(_)) {
+            continue;
+        }
+        if action::is_shared(item, &others) {
+            log.write(format!("another program still needs {item:?}"));
             continue;
         }
         if let Err(e) = action::remove(item, &record.choices.folder, delete_settings, log) {
@@ -621,11 +639,17 @@ pub fn uninstall(
     if personal != state {
         let _ = fs::remove_dir(&personal);
     }
-    remove_file(&state.join(RECORD_FILE)).map_err(|e| explain(e, "delete", state))?;
-    journal.remove()?;
+    // Too much is gone already to call this a failure that changed nothing.
+    let file = state.join(RECORD_FILE);
+    if let Err(e) = remove_file(&file) {
+        log.write(format!("cannot delete {}: {e}", file.display()));
+        left.push(file);
+    }
+    if let Err(e) = journal.remove() {
+        log.write(format!("{e:#}"));
+    }
     crate::sys::refresh(&record.items);
-    let folders =
-        || record.items.iter().rev().filter_map(|i| if let Item::Folder(p) = i { Some(p) } else { None });
+    let folders = || record.items.iter().rev().filter_map(Item::folder);
     remove_folders(folders());
     crate::sys::remove_caches(&record.items);
     remove_folders(folders());
@@ -634,65 +658,29 @@ pub fn uninstall(
     Ok(left)
 }
 
-/// Checks every file in the package.
-pub fn verify(package: &Package) -> Result<()> {
-    for data in package.manifest.requirements.software.iter().filter_map(|s| s.data.as_ref()) {
-        package.read(data)?;
+/// Stops the services of the old version and returns those that were really running.
+fn stop_services<'a>(owned: &'a [Item], journal: &mut Journal) -> Result<Vec<&'a Item>> {
+    let mut stopped = Vec::new();
+    for item in owned {
+        if let Item::Service { name, everyone } = item
+            && crate::sys::is_service_running(name, *everyone)
+        {
+            stopped.extend(crate::sys::is_service_awake(name, *everyone).then_some(item));
+            journal.announce([journal::Change::Stopped { name: name.clone(), everyone: *everyone }])?;
+            crate::sys::stop_service(name, *everyone).with_context(|| format!("cannot stop {name}"))?;
+        }
     }
-    extract_each(package, &mut |_| Ok(None))
+    Ok(stopped)
 }
 
-/// Unpacks the package without installing anything.
-pub fn extract(package: &Package, folder: &Path) -> Result<()> {
-    extract_each(package, &mut |template| {
-        // `{app}` becomes the folder itself, the others get folders of their own.
-        let relative =
-            template.strip_prefix("{app}/").map_or_else(|| template.replace(['{', '}'], ""), str::to_owned);
-        let relative: PathBuf = Path::new(&relative)
-            .components()
-            .filter(|c| matches!(c, std::path::Component::Normal(_)))
-            .collect();
-        Ok(Some(folder.join(relative)))
-    })
-}
-
-fn extract_each(package: &Package, place: &mut dyn FnMut(&str) -> Result<Option<PathBuf>>) -> Result<()> {
-    let mut entries: Vec<_> =
-        package.manifest.entries.iter().filter_map(|e| Some((e, e.data.as_ref()?))).collect();
-    entries.sort_by_key(|(_, d)| (d.group, d.offset));
-    for group in 0..package.manifest.groups.len() {
-        let mine: Vec<_> = entries.iter().filter(|(_, d)| d.group == group).collect();
-        let mut wanted: Vec<_> = mine.iter().map(|(_, d)| *d).collect();
-        wanted.dedup();
-        let mut reader = package.read_group(group, &wanted)?;
-        let mut last: Option<(&installwerk_core::manifest::Data, Option<PathBuf>)> = None;
-        for (entry, data) in mine {
-            let target = place(&entry.path)?;
-            if let Some(parent) = target.as_ref().and_then(|t| t.parent()) {
-                fs::create_dir_all(parent).map_err(|e| explain(e, "create", parent))?;
-            }
-            match (&last, &target) {
-                (Some((same, Some(from))), Some(to)) if *same == *data => {
-                    fs::copy(from, to).map_err(|e| explain(e, "write", to))?;
-                }
-                (Some((same, _)), _) if *same == *data => {}
-                _ => {
-                    let mut out = match &target {
-                        Some(path) => Some(File::create(path).map_err(|e| explain(e, "create", path))?),
-                        None => None,
-                    };
-                    reader.read(data, &mut |bytes| {
-                        if let Some(out) = &mut out {
-                            out.write_all(bytes)?;
-                        }
-                        Ok(())
-                    })?;
-                }
-            }
-            if let Some(path) = &target {
-                crate::sys::set_executable(path, entry.executable).map_err(|e| explain(e, "change", path))?;
-            }
-            last = Some((data, target));
+/// Not every service starts by itself, but whoever has started one still wants it.
+fn start_again<'a>(stopped: impl Iterator<Item = &'a Item>) -> Result<()> {
+    for item in stopped {
+        if let Item::Service { name, everyone } = item
+            && !crate::sys::is_service_awake(name, *everyone)
+        {
+            crate::sys::start_service(name, *everyone)
+                .with_context(|| format!("cannot start {name} again"))?;
         }
     }
     Ok(())

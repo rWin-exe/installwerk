@@ -10,6 +10,7 @@
   "retry": "Riprova",
   "yes": "Sì",
   "no": "No",
+  "language": "Lingua",
   "continue": "Continua",
   "remove": "Rimuovi",
   "repair": "Ripara",
@@ -101,6 +102,7 @@
   "uninstall_done": "{name} è stato rimosso",
   "uninstall_done_text": "Grazie per aver usato {name}.",
   "uninstall_left": "Non è stato possibile rimuovere alcuni elementi:",
+  "uninstall_failed": "Impossibile rimuovere {name}",
 
   "news_search": "Ricerca di una nuova versione…",
   "news_latest": "Tutto è aggiornato",
@@ -130,5 +132,6 @@
   "error_signature": "Il file scaricato non è autentico e non è stato usato.",
   "running_title": "{name} è ancora aperto",
   "running_text": "Salva il tuo lavoro e chiudi il programma prima di continuare.",
+  "running_lost": "Il programma non si è chiuso. Se viene terminato ora, il lavoro non salvato andrà perso.",
   "running_close": "Chiudilo per me"
 }

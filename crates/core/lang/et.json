@@ -10,6 +10,7 @@
   "retry": "Proovi uuesti",
   "yes": "Jah",
   "no": "Ei",
+  "language": "Keel",
   "continue": "Jätka",
   "remove": "Eemalda",
   "repair": "Paranda",
@@ -101,6 +102,7 @@
   "uninstall_done": "{name} on eemaldatud",
   "uninstall_done_text": "Täname, et kasutasite programmi {name}.",
   "uninstall_left": "Mõnda üksust ei õnnestunud eemaldada:",
+  "uninstall_failed": "Programmi {name} eemaldamine nurjus",
 
   "news_search": "Uue versiooni otsimine…",
   "news_latest": "Kõik on ajakohane",
@@ -130,5 +132,6 @@
   "error_signature": "Allalaaditud fail pole ehtne ja seda ei kasutatud.",
   "running_title": "{name} on veel avatud",
   "running_text": "Enne jätkamist salvestage palun oma töö ja sulgege programm.",
+  "running_lost": "Programm ei sulgunud. Kui see nüüd lõpetatakse, läheb salvestamata töö kaotsi.",
   "running_close": "Sulge minu eest"
 }

@@ -156,7 +156,7 @@
  "Compression": "Pakkaus",
  "Contact": "Yhteystiedot",
  "Continue even if the command fails. Otherwise a failure undoes the installation.": "Jatketaan, vaikka komento epäonnistuisi. Muuten epäonnistuminen kumoaa asennuksen.",
- "Continue with an installwerk.toml.": "Jatka työtä installwerk.toml-tiedoston parissa.",
+ "An installwerk.toml, or a script of Inno Setup or NSIS.": "installwerk.toml-tiedosto tai Inno Setupin tai NSIS:n skripti.",
  "Copyright": "Tekijänoikeus",
  "Copyright notice, for example `© 2026 Example Ltd`.": "Tekijänoikeusmerkintä, esimerkiksi `© 2026 Example Ltd`.",
  "Create a key": "Luo avain",

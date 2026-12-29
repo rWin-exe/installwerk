@@ -179,11 +179,11 @@ serde_repr 0.1.21 (MIT OR Apache-2.0)
 siphasher 1.0.6 (MIT OR Apache-2.0)
 smol_str 0.2.2 (MIT OR Apache-2.0)
 syn 2.0.119 (MIT OR Apache-2.0)
-syn 3.0.11 (MIT OR Apache-2.0)
+syn 3.0.12 (MIT OR Apache-2.0)
 thiserror 1.0.69 (MIT OR Apache-2.0)
-thiserror 2.0.24 (MIT OR Apache-2.0)
+thiserror 2.0.27 (MIT OR Apache-2.0)
 thiserror-impl 1.0.69 (MIT OR Apache-2.0)
-thiserror-impl 2.0.24 (MIT OR Apache-2.0)
+thiserror-impl 2.0.27 (MIT OR Apache-2.0)
 unicode-ident 1.0.27 ((MIT OR Apache-2.0) AND Unicode-3.0)
 winnow 1.0.5 (MIT)
 x11-dl 2.21.0 (MIT)
@@ -2167,7 +2167,7 @@ SOFTWARE.
 
 ------------------------------------------------------------------------------
 moxcms 0.8.2 (BSD-3-Clause OR Apache-2.0)
-pxfm 0.2.4 (BSD-3-Clause OR Apache-2.0)
+pxfm 0.2.5 (BSD-3-Clause OR Apache-2.0)
 ------------------------------------------------------------------------------
 
 Apache License
@@ -2374,7 +2374,7 @@ Apache License
 
 ------------------------------------------------------------------------------
 moxcms 0.8.2 (BSD-3-Clause OR Apache-2.0)
-pxfm 0.2.4 (BSD-3-Clause OR Apache-2.0)
+pxfm 0.2.5 (BSD-3-Clause OR Apache-2.0)
 ------------------------------------------------------------------------------
 
 Copyright (c) Radzivon Bartoshyk. All rights reserved.

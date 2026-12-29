@@ -42,7 +42,7 @@ Die Dateien, die installiert werden.
 |---|---|---|
 | `from` | Ein Ordner (sein Inhalt wird installiert), eine einzelne Datei oder ein Muster wie `docs/**/*.pdf`. `{os}`, `{arch}` und `{target}` stehen für das System, für das gebaut wird. Die Projektdatei und der Ordner mit den fertigen Installern bleiben automatisch außen vor. | **erforderlich** |
 | `to` | Ordner auf dem Zielcomputer. | `"{app}"` |
-| `exclude` | Dateien, die nicht mitkommen, zum Beispiel `*.pdb` oder `logs/**`. Eine Liste: `["*.pdb", "logs/**"]`. |  |
+| `exclude` | Dateien, die nicht mitkommen, zum Beispiel `*.pdb` oder `logs/**`. Eine Liste: `["*.pdb", "logs/**"]`. Ein Name allein gilt in jedem Ordner, `./logs` nur ganz oben. |  |
 | `rename` | Installiert die Datei unter einem anderen Namen. Nur möglich, wenn `from` eine einzelne Datei ist. |  |
 | `keep` | Einstellungen, die dem Benutzer gehören: Sie werden einmal installiert und nie ungefragt überschrieben oder entfernt. | `false` |
 | `executable` | Kennzeichnet die Datei unter macOS, Linux und FreeBSD als Programm. Meist wird das von selbst erkannt. |  |
@@ -253,7 +253,7 @@ Aussehen und Sprachen des Installers.
 |---|---|---|
 | `theme` | Ob der Installer hell oder dunkel erscheint.<br>`auto`: Richtet sich nach der Einstellung des Computers.<br>`light`: Immer hell.<br>`dark`: Immer dunkel. | `"auto"` |
 | `style` | Wie die Installation abläuft.<br>`guided`: Führt durch mehrere Seiten und erklärt jeden Schritt.<br>`express`: Ein einziger Klick genügt. Wer mehr wissen will, kann die Einzelheiten öffnen. | `"guided"` |
-| `accent` | Farbe von Schaltflächen und Hervorhebungen, zum Beispiel `#2f6fed`. |  |
+| `accent` | Farbe von Schaltflächen und Hervorhebungen, zum Beispiel `#2f6fed`. Sie wird etwas dunkler oder heller, wo Schrift sonst nicht lesbar wäre. |  |
 | `banner` | PNG-Bild am Rand der ersten Seite. |  |
 | `background` | PNG-Bild hinter den Symbolen eines Disk-Images für macOS, am besten mit 1280 × 800 Pixeln. Nur für `dmg`. Ohne eines zeigt ein Pfeil in deiner Farbe, wohin die Anwendung gezogen werden muss. |  |
 | `languages` | Sprachen, die zur Auswahl stehen. Vorgeschlagen wird die des Computers. Zum Beispiel `["en", "de"]`. Standard: alle, die Installwerk kennt. |  |

@@ -10,6 +10,7 @@
   "retry": "Yritä uudelleen",
   "yes": "Kyllä",
   "no": "Ei",
+  "language": "Kieli",
   "continue": "Jatka",
   "remove": "Poista",
   "repair": "Korjaa",
@@ -101,6 +102,7 @@
   "uninstall_done": "{name} on poistettu",
   "uninstall_done_text": "Kiitos, että käytit ohjelmaa {name}.",
   "uninstall_left": "Joitakin kohteita ei voitu poistaa:",
+  "uninstall_failed": "Poistaminen ei onnistunut: {name}",
 
   "news_search": "Etsitään uutta versiota…",
   "news_latest": "Kaikki on ajan tasalla",
@@ -130,5 +132,6 @@
   "error_signature": "Ladattu tiedosto ei ole aito, eikä sitä käytetty.",
   "running_title": "{name} on vielä auki",
   "running_text": "Tallenna työsi ja sulje ohjelma ennen jatkamista.",
+  "running_lost": "Ohjelma ei sulkeutunut. Jos se lopetetaan nyt, tallentamaton työ menetetään.",
   "running_close": "Sulje se puolestani"
 }

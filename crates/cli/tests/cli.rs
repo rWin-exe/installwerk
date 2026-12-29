@@ -45,6 +45,17 @@ fn prints_a_manual_page() {
     assert!(!text.contains("installwerk-build(1)"), "there is no such page\n{text}");
 }
 
+/// People copy them into their project, whatever letters they consist of.
+#[test]
+fn printed_texts_are_a_valid_part_of_a_project() {
+    for (code, _) in installwerk_core::lang::LANGUAGES {
+        let (ok, text) = run(&["texts", code]);
+        let project = format!("[app]\nname = \"Notes\"\nversion = \"1.0\"\n{text}");
+        let parsed = installwerk_builder::load::parse(&project);
+        assert!(ok && parsed.is_ok(), "{code}: {}", parsed.unwrap_err().message);
+    }
+}
+
 /// Somebody who only looks at the beginning is no reason to fail.
 #[test]
 fn output_can_be_cut_off() {

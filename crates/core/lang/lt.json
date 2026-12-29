@@ -10,6 +10,7 @@
   "retry": "Bandyti dar kartą",
   "yes": "Taip",
   "no": "Ne",
+  "language": "Kalba",
   "continue": "Tęsti",
   "remove": "Pašalinti",
   "repair": "Taisyti",
@@ -101,6 +102,7 @@
   "uninstall_done": "Programa „{name}“ pašalinta",
   "uninstall_done_text": "Dėkojame, kad naudojotės programa „{name}“.",
   "uninstall_left": "Kai kurių elementų pašalinti nepavyko:",
+  "uninstall_failed": "Nepavyko pašalinti „{name}“",
 
   "news_search": "Ieškoma naujos versijos…",
   "news_latest": "Viskas atnaujinta",
@@ -130,5 +132,6 @@
   "error_signature": "Atsisiųstas failas nėra autentiškas, todėl nebuvo panaudotas.",
   "running_title": "Programa „{name}“ vis dar atidaryta",
   "running_text": "Prieš tęsdami įrašykite savo darbą ir uždarykite programą.",
+  "running_lost": "Programa neužsidarė. Jei ji bus nutraukta dabar, neįrašytas darbas bus prarastas.",
   "running_close": "Uždaryti už mane"
 }

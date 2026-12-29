@@ -1,5 +1,6 @@
 use super::{ShortName, files::add_part, remove_part};
 use crate::{
+    catalog,
     controls::{self, Entry, small_button},
     form::{ANY_FILE, Form},
     lang::{fill, t},
@@ -121,13 +122,13 @@ fn questions(form: &mut Form, ui: &mut Ui, list: &str) {
                 ("file", t("File")),
             ]
             .map(|(value, name)| {
-                Entry::new(value, name).help(crate::catalog::help_for_value("pages.fields.type", value))
+                Entry::new(value, name).help(catalog::help_for_value("pages.fields.type", value))
             });
             let kind = form.text_of(&setting("type")).unwrap_or_else(|| "text".into());
             form.row(ui, &setting("type"), |form, ui| {
                 let width = ui.available_width().min(260.0);
-                let name = crate::catalog::label("pages.fields.type");
-                if let Some(new) = controls::select(ui, name, &kinds, &kind, width) {
+                let name = catalog::label("pages.fields.type");
+                if let Some(new) = controls::select(ui, name, form.about(), &kinds, &kind, width) {
                     form.choose(&setting("type"), new.as_str(), new == "text");
                     // The old suggestion would most likely not fit.
                     form.document.edit(&setting("type"), |d| edit::remove(d, &setting("default")));
@@ -257,7 +258,8 @@ fn memory(form: &mut Form, ui: &mut Ui) {
         let sizes = ["2", "4", "8", "16", "32"].map(|gb| Entry::new(gb, format!("{gb} GB")));
         let entries: Vec<Entry> = [Entry::new("", t("Any"))].into_iter().chain(sizes).collect();
         let width = ui.available_width().min(260.0);
-        if let Some(new) = controls::select(ui, crate::catalog::label(path), &entries, &current, width) {
+        let name = catalog::label(path);
+        if let Some(new) = controls::select(ui, name, form.about(), &entries, &current, width) {
             let number = new.parse::<i64>();
             form.choose(path, number.clone().unwrap_or_default(), number.is_err());
         }
@@ -272,7 +274,7 @@ fn common_software(form: &mut Form, ui: &mut Ui) {
         let name = |id: &str| known(id, windows, None).map_or_else(|| id.to_owned(), |s| s.name);
         let mut chosen = edit::texts(&form.document.toml, path);
         let mut change = None;
-        controls::flow(ui, |ui| {
+        controls::chips(ui, catalog::label(path), |ui| {
             for id in &chosen {
                 if controls::chip(ui, &name(id), true).clicked() {
                     change = Some(id.clone());
@@ -303,7 +305,7 @@ fn common_software(form: &mut Form, ui: &mut Ui) {
 }
 
 fn software(form: &mut Form, ui: &mut Ui) {
-    controls::title(ui, t("Other software"), crate::catalog::help("software"));
+    controls::title(ui, t("Other software"), catalog::help("software"));
     ui.add_space(6.0);
     let mut remove = None;
     for i in 0..form.count("software") {

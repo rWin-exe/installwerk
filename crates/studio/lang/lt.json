@@ -156,7 +156,7 @@
  "Compression": "Glaudinimas",
  "Contact": "Kontaktai",
  "Continue even if the command fails. Otherwise a failure undoes the installation.": "Tęsti net komandai nepavykus. Kitaip dėl nesėkmės diegimas anuliuojamas.",
- "Continue with an installwerk.toml.": "Tęskite darbą su installwerk.toml.",
+ "An installwerk.toml, or a script of Inno Setup or NSIS.": "Failas installwerk.toml arba „Inno Setup“ ar NSIS scenarijus.",
  "Copyright": "Autorių teisės",
  "Copyright notice, for example `© 2026 Example Ltd`.": "Autorių teisių pranešimas, pvz., `© 2026 Example Ltd`.",
  "Create a key": "Sukurti raktą",

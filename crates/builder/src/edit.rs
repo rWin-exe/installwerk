@@ -3,17 +3,19 @@
 //!
 //! Settings are named by paths such as `files[0].from` or `app.name.de`.
 
-use toml_edit::{Array, ArrayOfTables, DocumentMut, InlineTable, Item, Table, TableLike, Value};
+use std::ops::Range;
+use toml_edit::{Array, ArrayOfTables, DocumentMut, InlineTable, Item, Key, Table, TableLike, Value};
 
 pub use toml_edit;
 
+/// One step of a path.
 #[derive(Clone, Debug, PartialEq)]
-enum Part<'a> {
+pub enum Part<'a> {
     Key(&'a str),
     Index(usize),
 }
 
-fn parts(path: &str) -> Vec<Part<'_>> {
+pub fn parts(path: &str) -> Vec<Part<'_>> {
     let mut out = Vec::new();
     for piece in path.split('.').filter(|p| !p.is_empty()) {
         let (name, rest) = piece.split_once('[').unwrap_or((piece, ""));
@@ -49,6 +51,23 @@ impl<'a> Node<'a> {
         array.get(index).map(Node::Value)
     }
 
+    /// What is one step further.
+    pub fn child(self, part: &Part) -> Option<Node<'a>> {
+        match part {
+            Part::Key(key) => Some(Node::Item(self.table()?.get(key)?)),
+            Part::Index(index) => self.at(*index),
+        }
+    }
+
+    /// Where it is in the file. Only documents that nobody has changed know that.
+    pub fn span(self) -> Option<Range<usize>> {
+        match self {
+            Node::Item(item) => item.span(),
+            Node::Table(table) => table.span(),
+            Node::Value(value) => value.span(),
+        }
+    }
+
     pub fn value(self) -> Option<&'a Value> {
         match self {
             Node::Item(item) => item.as_value(),
@@ -77,14 +96,22 @@ impl<'a> Node<'a> {
 
 /// Looks up a setting.
 pub fn get<'a>(document: &'a DocumentMut, path: &str) -> Option<Node<'a>> {
-    let mut node = Node::Item(document.as_item());
-    for part in parts(path) {
-        node = match part {
-            Part::Key(key) => Node::Item(node.table()?.get(key)?),
-            Part::Index(index) => node.at(index)?,
-        };
+    parts(path).iter().try_fold(Node::Item(document.as_item()), |node, part| node.child(part))
+}
+
+/// A text the way it is written in a project file.
+pub fn quoted(text: &str) -> String {
+    let mut out = String::from("\"");
+    for c in text.chars() {
+        match c {
+            '"' | '\\' => out.extend(['\\', c]),
+            '\n' => out.push_str("\\n"),
+            '\t' => out.push_str("\\t"),
+            c if c.is_control() => out.push_str(&format!("\\u{:04X}", c as u32)),
+            c => out.push(c),
+        }
     }
-    Some(node)
+    out + "\""
 }
 
 pub fn text(document: &DocumentMut, path: &str) -> Option<String> {
@@ -176,14 +203,18 @@ pub fn rename(document: &mut DocumentMut, path: &str, old: &str, new: &str) {
     if table.get(new).is_some() || table.get(old).is_none() {
         return;
     }
-    let entries: Vec<(String, Item)> =
-        table.iter().map(|(k, v)| (if k == old { new } else { k }.to_owned(), v.clone())).collect();
-    let keys: Vec<String> = table.iter().map(|(k, _)| k.to_owned()).collect();
-    for key in keys {
-        table.remove(&key);
+    let names: Vec<String> = table.iter().map(|(name, _)| name.to_owned()).collect();
+    let mut entries = Vec::new();
+    for name in &names {
+        // Comments above a setting belong to its name.
+        let mut key = table.key(name).cloned().unwrap_or_else(|| Key::new(name));
+        if name == old {
+            key = Key::new(new).with_leaf_decor(key.leaf_decor().clone());
+        }
+        entries.extend(table.remove(name).map(|item| (key, item)));
     }
     for (key, item) in entries {
-        table.insert(&key, item);
+        table.entry_format(&key).or_insert(item);
     }
 }
 
@@ -271,7 +302,10 @@ fn parent<'a>(document: &'a mut DocumentMut, path: &[Part], create: bool) -> Opt
             if !create {
                 return None;
             }
-            table.insert(key, Item::Table(Table::new()));
+            // Its heading is only written if it contains something itself.
+            let mut new = Table::new();
+            new.set_implicit(true);
+            table.insert(key, Item::Table(new));
         }
         let index = match path.get(position) {
             Some(Part::Index(index)) => {
@@ -417,6 +451,37 @@ desktop = \"optional\"
             rename(d, "environment.variables", "A", "C");
         });
         assert!(new.ends_with("A = \"A\"\nMIDDLE = \"B\"\nC = \"C\"\n"), "{new}");
+    }
+
+    #[test]
+    fn comments_stay_when_something_gets_another_name() {
+        let old =
+            "[environment.variables]\n# Where Acme is\nACME = \"{app}\" # yes\n\n# Its port\nPORT = \"80\"\n";
+        let mut document: DocumentMut = old.parse().unwrap();
+        rename(&mut document, "environment.variables", "PORT", "ACME_PORT");
+        assert_eq!(document.to_string(), old.replace("PORT =", "ACME_PORT ="));
+        rename(&mut document, "environment.variables", "ACME", "ACME_HOME");
+        assert_eq!(
+            document.to_string(),
+            old.replace("PORT =", "ACME_PORT =").replace("ACME =", "ACME_HOME =")
+        );
+    }
+
+    /// Letters that consist of several signs are special in the notation of Rust, but not in that of project files.
+    #[test]
+    fn quoted_texts_are_valid() {
+        for text in [
+            "Notes",
+            "a \"b\" \\ c",
+            "gru\u{308}\u{df}e",
+            "\u{928}\u{94b}\u{91f}\u{94d}\u{938}",
+            "a\nb\t\u{7}",
+            "",
+        ] {
+            let document: DocumentMut = format!("x = {}", quoted(text)).parse().unwrap();
+            assert_eq!(super::text(&document, "x").as_deref(), Some(text));
+        }
+        assert_eq!(quoted("gru\u{308}n"), "\"gru\u{308}n\"");
     }
 
     #[test]

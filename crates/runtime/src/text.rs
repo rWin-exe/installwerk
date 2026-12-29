@@ -3,12 +3,13 @@
 use crate::{
     app::default_folder,
     engine::{Observer, action::Setting},
-    gui::Session,
     requirements,
+    session::Session,
 };
 use anyhow::{Result, bail};
 use installwerk_core::{
-    lang::{self, Language, Msg},
+    lang::{Language, Msg},
+    lock,
     manifest::{Kind, Question, Scope},
     record::{Choices, Record, Stage},
 };
@@ -26,7 +27,7 @@ use std::{
 pub fn ask(session: &Session) -> Result<Option<Choices>> {
     let manifest = &session.package.manifest;
     let mut choices = session.choices.clone();
-    let language = Language::new(&choices.language, &manifest.texts);
+    let language = session.language();
     let app = &manifest.app;
     let old = session.previous.as_ref().map(|r| r.app.version.as_str());
     let values = [("name", app.name.as_str()), ("version", app.version.as_str()), ("old", old.unwrap_or(""))];
@@ -112,7 +113,11 @@ pub fn ask(session: &Session) -> Result<Option<Choices>> {
         println!("\n{}", language.fill(Msg::SoftwareNeeded, &values));
         software.iter().for_each(|name| println!("  • {name}"));
     }
-    let msg = if new { Msg::Install } else { Msg::Update };
+    let msg = match title {
+        Msg::Repair => Msg::Repair,
+        Msg::UpdateTitle => Msg::Update,
+        _ => Msg::Install,
+    };
     println!();
     Ok(yes_no(&language, language.get(msg), true)?.then_some(choices))
 }
@@ -162,7 +167,7 @@ fn prompt_secret(text: &str) -> Result<String> {
 /// The question before uninstalling: whether at all, and whether settings go as well.
 pub fn ask_to_remove(session: &Session) -> Result<Option<bool>> {
     let manifest = &session.package.manifest;
-    let language = Language::new(&session.choices.language, &manifest.texts);
+    let language = session.language();
     heading(&language.fill(Msg::UninstallQuestion, &[("name", &manifest.app.name)]));
     println!("{}", language.get(Msg::UninstallText));
     let has_settings = session.previous.as_ref().is_some_and(Record::has_settings);
@@ -267,13 +272,13 @@ fn tick(language: &Language, items: &[(&str, &str, bool)], chosen: &mut BTreeSet
 /// A progress line that is rewritten in place.
 pub struct Line {
     percent: AtomicI32,
-    language: String,
+    language: Language,
     about: Mutex<String>,
 }
 
 impl Line {
-    pub fn new(language: &str) -> Self {
-        Line { percent: AtomicI32::new(-1), language: language.to_owned(), about: Mutex::default() }
+    pub fn new(language: Language) -> Self {
+        Line { percent: AtomicI32::new(-1), language, about: Mutex::default() }
     }
 
     pub fn end(&self) {
@@ -290,12 +295,12 @@ impl Observer for Line {
             Stage::Software => Msg::WorkSoftware,
             _ => return,
         };
-        let name = self.about.lock().unwrap_or_else(|e| e.into_inner()).clone();
-        println!("{}", Language::new(&self.language, &Default::default()).fill(msg, &[("name", &name)]));
+        let name = lock(&self.about).clone();
+        println!("{}", self.language.fill(msg, &[("name", &name)]));
     }
 
     fn about(&self, name: &str) {
-        name.clone_into(&mut self.about.lock().unwrap_or_else(|e| e.into_inner()));
+        name.clone_into(&mut lock(&self.about));
     }
 
     fn progress(&self, done: u64, total: u64) {
@@ -303,11 +308,11 @@ impl Observer for Line {
         if total == 0 && done > 0 {
             return;
         }
-        let percent = (done * 100).checked_div(total).unwrap_or(100) as i32;
+        let percent = (done * 100).checked_div(total).unwrap_or(100).min(100) as i32;
         if self.percent.swap(percent, Ordering::Relaxed) != percent {
             let filled = percent as usize * 40 / 100;
             let (full, empty) = ("█".repeat(filled), "░".repeat(40 - filled));
-            print!("\r[{full}{empty}] {percent:3} %  {} ", lang::size(done, &self.language));
+            print!("\r[{full}{empty}] {percent:3} %  {} ", self.language.size(done));
             let _ = std::io::stdout().flush();
         }
     }

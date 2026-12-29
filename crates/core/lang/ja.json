@@ -10,6 +10,7 @@
   "retry": "再試行",
   "yes": "はい",
   "no": "いいえ",
+  "language": "言語",
   "continue": "続ける",
   "remove": "削除",
   "repair": "修復",
@@ -101,6 +102,7 @@
   "uninstall_done": "{name} を削除しました",
   "uninstall_done_text": "{name} をお使いいただき、ありがとうございました。",
   "uninstall_left": "次の項目を削除できませんでした:",
+  "uninstall_failed": "{name} を削除できませんでした",
 
   "news_search": "新しいバージョンを探しています…",
   "news_latest": "最新の状態です",
@@ -130,5 +132,6 @@
   "error_signature": "ダウンロードしたファイルは正規のものではないため、使用しませんでした。",
   "running_title": "{name} がまだ開いています",
   "running_text": "続ける前に、作業を保存してプログラムを閉じてください。",
+  "running_lost": "プログラムが閉じませんでした。今終了すると、保存していない作業は失われます。",
   "running_close": "代わりに閉じる"
 }

@@ -35,7 +35,6 @@ use std::{
 use windows_sys::{
     Win32::{
         Foundation::{CloseHandle, ERROR_LOCK_VIOLATION, ERROR_SHARING_VIOLATION},
-        Globalization::{GetUserPreferredUILanguages, MUI_LANGUAGE_NAME},
         Security::{GetTokenInformation, TOKEN_ELEVATION, TOKEN_QUERY, TokenElevation},
         Storage::FileSystem::{GetDiskFreeSpaceExW, MOVEFILE_DELAY_UNTIL_REBOOT, MoveFileExW},
         System::{
@@ -179,20 +178,6 @@ pub fn delete_later(path: &Path) -> bool {
     unsafe { MoveFileExW(wide(path).as_ptr(), std::ptr::null(), MOVEFILE_DELAY_UNTIL_REBOOT) != 0 }
 }
 
-/// Languages the user prefers, the best one first.
-pub fn languages() -> Vec<String> {
-    let (mut count, mut len) = (0, 0);
-    // SAFETY: the first call only asks for the size, the second one gets a buffer of exactly that size.
-    unsafe {
-        GetUserPreferredUILanguages(MUI_LANGUAGE_NAME, &mut count, null_mut(), &mut len);
-        let mut buffer = vec![0u16; len as usize];
-        if GetUserPreferredUILanguages(MUI_LANGUAGE_NAME, &mut count, buffer.as_mut_ptr(), &mut len) == 0 {
-            return Vec::new();
-        }
-        buffer.split(|c| *c == 0).filter(|s| !s.is_empty()).map(String::from_utf16_lossy).collect()
-    }
-}
-
 /// Installers are usually started from the downloads folder. Windows would load libraries from there, so
 /// anything that a website placed next to the installer could take it over. From here on only the system
 /// folder counts.
@@ -279,15 +264,34 @@ pub fn clean_discarded(shared: &Path) {
 
 /// Whether an open file is still the one at this place, and not a deleted or replaced one.
 pub fn is_at(file: &File, path: &Path) -> bool {
+    let there = File::open(path).ok().as_ref().and_then(place);
+    there.is_some() && there == place(file)
+}
+
+/// The drive and the number of a file on it.
+fn place(file: &File) -> Option<(u64, u64)> {
     use std::os::windows::io::AsRawHandle;
     use windows_sys::Win32::Storage::FileSystem::{BY_HANDLE_FILE_INFORMATION, GetFileInformationByHandle};
-    let place = |file: &File| {
-        let mut about = BY_HANDLE_FILE_INFORMATION::default();
-        // SAFETY: the handle belongs to an open file, and the structure has the expected size.
-        let known = unsafe { GetFileInformationByHandle(file.as_raw_handle(), &mut about) } != 0;
-        known.then_some((about.dwVolumeSerialNumber, about.nFileIndexHigh, about.nFileIndexLow))
-    };
-    File::open(path).is_ok_and(|there| place(file) == place(&there))
+    let mut about = BY_HANDLE_FILE_INFORMATION::default();
+    // SAFETY: the handle belongs to an open file, and the structure has the expected size.
+    let known = unsafe { GetFileInformationByHandle(file.as_raw_handle(), &mut about) } != 0;
+    let number = u64::from(about.nFileIndexHigh) << 32 | u64::from(about.nFileIndexLow);
+    known.then_some((about.dwVolumeSerialNumber.into(), number))
+}
+
+/// What a name on the disk stands for. Two names with the same result lead to the same file, folder or link.
+pub fn identity(path: &Path) -> Option<(u64, u64)> {
+    use std::os::windows::fs::OpenOptionsExt;
+    use windows_sys::Win32::Storage::FileSystem::{FILE_FLAG_BACKUP_SEMANTICS, FILE_FLAG_OPEN_REPARSE_POINT};
+    // Asking for no rights at all also works with files that another program has opened exclusively.
+    let mut options = File::options();
+    options.access_mode(0).custom_flags(FILE_FLAG_BACKUP_SEMANTICS | FILE_FLAG_OPEN_REPARSE_POINT);
+    options.open(path).ok().as_ref().and_then(place)
+}
+
+/// Whether a file can be started. That depends only on its name here.
+pub fn is_executable(_: &std::fs::Metadata) -> bool {
+    true
 }
 
 /// Whether this process may create something in a folder. Windows only knows after trying.
@@ -319,6 +323,11 @@ fn shell_open(target: impl AsRef<std::ffi::OsStr>, folder: Option<&Path>) -> io:
     };
     // Values up to 32 are error codes; that is how this function has always been.
     if result as usize > 32 { Ok(()) } else { Err(io::Error::last_os_error()) }
+}
+
+/// There is always a window here.
+pub fn open_terminal(_: &Path, _: &[std::ffi::OsString], _: &str) -> bool {
+    false
 }
 
 /// Opens a file or web address with the program the user has chosen for it.

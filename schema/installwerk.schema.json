@@ -389,7 +389,7 @@
           "default": "{app}"
         },
         "exclude": {
-          "description": "Files to leave out, for example `*.pdb` or `logs/**`.\n\nA list: `[\"*.pdb\", \"logs/**\"]`.",
+          "description": "Files to leave out, for example `*.pdb` or `logs/**`.\n\nA list: `[\"*.pdb\", \"logs/**\"]`. A name alone counts in every folder, and `./logs` only at the top.",
           "type": "array",
           "items": {
             "type": "string"
@@ -1436,7 +1436,7 @@
           "default": "guided"
         },
         "accent": {
-          "description": "Colour of buttons and highlights, for example `#2f6fed`.",
+          "description": "Colour of buttons and highlights, for example `#2f6fed`.\n\nIt becomes a little darker or lighter where writing could not be read otherwise.",
           "type": [
             "string",
             "null"

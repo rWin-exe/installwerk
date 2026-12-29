@@ -9,7 +9,7 @@ use installwerk_testing::Person;
 use installwerk_ui::{
     egui::{
         Key, Modifiers, Theme,
-        accesskit::{Live, Rect, Role},
+        accesskit::{Live, Node, Rect, Role},
         vec2,
     },
     offscreen::Offscreen,
@@ -120,6 +120,52 @@ fn from_a_program_folder_to_a_project() {
     desk.command(Key::S);
     assert_eq!(fs::read_to_string(folder.join("installwerk.toml")).unwrap(), text);
     assert!(!desk.person.sees("not saved"));
+}
+
+/// The text shows what is left to do, because only the author knows that.
+#[test]
+fn scripts_of_other_installers_become_projects() {
+    let script = "[Setup]\nAppName=Acme Notes\nAppVersion=1.0\nPrivilegesRequired=lowest\n\
+                  [Files]\nSource: dist\\*; DestDir: {app}\n\
+                  [Code]\nprocedure InitializeWizard;\nbegin\nend;\n";
+    let mut desk = Desk::new(None);
+    let folder = desk.folder();
+    fs::write(folder.join("setup.iss"), script).unwrap();
+    desk.person.view.picker.answer(Wish::Open, folder.join("setup.iss"));
+    desk.think();
+    assert!(desk.person.sees("not saved") && desk.person.sees("Project file as text"));
+    let text = desk.text();
+    assert!(text.contains("name = \"Acme Notes\"") && text.contains("from = \"dist/*\""), "{text}");
+    assert!(text.contains("What InitializeWizard does may be possible with [[pages]]."), "{text}");
+    assert!(!folder.join("installwerk.toml").exists(), "nothing is written without asking");
+    desk.command(Key::S);
+    assert_eq!(fs::read_to_string(folder.join("installwerk.toml")).unwrap(), text);
+
+    // The second time, the work of the first time is not lost.
+    desk.person.view.picker.answer(Wish::Open, folder.join("setup.iss"));
+    desk.think();
+    assert!(desk.person.sees("This folder already has a project."));
+    assert_eq!(desk.text(), text);
+}
+
+/// Nobody should need a mouse to tidy up the start page.
+#[test]
+fn projects_can_be_removed_from_the_start_page() {
+    let screen = Offscreen::new(vec2(820.0, 560.0), 1.0, Theme::Light);
+    let mut preferences = Preferences::default();
+    (preferences.language, preferences.look) = (Some("en".into()), Look::Light);
+    preferences.recent = (1..=8).map(|i| format!("/projects/notes {i}/installwerk.toml").into()).collect();
+    let studio = Studio::new(&screen.ctx, preferences, None, None);
+    let mut person = Person::new(screen, studio);
+    person.assert_is_accessible();
+    for _ in 0..30 {
+        if person.focused() == "Remove notes 1 from the list" {
+            break;
+        }
+        person.press(Key::Tab);
+    }
+    person.press(Key::Space);
+    assert!(!person.sees("notes 1") && person.sees("notes 2"), "{:?}", person.names());
 }
 
 /// Not every Linux desktop has dialogs for files.
@@ -494,4 +540,72 @@ fn too_wide(&(language, _): &(&str, &str)) -> Vec<String> {
         }
     }
     wide
+}
+
+/// What others see next to a control belongs to it, or people with a screen reader never learn about it.
+#[test]
+fn explanations_and_problems_belong_to_their_controls() {
+    let text = PROJECT
+        .replace("main = \"notes\"", "main = { windows = \"notes.exe\", linux = \"nots\" }")
+        .replace("publisher = \"Acme\"", "publisher = \"Acme\"\nwebsite = \"acme.example\"");
+    let mut desk = Desk::new(Some(&text));
+    let about = |desk: &Desk, name: &str| {
+        let node =
+            desk.person.find_control(name).unwrap_or_else(|| panic!("{name}: {:?}", desk.person.names()));
+        (node.description().unwrap_or_default().to_owned(), node.invalid().is_some())
+    };
+    let (help, wrong) = about(&desk, "Publisher");
+    assert!(!help.is_empty() && !wrong, "{help}");
+    let (problem, wrong) = about(&desk, "Website");
+    assert!(problem.contains("https://") && wrong, "{problem}");
+    // The three fields for one setting are told apart.
+    assert!(!about(&desk, "Main program · Windows").1);
+    let (problem, _) = about(&desk, "Main program · Linux");
+    assert!(problem.contains("nots"), "{problem}");
+    // Somebody who is typing hears at once what is wrong.
+    desk.person.fill("Website", "https://acme.example");
+    desk.think();
+    assert!(!about(&desk, "Website").1);
+    desk.person.fill("Website", "acme");
+    desk.think();
+    let news = desk.person.nodes.iter().filter(|n| n.live() == Some(Live::Polite));
+    assert!(news.filter_map(|n| n.value()).any(|text| text.contains("https://")));
+    let entry = |n: &&Node| n.role() == Role::Button && n.label() == Some("App");
+    assert_eq!(desk.person.nodes.iter().find(entry).unwrap().description(), Some("2 errors"));
+    desk.click("Appearance");
+    let group = |name: &str| {
+        let named = |n: &&Node| n.label() == Some(name) && matches!(n.role(), Role::Group | Role::RadioGroup);
+        desk.person.nodes.iter().find(named).is_some()
+    };
+    assert!(group("Procedure") && group("Languages"), "{:?}", desk.person.names());
+}
+
+/// Dialogs take the focus to a harmless button and give it back afterwards.
+#[test]
+fn dialogs_can_be_used_without_a_mouse() {
+    let mut desk = Desk::new(Some(PROJECT));
+    desk.person.fill("Publisher", "Acme Inc.");
+    desk.think();
+    assert!(!desk.person.view.close_requested(), "there are unsaved changes");
+    desk.think();
+    assert_eq!(desk.person.focused(), "Save");
+    let title = "Save the changes to Notes?";
+    let is_dialog = |n: &Node| n.role() == Role::Dialog && n.label() == Some(title);
+    assert!(desk.person.nodes.iter().any(is_dialog), "{:?}", desk.person.names());
+    desk.person.press(Key::Escape);
+    desk.think();
+    assert!(!desk.person.sees(title));
+    assert_eq!(desk.person.focused(), "Publisher");
+
+    // The field for a path keeps the focus as long as nobody wants to go somewhere else.
+    let file = desk.folder().join("installwerk.toml").display().to_string();
+    desk.person.view.picker.set_typing(Some((Wish::Open, file)));
+    desk.think();
+    assert_eq!(desk.person.focused(), "Project file");
+    desk.person.press(Key::Tab);
+    assert_eq!(desk.person.focused(), "OK");
+    desk.person.press(Key::Tab);
+    assert_eq!(desk.person.focused(), "Cancel");
+    desk.person.press(Key::Space);
+    assert!(!desk.person.sees("Project file"));
 }

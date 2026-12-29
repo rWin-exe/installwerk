@@ -4,11 +4,18 @@ use egui::{
     Context, FontData, FontDefinitions, FontFamily, FontId,
     epaint::text::{FallbackRequest, FontInsert, FontPriority, FontProvider, InsertFontFamily},
 };
+use installwerk_core::{container::unpack, lock};
 use skrifa::{FontRef, MetadataProvider};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, OnceLock};
 
-const REGULAR: &[u8] = include_bytes!("../assets/Inter-Regular.ttf");
-const SEMIBOLD: &[u8] = include_bytes!("../assets/Inter-SemiBold.ttf");
+/// Regular and semi-bold letters, as `build.rs` has packed them.
+fn bundled() -> [&'static [u8]; 2] {
+    static ALL: OnceLock<Vec<u8>> = OnceLock::new();
+    let packed = include_bytes!(concat!(env!("OUT_DIR"), "/fonts.xz"));
+    let all = ALL.get_or_init(|| unpack(packed, None).expect("nobody can change the fonts"));
+    let (size, fonts) = all.split_first_chunk().expect("the size comes first");
+    fonts.split_at(u32::from_le_bytes(*size) as usize).into()
+}
 
 fn bold_family() -> FontFamily {
     FontFamily::Name("bold".into())
@@ -42,11 +49,11 @@ pub struct SystemFonts {
 
 impl SystemFonts {
     pub fn set_language(&self, code: &str) {
-        *self.language.lock().unwrap_or_else(|e| e.into_inner()) = code.to_owned();
+        *lock(&self.language) = code.to_owned();
     }
 
     fn language(&self) -> String {
-        self.language.lock().unwrap_or_else(|e| e.into_inner()).clone()
+        lock(&self.language).clone()
     }
 
     /// Call this in every pass. In languages with a joined alphabet, their font has to be there before any
@@ -54,7 +61,7 @@ impl SystemFonts {
     pub fn prepare(&self, ctx: &Context) {
         let language = self.language();
         let wanted = ["ar", "fa", "ur"].contains(&language.split('-').next().unwrap_or_default());
-        let mut prepared = self.prepared.lock().unwrap_or_else(|e| e.into_inner());
+        let mut prepared = lock(&self.prepared);
         if *prepared == wanted {
             return;
         }
@@ -100,9 +107,10 @@ impl FontProvider for SystemFonts {
 /// The fonts that come with the program.
 fn definitions(monospace: Option<&'static [u8]>) -> FontDefinitions {
     let mut fonts = FontDefinitions::empty();
+    let [regular, semibold] = bundled();
     for (name, bytes, families) in [
-        ("regular", REGULAR, vec![FontFamily::Proportional, FontFamily::Monospace]),
-        ("semibold", SEMIBOLD, vec![bold_family()]),
+        ("regular", regular, vec![FontFamily::Proportional, FontFamily::Monospace]),
+        ("semibold", semibold, vec![bold_family()]),
     ] {
         fonts.font_data.insert(name.into(), Arc::new(FontData::from_static(bytes)));
         for family in families {

@@ -61,7 +61,9 @@ fn german_help() -> HashMap<String, String> {
 /// German wording of the second paragraph of a setting's documentation.
 fn german_notation(text: &str) -> &str {
     match text {
-        "A list: `[\"*.pdb\", \"logs/**\"]`." => "Eine Liste: `[\"*.pdb\", \"logs/**\"]`.",
+        "A list: `[\"*.pdb\", \"logs/**\"]`. A name alone counts in every folder, and `./logs` only at the top." => {
+            "Eine Liste: `[\"*.pdb\", \"logs/**\"]`. Ein Name allein gilt in jedem Ordner, `./logs` nur ganz oben."
+        }
         "A list: `[\"/quiet\", \"/norestart\"]`." => "Eine Liste: `[\"/quiet\", \"/norestart\"]`.",
         "For example `\"10\"`, `\"11 24H2\"` or a build number such as `\"19045\"`." => {
             "Zum Beispiel `\"10\"`, `\"11 24H2\"` oder eine Build-Nummer wie `\"19045\"`."
@@ -121,6 +123,9 @@ fn german_notation(text: &str) -> &str {
         }
         "Only for `deb`. The common libraries that your programs use are found automatically." => {
             "Nur für `deb`. Die üblichen Bibliotheken, die deine Programme benutzen, werden automatisch gefunden."
+        }
+        "It becomes a little darker or lighter where writing could not be read otherwise." => {
+            "Sie wird etwas dunkler oder heller, wo Schrift sonst nicht lesbar wäre."
         }
         "Only for `dmg`. Without one, an arrow in your colour shows where to drag the application." => {
             "Nur für `dmg`. Ohne eines zeigt ein Pfeil in deiner Farbe, wohin die Anwendung gezogen werden muss."

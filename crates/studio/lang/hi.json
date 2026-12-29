@@ -156,7 +156,7 @@
  "Compression": "कंप्रेशन",
  "Contact": "संपर्क",
  "Continue even if the command fails. Otherwise a failure undoes the installation.": "कमांड विफल होने पर भी जारी रखें। नहीं तो विफलता होने पर इंस्टॉलेशन वापस ले लिया जाता है।",
- "Continue with an installwerk.toml.": "किसी installwerk.toml पर आगे काम करें।",
+ "An installwerk.toml, or a script of Inno Setup or NSIS.": "कोई installwerk.toml, या Inno Setup अथवा NSIS की स्क्रिप्ट।",
  "Copyright": "कॉपीराइट",
  "Copyright notice, for example `© 2026 Example Ltd`.": "कॉपीराइट सूचना, जैसे `© 2026 Example Ltd`।",
  "Create a key": "कुंजी बनाएँ",

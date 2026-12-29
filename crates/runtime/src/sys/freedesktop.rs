@@ -9,7 +9,14 @@ use installwerk_core::{
     manifest::{Data, Scope},
     record::Item,
 };
-use std::path::{Path, PathBuf};
+use std::{
+    ffi::OsString,
+    os::unix::process::CommandExt,
+    path::{Path, PathBuf},
+    process::{Command, Stdio},
+    thread,
+    time::Duration,
+};
 
 pub(super) fn xdg(variable: &str, default: &str) -> PathBuf {
     std::env::var_os(variable)
@@ -52,23 +59,34 @@ pub fn state_folder(scope: Scope) -> PathBuf {
     }
 }
 
-/// Languages the user prefers, the best one first.
-pub fn languages() -> Vec<String> {
-    let list = std::env::var("LANGUAGE").unwrap_or_default();
-    let single = ["LC_ALL", "LC_MESSAGES", "LANG"]
-        .iter()
-        .filter_map(|v| std::env::var(v).ok())
-        .find(|v| !v.is_empty());
-    list.split(':')
-        .map(str::to_owned)
-        .chain(single)
-        .map(|l| {
-            let name = l.split(['.', '@']).next().unwrap_or_default().replace('_', "-");
-            // The alphabet, as in `sr_RS.UTF-8@latin`, matters.
-            if l.ends_with("@latin") { format!("{name}-Latn") } else { name }
-        })
-        .filter(|l| !l.is_empty() && l != "C" && l != "POSIX")
-        .collect()
+/// Runs a program in a new terminal window. The window stays until people have confirmed `close`, so that nobody misses
+/// the result. Returns whether that was possible.
+pub fn open_terminal(program: &Path, args: &[OsString], close: &str) -> bool {
+    // The first two know what people or their distribution prefer.
+    const TERMINALS: [(&str, &[&str]); 7] = [
+        ("xdg-terminal-exec", &[]),
+        ("x-terminal-emulator", &["-e"]),
+        ("gnome-terminal", &["--"]),
+        ("konsole", &["-e"]),
+        ("xfce4-terminal", &["-x"]),
+        ("mate-terminal", &["-x"]),
+        ("xterm", &["-u8", "-e"]),
+    ];
+    const SCRIPT: &str = "close=$1; shift; \"$@\"; printf '\\n%s / Enter ' \"$close\"; read -r _";
+    TERMINALS.iter().any(|(terminal, options)| {
+        let mut command = Command::new(terminal);
+        command.args(*options).args(["sh", "-c", SCRIPT, "sh", close]).arg(program).args(args);
+        command.stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null()).process_group(0);
+        let Ok(mut child) = command.spawn() else { return false };
+        // Some of them pass the order on to a window that is open already and end at once.
+        for _ in 0..25 {
+            if let Ok(Some(status)) = child.try_wait() {
+                return status.success();
+            }
+            thread::sleep(Duration::from_millis(20));
+        }
+        true
+    })
 }
 
 /// Opens a file or web address with the program the user has chosen for it.
@@ -83,6 +101,11 @@ pub fn launch(program: &Path, folder: &Path) -> std::io::Result<()> {
 /// The architecture of the computer.
 pub fn native_arch() -> installwerk_core::Arch {
     installwerk_core::Arch::compiled()
+}
+
+/// Services that run have nothing to wait for on these systems.
+pub fn is_service_awake(name: &str, everyone: bool) -> bool {
+    super::platform::is_service_running(name, everyone)
 }
 
 /// Integration according to the freedesktop specifications.
@@ -135,7 +158,7 @@ pub fn integrate(setting: &Setting, read: &mut dyn FnMut(&Data) -> Result<Vec<u8
         actions.push(Action::File { path: path.into(), bytes, executable, private: false, keep: false });
     }
 
-    let profile = home().join(".profile");
+    let profiles = profiles(".profile");
     let commands: Vec<_> = m.terminal.iter().filter(|t| setting.allows(&t.when)).collect();
     if !commands.is_empty() {
         let bin = folder("bin", setting.choices.scope).expect("known folder");
@@ -143,17 +166,16 @@ pub fn integrate(setting: &Setting, read: &mut dyn FnMut(&Data) -> Result<Vec<u8
             let target = setting.folders.resolve(&command.target)?;
             actions.push(Action::Link { path: bin.join(&command.name), target });
         }
-        let known = std::env::var_os("PATH").is_some_and(|p| std::env::split_paths(&p).any(|p| p == bin));
-        if user && !known {
-            let text = "export PATH=\"$HOME/.local/bin:$PATH\"".to_owned();
-            actions.push(Action::Line { file: profile.clone(), text });
+        if user {
+            actions.extend(search_path(&bin, &profiles));
         }
     }
     let mut variables = String::new();
     for v in m.variables.iter().filter(|v| setting.allows(&v.when)) {
         let text = format!("export {}={}", v.name, shell_quote(&setting.folders.fill(&v.value)?));
         if user {
-            actions.push(Action::Line { file: profile.clone(), text });
+            actions
+                .extend(profiles.iter().map(|file| Action::Line { file: file.clone(), text: text.clone() }));
         } else {
             variables.push_str(&format!("{text}\n"));
         }
@@ -210,7 +232,7 @@ pub fn refresh(items: &[Item]) {
 
 /// The programs above leave their results in our folders, which would then stay forever.
 pub fn remove_caches(items: &[Item]) {
-    for folder in items.iter().filter_map(|i| if let Item::Folder(p) = i { Some(p) } else { None }) {
+    for folder in items.iter().filter_map(Item::folder) {
         if !["applications", "mime", "hicolor"].iter().any(|name| folder.ends_with(name)) {
             continue;
         }

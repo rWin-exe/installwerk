@@ -10,6 +10,50 @@ All notable changes are listed here. The project follows [Semantic Versioning](h
   `languages` offer them after the next build.
 - **The Studio speaks all of them too.** Before, it knew English, German and Spanish.
 - For Arabic, Persian, Hebrew and Urdu, the text is written from right to left and the whole window is mirrored.
+- **`installwerk test` tries finished installers** before others do: it installs the program, repairs it, upgrades it from an
+  older version if there is one, removes it, and says what is left behind. That finds commands without an `undo` and
+  settings that do not survive an upgrade, and it fits into continuous integration. [How it works](docs/guide.md#before-you-publish).
+- **`installwerk import` takes over scripts of Inno Setup and NSIS.** It writes a project with everything that has a
+  counterpart, lists the rest with its line, and suggests a command that removes the program of the old installer. The
+  Studio opens such scripts as well. [How it works](docs/moving.md).
+- `exclude` knows `./name` for something that is directly in the folder. `name` alone still counts in every folder.
+- **Upgrades keep every file of the new version.** Before, an upgrade could delete the program if its folder was chosen
+  under another name, for example through a link or in other case, or if a file or a menu entry was only renamed in
+  case. A file may also become a folder in a later version, and the other way round.
+- **Nothing is removed by mistake.** *Remove* in the installer asks first, just like the uninstaller. On the command line,
+  `--dry-run` shows what uninstalling would delete. Before, an uninstaller with `--silent` ignored it and really removed
+  the program, and so it did with `--list`, `--verify`, `--extract` and `--licenses`, which it refuses now.
+- **No work is lost without a warning.** *Close it for me* only asks programs to close. Before, it ended them by force
+  after ten seconds, even while they were asking whether to save something. Now people have to insist, and are told
+  what that means.
+- **Easier to see, to hear and to use without a mouse.** Fields and boxes have clear edges, and writing on every accent
+  colour can be read; for that, some colours become a little darker. Dialogs take the focus of the keyboard and give
+  it back. Screen readers say new pages, progress, results and mistakes by themselves, and know the explanation of
+  every control.
+- **No installer ends without a word any more.** If the window cannot be opened on Linux or FreeBSD, the installer asks in
+  a terminal, and opens one if it was started on the desktop. Before, it crashed if the library `libxkbcommon-x11` was
+  missing, which small desktops do not have. The packages of Installwerk itself require it now for the Studio.
+- After a failure that was undone, *Try again* starts another attempt. Missing space is pointed out before the
+  installation begins, and the overview at the side shows which step has failed.
+- Commands and variables for a single user are found in every shell. Before, the first upgrade removed them again, and
+  bash and zsh did not see them if they had files of their own. What several programs share stays until the last one is
+  uninstalled.
+- An installation goes on if another program is uninstalled at the same moment and takes the empty folder around both with
+  it. An empty program folder no longer stays on Windows if a command has just run in it.
+- Installers no longer wait for programs that a command leaves running in the background. They give up a download that
+  has fallen silent, and start services again that were running before an upgrade.
+- A search for updates without a connection is repeated soon. Before, it counted as the one of the day. Linux computers
+  with ARM processors are no longer offered installers that they cannot start.
+- Only the user who installs something can read the log, and nobody else can redirect it.
+- Files with braces in their names no longer break installers, and packages no longer lack them.
+- Programs whose name has another alphabet get an ID that can be used, a folder of their own on Linux and complete
+  descriptions for package managers.
+- `rename` knows placeholders such as `{version}`. A new name that leads out of the folder is a mistake.
+- `installwerk texts` prints valid TOML in every language, and so do the corrections that are suggested.
+- ZIP archives can be larger than 4 GB and contain more than 65,535 files.
+- The Studio starts in the language of the computer on Windows and macOS as well. Saving keeps line breaks, rights and
+  links of the project file. It says so if a test installer cannot be started, does not replace an example that somebody
+  has changed, and checks large projects three times as fast.
 
 ## 1.4.0 – 28 December 2026
 

@@ -104,6 +104,14 @@ fn the_start_page() {
     check(&mut studio(Theme::Light, "en", None), "start-light-en");
     check(&mut studio(Theme::Dark, "de", None), "start-dark-de");
     check(&mut studio(Theme::Light, "es", None), "start-light-es");
+    // The smallest possible window with the longest possible list.
+    let screen = Offscreen::new(vec2(820.0, 560.0), 1.0, Theme::Light);
+    let mut preferences = Preferences::default();
+    (preferences.language, preferences.look) = (Some("en".into()), Look::Light);
+    let names = ["Notes", "Paint", "Ledger", "Radio", "Atlas", "Recipes", "Chess", "Weather"];
+    preferences.recent = names.map(|n| format!("/home/anna/projects/{n}/installwerk.toml").into()).into();
+    let studio = Studio::new(&screen.ctx, preferences, None, None);
+    check(&mut Person::new(screen, studio), "start-small-light-en");
 }
 
 /// The example with some typical mistakes.

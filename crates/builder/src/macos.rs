@@ -15,7 +15,7 @@ use installwerk_core::{
     text::escape_xml,
 };
 use plist::{Dictionary, Value};
-use std::{collections::BTreeSet, io::Cursor};
+use std::{collections::BTreeSet, io::Cursor, path::Path};
 
 /// The application `Install <name>.app` with its name. `package` is a separate file, because nothing may be
 /// attached to a signed program on macOS.
@@ -70,6 +70,11 @@ fn info(app: &App, name: &str, icon: bool) -> String {
          <!DOCTYPE plist PUBLIC \"-//Apple//DTD PLIST 1.0//EN\" \"http://www.apple.com/DTDs/PropertyList-1.0.dtd\">\n\
          <plist version=\"1.0\">\n<dict>\n{lines}\t<key>NSHighResolutionCapable</key>\n\t<true/>\n</dict>\n</plist>\n"
     )
+}
+
+/// What an application says about itself, no matter in which notation.
+pub fn read_info(bundle: &Path) -> Option<Dictionary> {
+    Value::from_file(bundle.join("Contents/Info.plist")).ok()?.into_dictionary()
 }
 
 /// Adds file types and link schemes to an application's Info.plist. Existing entries stay as they are. Returns nothing

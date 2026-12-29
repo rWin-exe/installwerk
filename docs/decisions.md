@@ -118,3 +118,23 @@ Alpine Linux has another C library than all other distributions, so neither thei
 A second installer for it would double the work for a system that is rarely used with a desktop. Packages are
 different: Alpine Linux is common in containers and for automatic builds, and a package is just right there. So `apk`
 is a form like the others, and the project provides programs that run there. Installwerk points it out if they do not.
+
+## 16. Everybody can read and operate the wizard, whatever the project looks like
+
+An installer is often the first thing that people see of a program, and nobody can choose another one. So it has to work
+for those who see little or nothing, or who use no mouse. Writing has a contrast of at least 4.5:1, the edges of
+controls 3:1, and tests calculate that for all colours. If the accent colour of a project is not enough, it becomes a
+little darker or lighter. The price is that a button does not always have exactly the colour of the company.
+
+What others see next to a control also belongs to its description for screen readers, and they say by themselves what
+changes. Tests operate wizard and Studio through this information alone.
+
+## 17. Scripts of others are read, but not run
+
+Scripts for Inno Setup and NSIS contain code, and code can do anything. Running it to see what happens would mean to
+imitate both programs, and the result would only be right for a single computer. So the import reads what is written
+there, follows the conditions that have the same answer on every computer, and takes over what has a counterpart. For
+everything else it says in which line it is and which setting usually does the same.
+
+The price is that somebody has to look at the result. But a project that seems to be complete and is not would only be
+noticed by the people who install it.

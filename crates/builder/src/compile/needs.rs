@@ -96,9 +96,8 @@ fn traces(program: &Path) -> Traces {
 
 /// The oldest macOS that an application bundle asks for.
 fn oldest_macos(bundle: &Path) -> Option<String> {
-    let plist = std::fs::read_to_string(bundle.join("Contents/Info.plist")).ok()?;
-    let rest = plist.split_once("<key>LSMinimumSystemVersion</key>")?.1;
-    let version = rest.split_once("<string>")?.1.split_once("</string>")?.0.trim().to_owned();
+    let info = crate::macos::read_info(bundle)?;
+    let version = info.get("LSMinimumSystemVersion")?.as_string()?.trim().to_owned();
     is_version(&version).then_some(version)
 }
 

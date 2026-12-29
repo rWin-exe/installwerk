@@ -80,6 +80,11 @@ pub fn private_base() -> PathBuf {
     if is_admin() { state_folder(Scope::Machine) } else { std::env::temp_dir() }
 }
 
+/// Creates a file where nothing may be yet. Folders for temporary files are private already.
+pub fn create_private_file(path: &Path) -> io::Result<File> {
+    File::create_new(path)
+}
+
 pub fn create_private(path: &Path) -> io::Result<()> {
     std::fs::create_dir(path)
 }

@@ -76,10 +76,11 @@ languages! {
     "zh-TW" "繁體中文" "../lang/zh-TW.json",
 }
 
-pub fn set(text: &str) {
+/// Chooses the first of these languages that the Studio speaks.
+pub fn set(wanted: &[String]) {
     // The same rules as in the installer; without a match the first one, which is English.
     let offered: Vec<String> = LANGUAGES.iter().map(|(code, _)| (*code).to_owned()).collect();
-    let found = installwerk_core::lang::choose(&[text.to_owned()], &offered).unwrap_or("en");
+    let found = installwerk_core::lang::choose(wanted, &offered).unwrap_or("en");
     CODE.set(LANGUAGES.iter().find(|(code, _)| *code == found).map_or("en", |(code, _)| *code));
 }
 
@@ -94,6 +95,20 @@ pub fn t(english: &str) -> &str {
         return english;
     }
     table(code).and_then(|table| table.get(english)).map_or(english, String::as_str)
+}
+
+/// Texts with a shortcut at their end, like "Save (Ctrl+S)". A Mac has another key for it.
+pub fn shortcut(text: &str) -> String {
+    if cfg!(target_os = "macos") { with_mac_key(text) } else { text.to_owned() }
+}
+
+fn with_mac_key(text: &str) -> String {
+    let plus = text.rfind('+');
+    let open = plus.and_then(|plus| text[..plus].rfind(['(', '（']));
+    match (open.and_then(|open| text[open..].chars().next().map(|c| open + c.len_utf8())), plus) {
+        (Some(start), Some(plus)) => format!("{}Cmd{}", &text[..start], &text[plus..]),
+        _ => text.to_owned(),
+    }
 }
 
 /// Fills `{0}`, `{1}` and so on.
@@ -179,6 +194,19 @@ mod tests {
     }
 
     #[test]
+    fn shortcuts_have_the_right_key_on_a_mac() {
+        assert_eq!(with_mac_key("Speichern (Strg+S)"), "Speichern (Cmd+S)");
+        for (code, _) in LANGUAGES {
+            set(&[(*code).to_owned()]);
+            for (text, key) in [("Save (Ctrl+S)", "S"), ("Search (Ctrl+F)", "F")] {
+                let text = with_mac_key(t(text));
+                assert!(text.contains(&format!("Cmd+{key}")) && !text.contains("trl"), "{code}: {text}");
+            }
+        }
+        set(&[]);
+    }
+
+    #[test]
     fn the_studio_speaks_every_language_of_the_installer() {
         let codes = |all: &[(&'static str, &str)]| all.iter().map(|(c, _)| *c).collect::<BTreeSet<_>>();
         assert_eq!(codes(LANGUAGES), codes(installwerk_core::lang::LANGUAGES));
@@ -186,11 +214,18 @@ mod tests {
 
     #[test]
     fn the_language_of_the_computer_is_found() {
-        for (system, code) in [("de_AT.UTF-8", "de"), ("es", "es"), ("C", "en"), ("xx_XX", "en")] {
-            set(system);
-            assert_eq!(super::code(), code, "{system}");
+        for (system, code) in [
+            (&["de_AT.UTF-8"][..], "de"),
+            (&["es"], "es"),
+            (&["xx-XX", "fr-CA", "de"], "fr"),
+            (&["zh-Hant-TW"], "zh-TW"),
+            (&["xx_XX"], "en"),
+            (&[], "en"),
+        ] {
+            set(&system.iter().map(|s| s.to_string()).collect::<Vec<_>>());
+            assert_eq!(super::code(), code, "{system:?}");
         }
-        set("en");
+        set(&[]);
     }
 
     #[test]

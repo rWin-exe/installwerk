@@ -21,7 +21,7 @@ setup --silent --folder "/opt/notes" --components "+docs,-examples"
 | `--answers FILE` | Take all answers from a file |
 | `--save-answers FILE` | Write all answers except for passwords into a file |
 | `--log PATH` | Write the log to this file |
-| `--dry-run` | Show what would be done without changing anything |
+| `--dry-run` | Show what would be done without changing anything; also together with `--uninstall` |
 | `--list` | List the contents |
 | `--verify` | Check whether the file is complete and undamaged |
 | `--extract PATH` | Unpack the files without installing them |
@@ -29,6 +29,11 @@ setup --silent --folder "/opt/notes" --components "+docs,-examples"
 | `--delete-settings` | With `--uninstall`: also delete settings |
 | `--licenses` | Show the licences of the software in this installer |
 | `--version`, `--help` | Show version or help |
+
+Two different orders at once, for example `--list --uninstall`, are a mistake (exit code 2).
+
+Without `--silent` and `--text`, the installer opens a window. If that is not possible on Linux or FreeBSD, for example
+because a library is missing, it asks in the terminal instead. Started on the desktop, it opens one itself.
 
 ## Updates
 
@@ -89,9 +94,12 @@ for example with `sudo`.
 ## Log
 
 A log is always written. After a failure its path is shown; by default it is in the folder for temporary
-files and called `<id>-setup.log`.
+files and called `<id>-setup.log`. On macOS, Linux and FreeBSD, only the person who started the installer can
+read it there.
 
 ## Upgrading and uninstalling
 
 Running a newer installer upgrades the installed version in place and reuses earlier decisions, so
-`--silent` alone is enough. The uninstaller accepts `--silent` and `--delete-settings` as well.
+`--silent` alone is enough. The uninstaller accepts `--silent` and `--delete-settings` as well, and `--dry-run`
+shows what it would delete. It does not know the contents of the installer, so it refuses `--list`, `--verify`,
+`--extract` and `--licenses`.

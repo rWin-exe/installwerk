@@ -156,7 +156,7 @@
  "Compression": "فشرده‌سازی",
  "Contact": "تماس",
  "Continue even if the command fails. Otherwise a failure undoes the installation.": "حتی اگر دستور با خطا روبه‌رو شود، ادامه می‌دهد. وگرنه خطا باعث برگرداندن نصب می‌شود.",
- "Continue with an installwerk.toml.": "کار روی یک installwerk.toml را ادامه دهید.",
+ "An installwerk.toml, or a script of Inno Setup or NSIS.": "یک installwerk.toml یا یک اسکریپت Inno Setup یا NSIS.",
  "Copyright": "حق نشر",
  "Copyright notice, for example `© 2026 Example Ltd`.": "اعلان حق نشر، مثلاً `© 2026 Example Ltd`.",
  "Create a key": "ساخت کلید",

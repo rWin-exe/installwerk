@@ -214,7 +214,8 @@ fn read_block(file: &mut File, base: u64, block: &Block) -> Result<Vec<u8>> {
     unpack(&packed, Some(block.unpacked))
 }
 
-fn unpack(packed: &[u8], expected: Option<u64>) -> Result<Vec<u8>> {
+/// Unpacks something that was compressed on its own. If its size is not known, it must at least not be huge.
+pub fn unpack(packed: &[u8], expected: Option<u64>) -> Result<Vec<u8>> {
     let mut out = Vec::with_capacity(expected.unwrap_or(0) as usize);
     let limit = expected.unwrap_or(MAX_INDEX);
     lzma_rust2::XzReader::new(packed, false).take(limit + 1).read_to_end(&mut out).map_err(|_| Damaged)?;

@@ -51,11 +51,25 @@ pub const UPDATER: &str = "updater";
 pub const DELETE_SETTINGS: &str = "delete_settings";
 
 /// Replaces every placeholder using `lookup`. `{{` and `}}` stand for single braces.
-pub fn expand(input: &str, mut lookup: impl FnMut(&str) -> Option<String>) -> Result<String> {
+pub fn expand(input: &str, lookup: impl FnMut(&str) -> Option<String>) -> Result<String> {
+    build(input, lookup, str::to_owned)
+}
+
+/// Like [`expand`], but the result is a pattern again: doubled braces stay doubled, and `lookup` may return placeholders
+/// that somebody else replaces later.
+pub fn refine(input: &str, lookup: impl FnMut(&str) -> Option<String>) -> Result<String> {
+    build(input, lookup, escape)
+}
+
+fn build(
+    input: &str,
+    mut lookup: impl FnMut(&str) -> Option<String>,
+    literal: impl Fn(&str) -> String,
+) -> Result<String> {
     let mut out = String::with_capacity(input.len());
     for part in parse(input)? {
         match part {
-            Part::Literal(s) => out.push_str(&s),
+            Part::Literal(s) => out.push_str(&literal(&s)),
             Part::Name(name) => match lookup(&name) {
                 Some(value) => out.push_str(&value),
                 None => return Err(Mistake::Unknown(name, input.to_owned())),
@@ -63,6 +77,16 @@ pub fn expand(input: &str, mut lookup: impl FnMut(&str) -> Option<String>) -> Re
         }
     }
     Ok(out)
+}
+
+/// A pattern for people: placeholders stay as they are, and doubled braces become single ones.
+pub fn readable(pattern: &str) -> String {
+    expand(pattern, |name| Some(format!("{{{name}}}"))).unwrap_or_else(|_| pattern.to_owned())
+}
+
+/// The real name of a file inside of the installation folder, for example `bin/notes` for `{app}/bin/notes`.
+pub fn inside_app(pattern: &str) -> Option<String> {
+    pattern.strip_prefix("{app}/").map(readable)
 }
 
 /// Replaces only the placeholders that `lookup` knows. All other braces stay, because the text may be a file
@@ -183,6 +207,17 @@ mod tests {
         assert_eq!(run("{app}/bin?{answer:port}").unwrap(), "/opt/notes/bin?8080");
         assert_eq!(run("a {{literal}} brace").unwrap(), "a {literal} brace");
         assert_eq!(names("{a}/{b}").unwrap(), ["a", "b"]);
+    }
+
+    #[test]
+    fn braces_in_names_survive_several_steps() {
+        let name = "my {app} {{x}}.txt";
+        let pattern = format!("{{app}}/{}", escape(name));
+        let step = refine(&pattern, |n| Some(format!("{{{n}}}"))).unwrap();
+        assert_eq!(step, pattern);
+        assert_eq!(run(&step).unwrap(), format!("/opt/notes/{name}"));
+        assert_eq!((readable(&step), inside_app(&step)), (format!("{{app}}/{name}"), Some(name.to_owned())));
+        assert_eq!(inside_app("{config}/x"), None);
     }
 
     #[test]

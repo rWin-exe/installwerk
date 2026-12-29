@@ -10,6 +10,7 @@
   "retry": "Poskusi znova",
   "yes": "Da",
   "no": "Ne",
+  "language": "Jezik",
   "continue": "Nadaljuj",
   "remove": "Odstrani",
   "repair": "Popravi",
@@ -101,6 +102,7 @@
   "uninstall_done": "Program {name} je odstranjen",
   "uninstall_done_text": "Hvala, ker ste uporabljali program {name}.",
   "uninstall_left": "Nekaterih elementov ni bilo mogoče odstraniti:",
+  "uninstall_failed": "Programa {name} ni bilo mogoče odstraniti",
 
   "news_search": "Iskanje nove različice…",
   "news_latest": "Vse je posodobljeno",
@@ -130,5 +132,6 @@
   "error_signature": "Prenesena datoteka ni pristna in ni bila uporabljena.",
   "running_title": "Program {name} je še vedno odprt",
   "running_text": "Preden nadaljujete, shranite svoje delo in zaprite program.",
+  "running_lost": "Program se ni zaprl. Če ga zdaj končate, bo neshranjeno delo izgubljeno.",
   "running_close": "Zapri namesto mene"
 }

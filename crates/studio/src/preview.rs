@@ -133,7 +133,7 @@ impl Host for Fake {
     fn open_programs(&mut self) -> Vec<String> {
         Vec::new()
     }
-    fn close_programs(&mut self, _: &Context) {}
+    fn close_programs(&mut self, _: &Context, _: bool) {}
     fn is_closing(&self) -> bool {
         false
     }
@@ -342,14 +342,14 @@ impl Preview {
                 (_, scene) => scene,
             };
             let width = (room - 272.0).clamp(110.0, 200.0);
-            if let Some(new) = select(ui, t("Page of the preview"), &entries, current.key(), width)
+            if let Some(new) = select(ui, t("Page of the preview"), "", &entries, current.key(), width)
                 && let Some(scene) = scenes.iter().find(|s| s.key() == new)
             {
                 self.go(*scene);
             }
             ui.add_space((room - width - 272.0).max(0.0));
             let systems = Os::ALL.map(|os| Entry::new(os.key(), os.label()));
-            if let Some(new) = select(ui, t("System of the preview"), &systems, target.os.key(), 106.0) {
+            if let Some(new) = select(ui, t("System of the preview"), "", &systems, target.os.key(), 106.0) {
                 chosen = new.parse().ok().map(complete);
             }
             let languages = self.manifest.as_ref().map(|m| m.languages.clone()).unwrap_or_default();
@@ -358,7 +358,7 @@ impl Preview {
                 .filter(|(code, _)| languages.iter().any(|l| l == code))
                 .map(|(code, name)| Entry::new(*code, *name))
                 .collect();
-            if let Some(new) = select(ui, t("Language of the preview"), &entries, &self.language, 110.0) {
+            if let Some(new) = select(ui, t("Language of the preview"), "", &entries, &self.language, 110.0) {
                 self.language = new;
                 if let Some(wizard) = &mut self.wizard {
                     wizard.set_language(&self.language);

@@ -98,6 +98,7 @@ messages! {
     Retry "retry"
     Yes "yes"
     No "no"
+    Language "language"
     Continue "continue"
     Remove "remove"
     Repair "repair"
@@ -198,6 +199,7 @@ messages! {
     UninstallDone "uninstall_done"
     UninstallDoneText "uninstall_done_text"
     UninstallLeft "uninstall_left"
+    UninstallFailed "uninstall_failed"
 
     // New versions
     NewsSearch "news_search"
@@ -229,6 +231,7 @@ messages! {
     ErrorSignature "error_signature"
     RunningTitle "running_title"
     RunningText "running_text"
+    RunningLost "running_lost"
     RunningClose "running_close"
 }
 
@@ -349,7 +352,8 @@ fn usual(language: &str) -> String {
     let small = name.to_lowercase();
     let part = |wanted: &str| small.split('-').skip(1).any(|part| part == wanted);
     match small.split('-').next().unwrap_or_default() {
-        "zh" if ["hant", "tw", "hk", "mo"].iter().any(|p| part(p)) => "zh-TW".to_owned(),
+        // The alphabet counts more than the country, as in `zh-Hans-HK`.
+        "zh" if !part("hans") && ["hant", "tw", "hk", "mo"].iter().any(|p| part(p)) => "zh-TW".to_owned(),
         "zh" => "zh-CN".to_owned(),
         "no" | "nn" => "nb".to_owned(),
         // Serbian is written in two alphabets, and Cyrillic is the official one.
@@ -438,7 +442,9 @@ mod tests {
         let offered = list(&["en", "nb", "zh-CN", "zh-TW"]);
         assert_eq!(choose(&list(&["zh_HK.UTF-8"]), &offered), Some("zh-TW"));
         assert_eq!(choose(&list(&["zh-Hant-TW"]), &offered), Some("zh-TW"));
-        assert_eq!(choose(&list(&["zh"]), &offered), Some("zh-CN"));
+        for simplified in ["zh", "zh-Hans-HK", "zh-Hans-TW"] {
+            assert_eq!(choose(&list(&[simplified]), &offered), Some("zh-CN"));
+        }
         assert_eq!(choose(&list(&["nn_NO"]), &offered), Some("nb"));
         let offered = list(&["en", "he", "id", "pt-BR", "pt-PT", "sr-Latn", "sr"]);
         for (system, code) in [

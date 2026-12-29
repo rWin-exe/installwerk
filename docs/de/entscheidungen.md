@@ -120,3 +120,24 @@ unser Installer dort. Ein zweiter Installer dafür würde die Arbeit für ein Sy
 Desktop benutzt wird. Pakete sind etwas anderes: Alpine Linux ist in Containern und für automatische Builds verbreitet,
 und ein Paket passt dort genau. `apk` ist also eine Form wie die anderen, und das Projekt liefert Programme, die dort
 laufen. Installwerk weist darauf hin, wenn sie es nicht tun.
+
+## 16. Den Assistenten können alle lesen und bedienen, egal wie das Projekt aussieht
+
+Ein Installer ist oft das Erste, was man von einem Programm sieht, und niemand kann sich einen anderen aussuchen. Er
+muss also auch für alle funktionieren, die wenig oder nichts sehen oder keine Maus benutzen. Schrift hat einen Kontrast
+von mindestens 4,5:1, die Ränder von Bedienelementen 3:1, und Tests rechnen das für alle Farben nach. Reicht die
+Akzentfarbe eines Projekts nicht aus, wird sie etwas dunkler oder heller. Der Preis dafür: Ein Knopf hat nicht immer
+genau die Farbe der Firma.
+
+Was andere neben einem Bedienelement sehen, gehört auch zu seiner Beschreibung für Screenreader, und sie sagen von
+selbst, was sich ändert. Tests bedienen Assistent und Studio allein über diese Angaben.
+
+## 17. Skripte anderer werden gelesen, aber nicht ausgeführt
+
+Skripte für Inno Setup und NSIS enthalten Code, und Code kann alles Mögliche tun. Ihn auszuführen und zu schauen, was
+passiert, hieße beide Programme nachzuahmen, und das Ergebnis würde nur für einen einzigen Computer stimmen. Deshalb liest
+der Umzug, was dort steht, folgt den Bedingungen, die auf jedem Computer dieselbe Antwort haben, und übernimmt, was ein
+Gegenstück hat. Bei allem anderen sagt er, in welcher Zeile es steht und welche Einstellung meist dasselbe leistet.
+
+Der Preis dafür: Jemand muss sich das Ergebnis ansehen. Aber ein Projekt, das vollständig aussieht und es nicht ist, würde
+erst denen auffallen, die es installieren.

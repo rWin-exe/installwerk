@@ -1,5 +1,7 @@
 //! The `installwerk` command.
 
+mod trial;
+
 use anyhow::{Context, Result, bail};
 use clap::{CommandFactory, Parser, Subcommand};
 use clap_mangen::Man;
@@ -8,7 +10,7 @@ use installwerk_builder::{
     build::{self, Runtimes},
     compile,
     edit::{self, toml_edit::DocumentMut},
-    keys, load,
+    import, keys, load,
     project::{self, Format},
     publish, scaffold,
 };
@@ -16,8 +18,10 @@ use installwerk_core::{
     Platform,
     container::Level,
     lang::{self, Language, Msg},
+    manifest::Scope,
 };
 use std::{
+    ffi::OsString,
     io::{BufRead, IsTerminal, Write},
     path::{Path, PathBuf},
     process::ExitCode,
@@ -41,6 +45,17 @@ enum Command {
         /// Take all suggestions without asking
         #[arg(long)]
         yes: bool,
+        /// Replace an existing project file
+        #[arg(long)]
+        force: bool,
+    },
+    /// Take over the script of another installer: Inno Setup (.iss) or NSIS (.nsi)
+    Import {
+        /// The script; the project file is written next to it
+        script: PathBuf,
+        /// A value that the script gets from outside, like /D of its compiler; can be repeated
+        #[arg(long, value_name = "NAME=VALUE", value_parser = definition)]
+        define: Vec<(String, String)>,
         /// Replace an existing project file
         #[arg(long)]
         force: bool,
@@ -72,6 +87,21 @@ enum Command {
         /// Leave out the digital signatures, for example to try something out
         #[arg(long)]
         unsigned: bool,
+    },
+    /// Try finished installers: install, repair, upgrade and remove the program, and tell what is left behind
+    Test {
+        /// Finished installers; those for other systems are skipped
+        #[arg(required = true)]
+        installers: Vec<PathBuf>,
+        /// Installer of an older version, to try the upgrade as well
+        #[arg(long, value_name = "INSTALLER")]
+        from: Option<PathBuf>,
+        /// Who gets the program: user or machine. Without a choice, it is what the project suggests
+        #[arg(long, value_parser = scope)]
+        scope: Option<Scope>,
+        /// Options for the installer itself, for example: -- --answer port=80
+        #[arg(last = true)]
+        options: Vec<OsString>,
     },
     /// Create the key that protects updates, or copy it from and to other computers
     Key {
@@ -117,9 +147,13 @@ fn main() -> ExitCode {
 fn run(args: Args) -> Result<bool> {
     match args.command {
         Command::New { folder, yes, force } => new(folder, yes, force),
+        Command::Import { script, define, force } => take_over(&script, define, force),
         Command::Check { project, json } => check(&project, json),
         Command::Build { project, target, format, fast, unsigned } => {
             build(&project, &target, &format, fast, unsigned)
+        }
+        Command::Test { installers, from, scope, options } => {
+            trial::run(&trial::Order { installers, from, scope, options })
         }
         Command::Key { project, export, import } => key(&project, export.as_deref(), import.as_deref()),
         Command::Schema => {
@@ -133,7 +167,7 @@ fn run(args: Args) -> Result<bool> {
                 bail!("the language \"{language}\" is not available; known are {}", known.join(", "));
             }
             let texts = Language::new(&language, &Default::default());
-            let lines = Msg::ALL.iter().map(|m| format!("{} = {:?}\n", m.key(), texts.get(*m)));
+            let lines = Msg::ALL.iter().map(|m| format!("{} = {}\n", m.key(), edit::quoted(texts.get(*m))));
             let all = format!("[texts.{language}]\n{}", lines.collect::<String>());
             let _ = std::io::stdout().write_all(all.as_bytes());
             Ok(true)
@@ -211,6 +245,26 @@ fn new(folder: Option<String>, yes: bool, force: bool) -> Result<bool> {
     Ok(ok)
 }
 
+/// Writes a project file for the script of another installer.
+fn take_over(script: &Path, definitions: Vec<(String, String)>, force: bool) -> Result<bool> {
+    let file = script.with_file_name(load::FILE_NAME);
+    if file.exists() && !force {
+        bail!("{} already exists; use --force to replace it", file.display());
+    }
+    let imported = import::import(script, &definitions.into_iter().collect())?;
+    std::fs::write(&file, imported.text).with_context(|| format!("cannot write {}", file.display()))?;
+    println!("Created {}.", file.display());
+    if !imported.notes.is_empty() {
+        println!(
+            "\nThese parts of {} need your attention. The list is in the project file as well:\n",
+            script.display()
+        );
+        imported.notes.iter().for_each(|note| println!("- {note}"));
+        println!();
+    }
+    check(&file, false)
+}
+
 fn question(text: &str, default: &str, ask: bool) -> Result<String> {
     if !ask {
         return Ok(default.to_owned());
@@ -225,6 +279,20 @@ fn question(text: &str, default: &str, ask: bool) -> Result<String> {
     std::io::stdin().lock().read_line(&mut line)?;
     let line = line.trim();
     Ok(if line.is_empty() { default.to_owned() } else { line.to_owned() })
+}
+
+fn scope(text: &str) -> Result<Scope, String> {
+    match text {
+        "user" => Ok(Scope::User),
+        "machine" => Ok(Scope::Machine),
+        _ => Err("possible are user, machine".into()),
+    }
+}
+
+fn definition(text: &str) -> Result<(String, String), String> {
+    let parts = text.split_once('=').filter(|(name, _)| !name.trim().is_empty());
+    let (name, value) = parts.ok_or("write NAME=VALUE, for example Version=1.2")?;
+    Ok((name.trim().to_owned(), value.to_owned()))
 }
 
 fn format(text: &str) -> Result<Format, String> {

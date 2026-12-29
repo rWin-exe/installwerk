@@ -9,15 +9,16 @@ use crate::{
     app::code,
     engine::{self, Failed, Installer, Observer, reason::Reason},
     folders::Folders,
-    gui::describe,
     log::Log,
+    messages::describe,
     sys,
 };
 use anyhow::{Context, Result, bail};
 use installwerk_core::{
     container::Package,
     lang::Language,
-    record::{Choices, Record, Stage},
+    lock,
+    record::{Choices, Stage},
 };
 use serde::{Deserialize, Serialize};
 use std::{
@@ -68,7 +69,7 @@ pub enum Answer {
 fn send(out: &Mutex<Writer>, message: &impl Serialize) -> Result<()> {
     let mut line = serde_json::to_vec(message)?;
     line.push(b'\n');
-    let mut out = out.lock().unwrap_or_else(|e| e.into_inner());
+    let mut out = lock(out);
     out.write_all(&line)?;
     Ok(out.flush()?)
 }
@@ -118,7 +119,8 @@ fn follow(
     loop {
         if cancelled() && !told {
             told = true;
-            send(&writer, &Order::Cancel)?;
+            // If the engine has just finished, nobody listens any more, but its answer is on the way.
+            let _ = send(&writer, &Order::Cancel);
         }
         match receiver.recv_timeout(Duration::from_millis(50)) {
             Ok(Ok(
@@ -160,7 +162,7 @@ impl Observer for Remote {
     }
 
     fn progress(&self, done: u64, total: u64) {
-        let mut last = self.last.lock().unwrap_or_else(|e| e.into_inner());
+        let mut last = lock(&self.last);
         if last.elapsed() > Duration::from_millis(30) || done == total {
             *last = Instant::now();
             let _ = send(&self.out, &Answer::Progress { done, total });
@@ -208,10 +210,7 @@ fn work((reader, writer): (Reader, Writer), package: &Package, exe: &Path) -> Re
             let language = Language::new(&language, &manifest.texts);
             let state = Folders::new(installwerk_core::manifest::Scope::Machine, PathBuf::new());
             let state = state.state(&manifest.app.id);
-            let result = Record::load(&state)
-                .and_then(|r| r.context("the program is not installed"))
-                .and_then(|record| engine::uninstall(&record, &state, delete_settings, &observer, &log));
-            match result {
+            match engine::uninstall(&state, delete_settings, &observer, &log) {
                 Ok(left) if left.is_empty() => Answer::Done { restart: false },
                 Ok(left) => Answer::Left(left),
                 Err(e) => Answer::Failed { message: describe(&e, manifest, &language), undone: true },

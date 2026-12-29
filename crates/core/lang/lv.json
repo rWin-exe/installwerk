@@ -10,6 +10,7 @@
   "retry": "Mēģināt vēlreiz",
   "yes": "Jā",
   "no": "Nē",
+  "language": "Valoda",
   "continue": "Turpināt",
   "remove": "Noņemt",
   "repair": "Labot",
@@ -101,6 +102,7 @@
   "uninstall_done": "Programma {name} ir noņemta",
   "uninstall_done_text": "Paldies, ka izmantojāt {name}.",
   "uninstall_left": "Dažus vienumus neizdevās noņemt:",
+  "uninstall_failed": "Neizdevās noņemt {name}",
 
   "news_search": "Notiek jaunas versijas meklēšana…",
   "news_latest": "Viss ir atjaunināts",
@@ -130,5 +132,6 @@
   "error_signature": "Lejupielādētais fails nav īsts, tāpēc netika izmantots.",
   "running_title": "Programma {name} joprojām ir atvērta",
   "running_text": "Pirms turpināt, lūdzu, saglabājiet darbu un aizveriet programmu.",
+  "running_lost": "Programma neaizvērās. Ja to tagad pārtrauks, nesaglabātais darbs zudīs.",
   "running_close": "Aizvērt manā vietā"
 }

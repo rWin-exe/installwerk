@@ -156,7 +156,7 @@
  "Compression": "Compressie",
  "Contact": "Contact",
  "Continue even if the command fails. Otherwise a failure undoes the installation.": "Doorgaan, ook als de opdracht mislukt. Anders wordt de installatie bij een fout ongedaan gemaakt.",
- "Continue with an installwerk.toml.": "Werk verder met een installwerk.toml.",
+ "An installwerk.toml, or a script of Inno Setup or NSIS.": "Een installwerk.toml of een script van Inno Setup of NSIS.",
  "Copyright": "Copyright",
  "Copyright notice, for example `© 2026 Example Ltd`.": "Copyrightvermelding, bijvoorbeeld `© 2026 Example Ltd`.",
  "Create a key": "Sleutel aanmaken",

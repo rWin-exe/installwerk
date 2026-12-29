@@ -22,6 +22,13 @@ commands = [
   { windows = "installwerk.exe", macos = "Installwerk.app/Contents/MacOS/installwerk", linux = "installwerk", freebsd = "installwerk" },
 ]
 
+# The Studio only loads this library when it opens its window, so nobody can see that in the program.
+[requirements]
+deb = ["libxkbcommon-x11-0"]
+rpm = ["(libxkbcommon-x11 or libxkbcommon-x11-0)"]
+pacman = ["libxkbcommon-x11"]
+xbps = ["libxkbcommon-x11"]
+
 [build]
 targets = [
   "windows-x64", "windows-arm64", "macos", "linux-x64", "linux-arm64", "freebsd-x64", "freebsd-arm64",
