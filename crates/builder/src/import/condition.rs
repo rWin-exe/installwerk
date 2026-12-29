@@ -11,6 +11,34 @@ pub enum Truth {
     Unclear,
 }
 
+impl Truth {
+    pub fn or(self, other: Truth) -> Truth {
+        match (self, other) {
+            (Truth::Always, _) | (_, Truth::Always) => Truth::Always,
+            (Truth::Never, other) | (other, Truth::Never) => other,
+            (a, b) if a == b => a,
+            _ => Truth::Unclear,
+        }
+    }
+
+    pub fn and(self, other: Truth) -> Truth {
+        match (self, other) {
+            (Truth::Never, _) | (_, Truth::Never) => Truth::Never,
+            (Truth::Always, other) | (other, Truth::Always) => other,
+            (a, b) if a == b => a,
+            _ => Truth::Unclear,
+        }
+    }
+
+    pub fn not(self) -> Truth {
+        match self {
+            Truth::Always => Truth::Never,
+            Truth::Never => Truth::Always,
+            _ => Truth::Unclear,
+        }
+    }
+}
+
 /// `lookup` knows the names. Without any text, the condition is always met.
 pub fn condition(text: &str, lookup: &mut dyn FnMut(&str) -> Truth) -> Truth {
     let tokens = tokens(text);
@@ -77,12 +105,7 @@ impl Parser<'_> {
     fn any(&mut self) -> Truth {
         let mut truth = self.all();
         while self.next_is("or") || self.tokens.first().is_some_and(|token| token != ")") {
-            truth = match (truth, self.all()) {
-                (Truth::Always, _) | (_, Truth::Always) => Truth::Always,
-                (Truth::Never, other) | (other, Truth::Never) => other,
-                (a, b) if a == b => a,
-                _ => Truth::Unclear,
-            };
+            truth = truth.or(self.all());
         }
         truth
     }
@@ -90,23 +113,14 @@ impl Parser<'_> {
     fn all(&mut self) -> Truth {
         let mut truth = self.single();
         while self.next_is("and") {
-            truth = match (truth, self.single()) {
-                (Truth::Never, _) | (_, Truth::Never) => Truth::Never,
-                (Truth::Always, other) | (other, Truth::Always) => other,
-                (a, b) if a == b => a,
-                _ => Truth::Unclear,
-            };
+            truth = truth.and(self.single());
         }
         truth
     }
 
     fn single(&mut self) -> Truth {
         if self.next_is("not") {
-            return match self.single() {
-                Truth::Always => Truth::Never,
-                Truth::Never => Truth::Always,
-                _ => Truth::Unclear,
-            };
+            return self.single().not();
         }
         if self.next_is("(") {
             let truth = self.any();

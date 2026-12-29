@@ -3,7 +3,11 @@
 use super::{Reader, is_address, script::Entry};
 use crate::{
     arguments,
-    import::sketch::{APP, Command, Data, Files, Place, RegistryValue, Run, Shortcut, join},
+    import::{
+        MAY_MISS,
+        paths::{APP, file_name, join},
+        sketch::{Command, Data, Files, Place, RegistryValue, Run, Shortcut},
+    },
 };
 
 const ONLY_LATER: &str = "Not taken over, because it is only known while installing";
@@ -27,12 +31,11 @@ impl Reader<'_> {
             let destination = entry.get("destdir");
             if destination.to_lowercase().starts_with("{tmp}") {
                 let name = if entry.has("destname") { entry.get("destname") } else { file_name(&source) };
-                self.temporary.push((name.to_lowercase(), source.clone()));
+                self.temporary.push(name.to_lowercase());
                 continue;
             }
             if entry.flag("skipifsourcedoesntexist") && !source.contains('{') && !self.is_there(&source) {
-                self.sketch.note_about(line, "Left out, because it is not there", raw);
-                continue;
+                self.sketch.note_about(line, MAY_MISS, raw);
             }
             self.explain(line, &condition, "and always installs it", raw);
             let to = self.target(destination, line).or_else(|what| {
@@ -213,7 +216,8 @@ impl Reader<'_> {
                 entry.values.retain(|(name, _)| name != "check");
             }
             let Some(condition) = self.condition(&entry) else { continue };
-            let Some(key) = self.key(&root, key.trim_matches('\\'), by_scope, &line) else {
+            let key = key.trim_matches('\\');
+            let Some(key) = self.sketch.key(&root, key, self.is_narrow, by_scope, &line) else {
                 self.sketch.note_about(&line, "This part of the registry cannot be used", shown);
                 continue;
             };
@@ -243,40 +247,6 @@ impl Reader<'_> {
         }
     }
 
-    /// The key for a project file. It only names a root if that does not depend on who gets the program.
-    fn key(&mut self, root: &str, key: &str, by_scope: bool, line: &str) -> Option<String> {
-        let is_narrow = root.ends_with("32") || (self.is_narrow && !root.ends_with("64"));
-        let scope = if by_scope { root.get(..4) } else { None };
-        let root = match root.trim_end_matches("32").trim_end_matches("64") {
-            "HKCR" | "HKEY_CLASSES_ROOT" => return Some(format!("Software\\Classes\\{key}")),
-            "HKA" => "",
-            _ if scope.is_some() => "",
-            "HKLM" | "HKEY_LOCAL_MACHINE" if self.sketch.scope == Some("machine") => "",
-            "HKLM" | "HKEY_LOCAL_MACHINE" => "HKLM\\",
-            "HKCU" | "HKEY_CURRENT_USER" if self.sketch.scope == Some("user") => "",
-            "HKCU" | "HKEY_CURRENT_USER" => "HKCU\\",
-            _ => return None,
-        };
-        // Programs for 32 bits have a part of their own, except for what they share with others.
-        let lower = key.to_lowercase();
-        let shared = ["software\\classes", "software\\microsoft\\windows\\", "software\\wow6432node"];
-        let is_own = lower.starts_with("software\\") && !shared.iter().any(|start| lower.starts_with(start));
-        if is_narrow && is_own && root.is_empty() {
-            match self.sketch.scope {
-                Some("machine") => {
-                    return Some(format!("Software\\WOW6432Node\\{}", &key["software\\".len()..]));
-                }
-                Some("ask") => {
-                    let text = "If the program is installed for everybody, programs for 32 bits do not find these values. They look \
-                                in Software\\WOW6432Node";
-                    self.sketch.note_about(line, text, key);
-                }
-                _ => {}
-            }
-        }
-        Some(format!("{root}{key}"))
-    }
-
     /// `None` if Installwerk cannot write such a value. The error is a constant without a counterpart.
     fn data(&mut self, kind: &str, text: &str, key: &str, line: &str) -> Result<Option<Data>, String> {
         let text = text.replace("{olddata}", "");
@@ -296,10 +266,6 @@ impl Reader<'_> {
             _ => None,
         })
     }
-}
-
-pub fn file_name(path: &str) -> &str {
-    path.rsplit('/').next().unwrap_or(path)
 }
 
 /// `dist/*` with everything below is the folder `dist`.

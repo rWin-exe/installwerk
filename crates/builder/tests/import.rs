@@ -43,7 +43,7 @@ fn compare(script: &str, dir: &TempDir) {
     fs::copy(icon, dir.path().join("notes.ico")).unwrap();
     let (_, imported) = read(dir, script, &[]);
 
-    let expected = here.join(script).with_extension("toml");
+    let expected = here.join(script).with_file_name(format!("{script}.toml"));
     if std::env::var_os("UPDATE_IMPORT").is_some() {
         fs::write(&expected, &imported.text).unwrap();
     }
@@ -63,23 +63,33 @@ fn compare(script: &str, dir: &TempDir) {
     assert_eq!(project.commands.len(), 1);
 }
 
+/// The same program for both.
+const FILES: [(&str, &str); 15] = [
+    ("version.h", "#define VERSION \"1.4.2\"\n"),
+    ("dist/Notes.exe", ""),
+    ("dist/Sync.exe", ""),
+    ("dist/Tray.exe", ""),
+    ("dist/core.dll", ""),
+    ("dist/core.pdb", ""),
+    ("dist/logs/today.log", ""),
+    ("manual/notes.pdf", ""),
+    ("samples/first.note", ""),
+    ("defaults/settings.ini", ""),
+    ("extra/shell.dll", ""),
+    ("extra/x64.dll", ""),
+    ("extra/convert.txt", ""),
+    ("licence.txt", "text"),
+    ("acme.ttf", ""),
+];
+
 #[test]
 fn a_script_of_inno_setup() {
-    let names = [
-        "dist/Notes.exe",
-        "dist/Sync.exe",
-        "dist/Tray.exe",
-        "dist/core.dll",
-        "dist/core.pdb",
-        "dist/logs/today.log",
-        "manual/notes.pdf",
-        "samples/first.note",
-        "defaults/settings.ini",
-        "extra/shell.dll",
-        "licence.txt",
-        "acme.ttf",
-    ];
-    compare("notes.iss", &folder(&names.map(|name| (name, "text"))));
+    compare("notes.iss", &folder(&FILES));
+}
+
+#[test]
+fn a_script_of_nsis() {
+    compare("notes.nsi", &folder(&FILES));
 }
 
 /// Sections for a script that needs nothing but a name.
@@ -232,6 +242,186 @@ fn toml_value<T: serde::de::DeserializeOwned>(text: &str) -> T {
     serde_json::from_value(serde_json::Value::from(text)).unwrap()
 }
 
+/// A script for NSIS that needs nothing but a name.
+fn nsis(general: &str, section: &str) -> String {
+    format!(
+        "Name \"Notes\"\nInstallDir \"$PROGRAMFILES64\\Notes\"\n{general}\nSection\n{section}\nSectionEnd\n"
+    )
+}
+
+fn read_nsis(general: &str, section: &str, definitions: &[(&str, &str)]) -> (Project, Vec<String>) {
+    let dir = folder(&[("a.nsi", &nsis(general, section)), ("dist/a.txt", ""), ("dist/sub/b.dll", "")]);
+    let (project, imported) = read(&dir, "a.nsi", definitions);
+    let notes = notes(&imported).into_iter().filter(|note| !note.contains("which version it is"));
+    (project, notes.collect())
+}
+
+/// Where each file comes from and goes to.
+fn files(project: &Project) -> Vec<String> {
+    let line = |file: &installwerk_builder::project::Files| {
+        let rename = file.rename.as_ref().map(|name| format!("/{name}")).unwrap_or_default();
+        format!("{} -> {}{rename}", file.from, file.to)
+    };
+    project.files.iter().map(line).collect()
+}
+
+#[test]
+fn files_of_nsis_keep_their_place() {
+    let (project, notes) = read_nsis(
+        "",
+        r#"
+File "dist\a.txt"
+File /r "dist\*.*"
+File /r "dist"
+SetOutPath "$INSTDIR\lib"
+File /r "dist\*.dll"
+File "dist\*"
+File "/oname=c.txt" "dist\a.txt"
+File "/oname=$INSTDIR\deep\d.txt" "dist\a.txt"
+SetOutPath "$SYSDIR"
+File "dist\sub\b.dll"
+"#,
+        &[],
+    );
+    assert_eq!(
+        files(&project),
+        [
+            "dist -> {app}",
+            "dist -> {app}/dist",
+            "dist/**/*.dll -> {app}/lib",
+            "dist/* -> {app}/lib",
+            "dist/a.txt -> {app}/lib/c.txt",
+            "dist/a.txt -> {app}/deep/d.txt",
+            "dist/sub/b.dll -> {app}",
+        ]
+    );
+    assert_eq!(notes.len(), 1);
+    assert!(notes[0].starts_with("Line 15: Installwerk has no counterpart of $SYSDIR"), "{notes:?}");
+}
+
+#[test]
+fn conditions_of_nsis_are_followed_as_far_as_they_are_certain() {
+    let (project, notes) = read_nsis(
+        "!define KIND full\nVar Choice",
+        r#"
+${If} ${RunningX64}
+${AndIf} ${AtLeastWin7}
+  File 1.txt
+${ElseIf} $Choice == 1
+  File never.txt
+${Else}
+  File never.txt
+${EndIf}
+StrCpy $0 "a"
+${If} $0 == "b"
+  File never.txt
+${ElseIf} "${KIND}" == "full"
+  File 2.txt
+${EndIf}
+${Unless} ${Silent}
+  File 3.txt
+${EndIf}
+ReadRegStr $0 HKLM "Software\Acme" "Kind"
+StrCmp $0 "a" yes no
+yes:
+  File 4.txt
+  Goto done
+no:
+  File 5.txt
+done:
+File 6.txt
+"#,
+        &[],
+    );
+    let names: Vec<String> = (1..=6).map(|i| format!("{i}.txt -> {{app}}")).collect();
+    assert_eq!(files(&project), names);
+    let depends: Vec<&String> = notes.iter().filter(|note| note.contains("Only applies if")).collect();
+    assert_eq!(depends.len(), 2, "{notes:?}");
+    assert!(depends[0].contains("${Silent}") && depends[0].ends_with("3.txt"), "{depends:?}");
+    assert!(depends[1].contains("StrCmp $0 a") && depends[1].ends_with("4.txt, 5.txt"), "{depends:?}");
+}
+
+#[test]
+fn parts_of_nsis_become_components() {
+    let sections = |general: &str| {
+        let script = format!(
+            "{}Section /o Extra\nFile extra.txt\nSectionEnd\nSection \"!Docs\"\nFile docs.txt\nSectionEnd\n",
+            nsis(general, "File main.txt")
+        );
+        let (project, _) = read(&folder(&[("a.nsi", &script)]), "a.nsi", &[]);
+        let parts = project.components.iter().map(|part| format!("{} {}", part.id, part.selected));
+        (files(&project).len(), parts.collect::<Vec<_>>())
+    };
+    assert_eq!(sections("Page components"), (3, vec!["extra false".to_owned(), "docs true".to_owned()]));
+    // Without a page, nobody can choose.
+    assert_eq!(sections("Page instfiles"), (2, Vec::new()));
+}
+
+#[test]
+fn nsis_says_who_gets_the_program() {
+    let scope = |general: &str| {
+        let value = "WriteRegStr HKCU \"Software\\Notes\" \"\" \"$APPDATA\\x\"";
+        let (project, notes) = read_nsis(general, value, &[]);
+        (project.install.scope, project.registry[0].key.clone(), notes.len())
+    };
+    let own = "HKCU\\Software\\Notes".to_owned();
+    // In both cases, the folder needs an administrator. The second remark is about the folder for settings.
+    assert_eq!(scope("RequestExecutionLevel admin"), (Scope::Machine, own.clone(), 1));
+    assert_eq!(scope("RequestExecutionLevel user"), (Scope::Machine, own.clone(), 2));
+    let folder = "InstallDir \"$LOCALAPPDATA\\Notes\"\nRequestExecutionLevel user";
+    let (project, _) = read(
+        &self::folder(&[(
+            "a.nsi",
+            &format!("Name Notes\n{folder}\nSection\nWriteRegStr HKCU Software\\Notes a b\nSectionEnd"),
+        )]),
+        "a.nsi",
+        &[],
+    );
+    assert_eq!((project.install.scope, project.registry[0].key.as_str()), (Scope::User, "Software\\Notes"));
+    let asks = "!insertmacro MULTIUSER_PAGE_INSTALLMODE";
+    assert_eq!(scope(asks), (Scope::Ask, own, 0));
+}
+
+#[test]
+fn versions_of_nsis_scripts_are_found() {
+    let version = |general: &str, definitions: &[(&str, &str)]| {
+        let (project, _) = read_nsis(general, "File dist\\a.txt", definitions);
+        (project.app.name, project.app.version)
+    };
+    let is = |name: &str, version: &str| (name.to_owned(), version.to_owned());
+    assert_eq!(version("Name \"Notes 2.1\"", &[]), is("Notes", "2.1"));
+    assert_eq!(
+        version("!define PRODUCT_VERSION 3.0\nName \"Notes v${PRODUCT_VERSION}\"", &[]),
+        is("Notes", "3.0")
+    );
+    let outside = "Name \"Notes ${VERSION}\"\nVIAddVersionKey ProductVersion ${VERSION}";
+    assert_eq!(version(outside, &[]), is("Notes", "{env:VERSION}"));
+    assert_eq!(version(outside, &[("version", "4.0")]), is("Notes", "4.0"));
+    assert_eq!(version("", &[]), is("Notes", "1.0.0"));
+}
+
+/// Whatever is missing or cut off, there is a project that can be read.
+#[test]
+fn damaged_scripts_are_no_reason_to_crash() {
+    let here = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/import");
+    for script in ["notes.iss", "notes.nsi"] {
+        let text = fs::read_to_string(here.join(script)).unwrap();
+        let lines: Vec<&str> = text.lines().collect();
+        let dir = folder(&FILES);
+        for i in 0..lines.len() {
+            let half = lines[i].char_indices().nth(lines[i].chars().count() / 2).map_or(0, |(at, _)| at);
+            let (cut, left_out) = (
+                lines[..i].join("\n") + "\n" + &lines[i][..half],
+                [&lines[..i], &lines[i + 1..]].concat().join("\n"),
+            );
+            for text in [cut, left_out] {
+                fs::write(dir.path().join(script), text).unwrap();
+                read(&dir, script, &[]);
+            }
+        }
+    }
+}
+
 #[test]
 fn broken_scripts_are_no_reason_to_crash() {
     for text in [
@@ -253,5 +443,5 @@ fn broken_scripts_are_no_reason_to_crash() {
     }
     let dir = folder(&[("a.txt", "")]);
     let error = import(&dir.path().join("a.txt"), &BTreeMap::new()).unwrap_err().to_string();
-    assert!(error.contains(".iss"), "{error}");
+    assert!(error.contains(".iss") && error.contains(".nsi"), "{error}");
 }

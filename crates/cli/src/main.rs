@@ -49,7 +49,7 @@ enum Command {
         #[arg(long)]
         force: bool,
     },
-    /// Take over the script of another installer: Inno Setup (.iss)
+    /// Take over the script of another installer: Inno Setup (.iss) or NSIS (.nsi)
     Import {
         /// The script; the project file is written next to it
         script: PathBuf,

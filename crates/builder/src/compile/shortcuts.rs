@@ -28,7 +28,9 @@ impl Compiler<'_> {
             {
                 self.shortcut(m, place, offer, name.clone(), &target, &[], &When::default());
             }
-        } else if project.app.main.is_none() && *main != project::Shortcuts::default() {
+        } else if project.app.main.is_none()
+            && *main != (project::Shortcuts { extra: main.extra.clone(), ..Default::default() })
+        {
             self.messages.push(
                 Diagnostic::warning("shortcuts", say!("shortcuts need a program to open"))
                     .help(say!("choose the main program of the app"))

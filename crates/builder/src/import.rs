@@ -5,15 +5,28 @@
 
 mod condition;
 mod inno;
+mod nsis;
+mod paths;
 mod preprocessor;
+mod programs;
+mod registry;
 mod sketch;
 mod writer;
 
-use crate::arguments;
 use anyhow::{Context, Result, bail};
 use installwerk_core::lang::LANGUAGES;
-use sketch::{APP, Service};
 use std::{collections::BTreeMap, fmt, fs, path::Path};
+
+/// A remark about values that the compiler of a script gets on the command line.
+const OUTSIDE: &str = "The script gets these values from outside. The environment variables of the same names are used \
+                       while building, where that is possible. With --define NAME=VALUE, the import enters them instead";
+
+/// A remark about names of texts that belong to a file which is not there.
+const NO_TEXT: &str = "These texts are not in the script. Their names are used instead";
+
+/// A remark about files that a script can do without.
+const MAY_MISS: &str = "The script goes on if these files are missing, but Installwerk does not. If they are not needed, delete \
+                        their entries in [[files]]";
 
 /// A finished project file with everything that the author has to know.
 #[derive(Clone, Debug)]
@@ -73,7 +86,8 @@ pub fn import(file: &Path, definitions: &BTreeMap<String, String>) -> Result<Imp
     let ending = file.extension().unwrap_or_default().to_string_lossy().to_lowercase();
     let sketch = match ending.as_str() {
         "iss" => inno::read(&text, folder, definitions),
-        _ => bail!("{} is no script of Inno Setup (.iss)", file.display()),
+        "nsi" => nsis::read(&text, folder, definitions),
+        _ => bail!("{} is no script of Inno Setup (.iss) or NSIS (.nsi)", file.display()),
     };
     Ok(sketch.finish(&file.file_name().unwrap_or_default().to_string_lossy()))
 }
@@ -92,6 +106,14 @@ fn decode(bytes: &[u8]) -> String {
             Err(_) => bytes.iter().map(|byte| western(*byte)).collect(),
         },
     }
+}
+
+/// The current year. Around New Year's Eve it can be the wrong one for some hours.
+fn year() -> u64 {
+    let days =
+        std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap_or_default().as_secs()
+            / 86_400;
+    1970 + (days as f64 / 365.2425) as u64
 }
 
 /// Windows-1252 is Latin-1 except for 32 places.
@@ -178,53 +200,6 @@ fn language(name: &str) -> Option<&'static str> {
     by_name.or_else(|| LANGUAGES.iter().map(|(code, _)| *code).find(|code| plain(code) == wanted))
 }
 
-/// Common software that Installwerk can load by itself, from the file name of its installer in lower case.
-fn known_software(file: &str) -> Option<String> {
-    if file.contains("webview2") {
-        return Some("webview2".into());
-    }
-    if file.contains("vcredist") || file.contains("vc_redist") {
-        // Older ones are different software.
-        let old = ["2005", "2008", "2010", "2012", "2013"].iter().any(|year| file.contains(year));
-        return (!old).then(|| "vcredist".into());
-    }
-    let kinds = [
-        ("windowsdesktop-runtime-", "dotnet-desktop"),
-        ("aspnetcore-runtime-", "aspnetcore"),
-        ("dotnet-runtime-", "dotnet"),
-    ];
-    let (rest, kind) = kinds.iter().find_map(|(start, kind)| Some((file.split_once(start)?.1, kind)))?;
-    let major: u32 = rest.split('.').next()?.parse().ok()?;
-    Some(format!("{kind}-{major}"))
-}
-
-/// `create Name binPath= "{app}\service.exe --run" start= auto`, the arguments of `sc.exe`.
-fn service(args: &[String]) -> Option<Service> {
-    let [verb, name, rest @ ..] = args else { return None };
-    if !verb.eq_ignore_ascii_case("create") {
-        return None;
-    }
-    // The value is either behind the sign or the next argument.
-    let value = |wanted: &str| {
-        let at = rest
-            .iter()
-            .position(|arg| arg.split('=').next().is_some_and(|n| n.eq_ignore_ascii_case(wanted)))?;
-        let (_, inside) = rest[at].split_once('=')?;
-        if inside.is_empty() { rest.get(at + 1).cloned() } else { Some(inside.to_owned()) }
-    };
-    let mut command = arguments::split(&value("binPath")?).into_iter();
-    let program = command.next()?.replace('\\', "/");
-    Some(Service {
-        name: name.clone(),
-        label: value("DisplayName").unwrap_or_default(),
-        description: String::new(),
-        program: program.strip_prefix(APP)?.to_owned(),
-        args: command.collect(),
-        // Without a word about it, somebody has to start the service.
-        manual: value("start").is_none_or(|start| !start.to_lowercase().contains("auto")),
-    })
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -251,31 +226,5 @@ mod tests {
         }
         // Whatever the names stand for has to exist.
         assert!(NAMES.iter().all(|(_, code)| installwerk_core::lang::is_known(code)));
-    }
-
-    #[test]
-    fn common_software_is_recognised() {
-        for (file, id) in [
-            ("vc_redist.x64.exe", Some("vcredist")),
-            ("vcredist_2010_x64.exe", None),
-            ("microsoftedgewebview2setup.exe", Some("webview2")),
-            ("windowsdesktop-runtime-8.0.11-win-x64.exe", Some("dotnet-desktop-8")),
-            ("dotnet-runtime-9.0.0-win-x64.exe", Some("dotnet-9")),
-            ("driver.exe", None),
-        ] {
-            assert_eq!(known_software(file).as_deref(), id, "{file}");
-        }
-    }
-
-    #[test]
-    fn services_are_recognised() {
-        let read = |text: &str| service(&arguments::split(text));
-        let service =
-            read(r#"create Sync binPath= "\"{app}\bin\Sync.exe\" --run" start= delayed-auto"#).unwrap();
-        assert_eq!((service.name.as_str(), service.program.as_str()), ("Sync", "bin/Sync.exe"));
-        assert_eq!((service.args, service.manual), (vec!["--run".to_owned()], false));
-        assert!(read("create Sync binPath={app}\\Sync.exe DisplayName=x").unwrap().manual);
-        assert_eq!(read("create Sync binPath= C:\\Sync.exe"), None);
-        assert_eq!(read("start Sync"), None);
     }
 }

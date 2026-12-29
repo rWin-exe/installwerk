@@ -8,8 +8,9 @@ mod texts;
 
 use super::{
     condition::Truth,
+    paths::APP,
     preprocessor::preprocess,
-    sketch::{APP, Old, Place, Sketch, is_program},
+    sketch::{Old, Sketch},
 };
 use installwerk_core::Text;
 use script::{Entry, Script};
@@ -46,8 +47,8 @@ struct Reader<'a> {
     components: HashMap<String, Truth>,
     /// Each task with the component that it needs.
     tasks: HashMap<String, (Truth, Option<String>)>,
-    /// Files that are only unpacked while installing: their name in lower case and where they are.
-    temporary: Vec<(String, String)>,
+    /// Names of files that are only unpacked while installing, in lower case.
+    temporary: Vec<String>,
     /// Programs that people can start on the last page, and the lines that say so.
     offered: Vec<(String, String)>,
 }
@@ -264,20 +265,9 @@ impl Reader<'_> {
     fn main(&mut self) {
         let icon = self.directive("uninstalldisplayicon").and_then(|(icon, line)| {
             let icon = self.target(icon.split(',').next()?, &line).ok()?;
-            icon.strip_prefix(APP).filter(|icon| is_program(icon)).map(str::to_owned)
+            icon.strip_prefix(APP).map(str::to_owned)
         });
-        let mut shortcuts: Vec<_> = self.sketch.shortcuts.iter().filter(|s| is_program(&s.target)).collect();
-        shortcuts.sort_by_key(|s| (!s.args.is_empty(), s.place != Place::Desktop));
-        let offered = std::mem::take(&mut self.offered);
-        // Something that says it twice is right.
-        let named: Vec<&String> = offered.iter().map(|(program, _)| program).chain(&icon).collect();
-        let twice = named.iter().find(|program| shortcuts.iter().any(|s| s.target == ***program));
-        let main = twice.copied().or(shortcuts.first().map(|s| &s.target)).or(named.first().copied());
-        let main = main.cloned();
-        for (program, line) in offered.iter().filter(|(program, _)| Some(program) != main.as_ref()) {
-            self.sketch.note_about(line, "The last page does not offer to open this", program);
-        }
-        self.sketch.main = main;
+        self.sketch.choose_main(&self.offered, icon);
     }
 
     /// Sections without a counterpart.

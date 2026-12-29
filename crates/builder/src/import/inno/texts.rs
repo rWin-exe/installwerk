@@ -4,7 +4,7 @@ use super::{
     Reader,
     script::{Piece, Script, pieces, split_outside},
 };
-use crate::import::{decode, language, preprocessor::Line, sketch::join};
+use crate::import::{NO_TEXT, OUTSIDE, decode, language, preprocessor::Line};
 use installwerk_core::{Text, placeholder};
 use std::{collections::BTreeMap, fs};
 
@@ -114,15 +114,12 @@ impl Reader<'_> {
         let mut missing = Vec::new();
         for (text, line) in self.script.values() {
             for name in text.split("{?").skip(1).filter_map(|rest| rest.split('}').next()) {
-                let text = "The script gets these values from outside. The environment variables of the same names are used \
-                            while building, where that is possible. With --define NAME=VALUE, the import enters them instead";
-                missing.push((text, name.to_owned(), line.to_owned()));
+                missing.push((OUTSIDE, name.to_owned(), line.to_owned()));
             }
             for name in text.split('{').filter_map(text_name) {
                 let name = name.trim_end_matches('}');
                 if self.text_named(name, "").is_none() {
-                    let text = "These texts are not in the script. Their names are used instead";
-                    missing.push((text, name.to_owned(), line.to_owned()));
+                    missing.push((NO_TEXT, name.to_owned(), line.to_owned()));
                 }
             }
         }
@@ -243,26 +240,14 @@ impl Reader<'_> {
         }
         let known = &mut |name: &str| name.strip_prefix('?').map(|name| format!("{{env:{name}}}"));
         let path = match fill(text, true, known) {
-            Ok(path) => path.replace('\\', "/"),
+            Ok(path) => path,
             Err(what) => {
                 let text = format!("Not taken over, because it depends on {}", shown(&what));
                 self.sketch.note(line, text);
                 return None;
             }
         };
-        let own = self.folder.to_string_lossy().replace('\\', "/");
-        let inside =
-            path.get(..own.len()).filter(|start| !own.is_empty() && start.eq_ignore_ascii_case(&own));
-        let path = match inside.and_then(|_| path[own.len()..].strip_prefix('/')) {
-            Some(inside) => inside.trim_start_matches('/').to_owned(),
-            None if path.starts_with('/') || path.get(1..2) == Some(":") => {
-                self.sketch.note_about(line, "This path only exists on a single computer", &path);
-                path
-            }
-            None if path.starts_with("{env:") => path,
-            None => join(&self.base, &path),
-        };
-        Some(tidy(&path))
+        Some(self.sketch.source(self.folder, &self.base, &path, line))
     }
 
     /// The same for settings that cannot contain placeholders.
@@ -273,43 +258,5 @@ impl Reader<'_> {
             return None;
         }
         Some(path)
-    }
-}
-
-/// `dist/./a/../b` is `dist/b`.
-fn tidy(path: &str) -> String {
-    let mut out: Vec<&str> = Vec::new();
-    for (i, part) in path.split('/').enumerate() {
-        match part {
-            "" if i > 0 => {}
-            "." => {}
-            ".." if out
-                .last()
-                .is_some_and(|last| !["", ".."].contains(last) && !last.contains(['{', ':'])) =>
-            {
-                out.pop();
-            }
-            part => out.push(part),
-        }
-    }
-    if out.is_empty() { ".".into() } else { out.join("/") }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn paths_become_short() {
-        for (path, short) in [
-            ("./dist/x.exe", "dist/x.exe"),
-            ("build/../../bin//x", "../bin/x"),
-            ("{env:DIR}/../x", "{env:DIR}/../x"),
-            ("C:/../x", "C:/../x"),
-            ("/x/./y", "/x/y"),
-            ("./", "."),
-        ] {
-            assert_eq!(tidy(path), short, "{path}");
-        }
     }
 }

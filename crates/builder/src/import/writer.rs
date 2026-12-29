@@ -1,6 +1,9 @@
 //! Writes the project file for a script that was taken over.
 
-use super::sketch::{Command, Data, Place, Run, Shortcut, Sketch, When, is_program};
+use super::{
+    paths::is_program,
+    sketch::{Command, Data, Place, Run, Shortcut, Sketch, When},
+};
 use crate::{
     compile::suggested_id,
     edit::{

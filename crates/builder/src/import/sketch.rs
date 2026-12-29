@@ -1,13 +1,14 @@
 //! What a script of another installer says, in the terms of Installwerk. Every reader fills one of these. Then it is
 //! tidied up here: much of what others have to write down one by one is a single setting in a project.
 
-use super::{Imported, Note, writer};
-use crate::{arguments, compile::slug, files::patterns};
+use super::{
+    Imported, Note,
+    paths::{is_program, join},
+    writer,
+};
+use crate::{compile::slug, files::patterns};
 use installwerk_core::Text;
 use std::collections::BTreeMap;
-
-/// Folder of the program in the notation of project files.
-pub const APP: &str = "{app}/";
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct When {
@@ -62,7 +63,7 @@ pub enum Data {
 }
 
 impl Data {
-    fn text(&self) -> &str {
+    pub fn text(&self) -> &str {
         match self {
             Data::Text(text) => text,
             _ => "",
@@ -82,8 +83,8 @@ pub struct RegistryValue {
 
 impl RegistryValue {
     /// The key in lower case without its root.
-    fn place(&self) -> String {
-        let key = self.key.to_lowercase();
+    pub fn place(&self) -> String {
+        let key = self.key.to_ascii_lowercase();
         key.trim_start_matches("hkcu\\").trim_start_matches("hklm\\").to_owned()
     }
 }
@@ -232,154 +233,6 @@ impl Sketch {
         }
     }
 
-    /// File types and links are single settings instead of many values in the registry.
-    fn classes(&mut self) {
-        const CLASSES: &str = "software\\classes\\";
-        let all = std::mem::take(&mut self.registry);
-        let (classes, rest): (Vec<_>, Vec<_>) =
-            all.into_iter().partition(|value| value.place().starts_with(CLASSES));
-        self.registry = rest;
-        let path = |value: &RegistryValue| -> String {
-            let start = value.key.len() - value.place().len() + CLASSES.len();
-            value.key[start..].trim_end_matches('\\').to_owned()
-        };
-        let find = |wanted: &str, name: &str| {
-            let mut values = classes.iter();
-            values.find(|v| path(v).eq_ignore_ascii_case(wanted) && v.name.eq_ignore_ascii_case(name))
-        };
-        let text = |wanted: &str, name: &str| {
-            find(wanted, name).map(|value| value.data.text().to_owned()).filter(|text| !text.is_empty())
-        };
-        // `"{app}\Notes.exe" "%1"` names the program.
-        let opener =
-            |class: &str| own_program(&text(&format!("{class}\\shell\\open\\command"), "")?).map(|own| own.0);
-        let mut done = Vec::<String>::new();
-        for value in &classes {
-            let path = path(value);
-            let class = path.split('\\').next().unwrap_or_default().to_owned();
-            if done.iter().any(|d| d.eq_ignore_ascii_case(&class)) {
-                continue;
-            }
-            if let Some(extension) = class.strip_prefix('.') {
-                let named = path.to_lowercase().ends_with("\\openwithprogids").then(|| value.name.clone());
-                let kind = named.filter(|kind| !kind.is_empty()).or_else(|| text(&class, ""));
-                let Some((kind, open_with)) = kind.and_then(|kind| Some((kind.clone(), opener(&kind)?)))
-                else {
-                    continue;
-                };
-                self.file_types.push(FileType {
-                    extension: extension.to_owned(),
-                    name: text(&kind, "").unwrap_or_else(|| format!("{} {extension}", self.name)),
-                    open_with,
-                    mime: text(&class, "Content Type"),
-                    when: value.when.clone(),
-                });
-                done.extend([class, kind]);
-            } else if find(&class, "URL Protocol").is_some()
-                && let Some(open_with) = opener(&class)
-            {
-                self.links.push(Link { scheme: class.clone(), open_with, when: value.when.clone() });
-                done.push(class);
-            }
-        }
-        // What Windows needs to open a file is made anew. Everything else around it would not fit any more.
-        let usual =
-            ["", "\\defaulticon", "\\shell", "\\shell\\open", "\\shell\\open\\command", "\\openwithprogids"];
-        for value in classes {
-            let path = path(&value).to_lowercase();
-            let class = path.split('\\').next().unwrap_or_default();
-            if !done.iter().any(|d| d.eq_ignore_ascii_case(class)) {
-                self.registry.push(value);
-            } else if !usual.contains(&&path[class.len()..]) {
-                self.note_about(
-                    &value.line,
-                    "Installwerk describes file types itself, and leaves out this",
-                    &value.key,
-                );
-            }
-        }
-    }
-
-    /// Some places in the registry have settings of their own.
-    fn known_places(&mut self) {
-        for value in std::mem::take(&mut self.registry) {
-            let place = value.place();
-            let is_free = value.when == When::default();
-            if place.contains("\\currentversion\\uninstall") {
-                // Every installer enters its program there.
-            } else if place.ends_with("\\currentversion\\run") {
-                match own_program(value.data.text()) {
-                    Some((target, args)) => {
-                        // The name in the registry is for Windows, not for people.
-                        let name = Text::from(self.name.as_str());
-                        self.shortcuts.push(Shortcut {
-                            place: Place::Autostart,
-                            name,
-                            target,
-                            args,
-                            when: value.when,
-                        });
-                    }
-                    None => self.registry.push(value),
-                }
-            } else if place == "environment" || place.ends_with("\\session manager\\environment") {
-                if value.name.eq_ignore_ascii_case("path") {
-                    self.search_path(&value);
-                } else if !value.name.is_empty() {
-                    if !is_free {
-                        self.note_about(&value.line, "The variable is always set now", &value.name);
-                    }
-                    self.variables.insert(value.name.clone(), value.data.text().to_owned());
-                }
-            } else {
-                self.registry.push(value);
-            }
-        }
-    }
-
-    /// Installwerk adds the folders of all programs that are meant for the terminal.
-    fn search_path(&mut self, value: &RegistryValue) {
-        let text = value.data.text().replace('\\', "/");
-        let folders = text.split(';').filter_map(|folder| folder.trim().strip_prefix("{app}"));
-        let folders: Vec<String> = folders.map(|folder| folder.trim_matches('/').to_owned()).collect();
-        if folders.is_empty() {
-            self.note(
-                &value.line,
-                "This change of the search path is not taken over: see environment.commands.",
-            );
-        }
-        for folder in folders {
-            match self.program_in(&folder) {
-                Some(program) if self.terminal.contains(&program) => {}
-                Some(program) => {
-                    if value.when != When::default() {
-                        let text = "The program can always be started in a terminal now. The script made that optional.";
-                        self.note(&value.line, text);
-                    }
-                    self.terminal.push(program);
-                }
-                None => self.note_about(
-                    &value.line,
-                    "This folder belongs to the search path. Name one of its programs in environment.commands",
-                    &join("{app}", &folder),
-                ),
-            }
-        }
-    }
-
-    /// Any program that is installed directly into this folder.
-    fn program_in(&self, folder: &str) -> Option<String> {
-        let files = self.files.iter().filter(|file| !file.from.contains('*'));
-        let files = files.filter_map(|file| {
-            let name = file.rename.as_deref().unwrap_or(file.from.rsplit('/').next()?);
-            join(&file.to, name).strip_prefix(APP).map(str::to_owned)
-        });
-        let shortcuts = self.shortcuts.iter().map(|shortcut| shortcut.target.clone());
-        let mut all = self.main.clone().into_iter().chain(shortcuts).chain(files);
-        let is_there = |path: &String| path.rsplit_once('/').map_or("", |(place, _)| place) == folder;
-        all.find(|path| is_program(path) && !path.contains('{') && is_there(path))
-    }
-
     /// Scripts often name the program on its own and then once more with everything else in its folder.
     fn drop_duplicates(&mut self) {
         let mut files: Vec<Files> = Vec::new();
@@ -448,7 +301,7 @@ impl Sketch {
     }
 
     /// Every condition except for those of shortcuts.
-    fn whens(&self) -> impl Iterator<Item = &When> {
+    pub fn whens(&self) -> impl Iterator<Item = &When> {
         let files = self.files.iter().map(|x| &x.when);
         let registry = self.registry.iter().map(|x| &x.when);
         let commands = self.commands.iter().map(|x| &x.when);
@@ -466,25 +319,6 @@ impl Sketch {
         let mut places = shortcuts.map(|s| s.place);
         let first = places.next()?;
         places.all(|place| place == first).then_some(first)
-    }
-}
-
-/// The program of a command line, if it is one of the project, and its arguments.
-fn own_program(command: &str) -> Option<(String, Vec<String>)> {
-    let mut words = arguments::split(command).into_iter();
-    let program = words.next()?.replace('\\', "/");
-    Some((program.strip_prefix(APP)?.to_owned(), words.collect()))
-}
-
-pub fn is_program(path: &str) -> bool {
-    [".exe", ".bat", ".cmd"].iter().any(|ending| path.to_lowercase().ends_with(ending))
-}
-
-pub fn join(folder: &str, name: &str) -> String {
-    match (folder, name) {
-        (folder, "") => folder.to_owned(),
-        ("", name) => name.to_owned(),
-        (folder, name) => format!("{folder}/{name}"),
     }
 }
 

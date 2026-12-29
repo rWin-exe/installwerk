@@ -166,9 +166,9 @@ targets = ["windows-x64"]
 # - Line 97: Installwerk cannot write this kind of value: HKLM\Software\Acme\Notes\Stamp
 # - Line 100: The program can always be started in a terminal now. The script made that optional.
 # - Line 104: This software is loaded from its publisher if it is missing, and is no longer a part of your installer: vcredist
-# - Line 105: Another installer runs. Describe it in [[software]] with from and found, so that it only runs if something is missing: {tmp}\driver.exe /S
-# - Line 111: Left out, because Installwerk waits until a command has finished: {app}\Tray.exe
-# - Line 118: Runs when uninstalling. In Installwerk, that is the undo of a command that runs while installing: {app}\Tray.exe --quit
+# - Line 105: Another installer runs. Describe it in [[software]] with from and found, so that it only runs if something is missing: "{tmp}\driver.exe" /S
+# - Line 111: Left out, because Installwerk waits until a command has finished: "{app}\Tray.exe"
+# - Line 118: Runs when uninstalling. In Installwerk, that is the undo of a command that runs while installing: "{app}\Tray.exe" --quit
 # - Line 121: When uninstalling, Installwerk only deletes what it has installed. More is possible with the undo of a command: {app}\cache
 # - Line 129: What CurStepChanged does may be possible with [[commands]].
 

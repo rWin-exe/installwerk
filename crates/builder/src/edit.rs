@@ -302,7 +302,10 @@ fn parent<'a>(document: &'a mut DocumentMut, path: &[Part], create: bool) -> Opt
             if !create {
                 return None;
             }
-            table.insert(key, Item::Table(Table::new()));
+            // Its heading is only written if it contains something itself.
+            let mut new = Table::new();
+            new.set_implicit(true);
+            table.insert(key, Item::Table(new));
         }
         let index = match path.get(position) {
             Some(Part::Index(index)) => {

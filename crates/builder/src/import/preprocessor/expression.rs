@@ -1,7 +1,7 @@
 //! Expressions of the preprocessor: values, signs and functions.
 
 use super::{Body, Macro, Preprocessor, exists};
-use crate::scaffold::programs::details;
+use crate::{import::year, scaffold::programs::details};
 use installwerk_core::Os;
 use std::{iter::Peekable, path::Path, vec::IntoIter};
 
@@ -145,14 +145,6 @@ pub fn function(name: &str, args: &[Value], folder: &Path) -> Value {
         "error" | "warning" | "message" | "pragma" => Value::Null,
         _ => unknown(&format!("!the function {name}")),
     }
-}
-
-fn year() -> u64 {
-    let days =
-        std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap_or_default().as_secs()
-            / 86_400;
-    // Good enough for a copyright notice: at most a day off at the turn of the year.
-    1970 + (days as f64 / 365.2425) as u64
 }
 
 #[derive(Clone, Debug, PartialEq)]
