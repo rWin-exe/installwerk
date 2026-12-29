@@ -510,7 +510,7 @@ fn files_with_paths_need_the_usual_folder() {
     w.expect_clean(PROGRAM);
 }
 
-/// Nobody closes a program because the company distributes a new version at that moment.
+/// Nobody closes a program because the company distributes a new version at that moment. Windows does it.
 #[test]
 fn open_programs_do_not_stop_a_new_version() {
     let Some(w) = Workshop::new() else { return };
@@ -527,14 +527,17 @@ fn open_programs_do_not_stop_a_new_version() {
     }
     w.expect(0, "i", &packages[0], "");
     let path = format!("{PROGRAM}\\open.exe");
-    let mut open = Command::new(&path).args(["--ignored", "--exact", "wait"]).spawn().unwrap();
-    // Windows may want to restart the computer to get rid of the old file, but the new one is there at once.
+    // It gets a console of its own. Windows closes everything that shares it, and that would be these tests as well.
+    const OWN_CONSOLE: u32 = 0x0800_0000;
+    let mut command = Command::new(&path);
+    let mut open =
+        command.args(["--ignored", "--exact", "wait"]).creation_flags(OWN_CONSOLE).spawn().unwrap();
     let code = w.msiexec("i", &packages[1], "/norestart");
-    let still_open = open.try_wait().unwrap().is_none();
-    println!("still open: {still_open}");
+    let closed = open.try_wait().unwrap().is_some();
     let _ = open.kill();
     let _ = open.wait();
-    assert!(code == 0 || code == 3010, "{code}");
+    // Whatever happens to the old file, the new one is there at once.
+    assert!(closed && (code == 0 || code == 3010), "closed: {closed}, code: {code}");
     assert!(fs::read(&path).unwrap().ends_with(b"2.0"));
     assert_eq!(listed(), ["2.0.0"]);
     let code = w.msiexec("x", &packages[1], "/norestart");

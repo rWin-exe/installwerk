@@ -48,8 +48,10 @@ Installwerk steckt nichts darin. Wie alle anderen Formen lässt es sich auf jede
 | Reparieren | `msiexec /fa DATEI /qn /norestart` |
 | Entfernen | `msiexec /x DATEI /qn /norestart` |
 
-Ist das Programm geöffnet, kann Windows manche Dateien womöglich erst beim nächsten Start des Computers ersetzen. Der
-Rückgabewert ist dann `3010`. Ohne `/norestart` würde es den Computer sofort neu starten, ohne jemanden zu fragen.
+Ist das Programm geöffnet, schließt Windows es, ohne die Person zu fragen, die gerade damit arbeitet. Das Programm
+bekommt dieselbe Nachricht wie beim Herunterfahren und kann seine Daten also noch speichern. Bleibt es offen, werden
+seine Dateien beim nächsten Start des Computers ersetzt, und der Rückgabewert ist `3010`. Ohne `/norestart` würde Windows
+den Computer sofort neu starten.
 
 `Main` ist das Programm selbst. Jede Komponente und jede Option des Projekts ist ein eigener Bestandteil. Er heißt wie
 ihre `id`, mit einem Unterstrich anstelle jedes anderen Zeichens. Die Optionen für Verknüpfungen heißen

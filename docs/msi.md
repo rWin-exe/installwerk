@@ -46,8 +46,9 @@ other forms, it can be built on every system.
 | Repair | `msiexec /fa FILE /qn /norestart` |
 | Remove | `msiexec /x FILE /qn /norestart` |
 
-If the program is open, Windows may not be able to replace all files until the computer starts the next time. The exit
-code is `3010` then. Without `/norestart`, it would restart the computer right away and ask nobody.
+If the program is open, Windows closes it and does not ask the person who uses it. The program gets the same message as
+when the computer shuts down, so it can save its data. If it stays open, its files are replaced when the computer starts
+the next time, and the exit code is `3010`. Without `/norestart`, Windows would restart the computer right away.
 
 `Main` is the program itself. Every component and every option of the project is a part of its own. It has the name of
 its `id`, with an underscore instead of every other sign. The options for shortcuts are called `shortcut_menu`,
