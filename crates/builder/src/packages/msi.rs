@@ -467,6 +467,24 @@ pub fn check(compiled: &Compiled) -> Vec<Diagnostic> {
             ),
         );
     }
+    let choice = |when: &When| {
+        let required = |id: &String| m.components.iter().any(|c| c.id == *id && c.required);
+        (when.component.clone().filter(|id| !required(id)), when.option.clone())
+    };
+    for service in &m.services {
+        let program = m.entries.iter().find(|e| e.path.eq_ignore_ascii_case(&service.target));
+        if program.is_some_and(|program| choice(&program.when) != choice(&service.when)) {
+            messages.push(
+                Diagnostic::hint(
+                    "services",
+                    say!("administrators cannot choose the service {} in an MSI package", service.name),
+                )
+                .help(say!(
+                    "Windows ties it to its program: it comes along if you suggest it, and is left out otherwise"
+                )),
+            );
+        }
+    }
     if !m.requirements.software.is_empty() {
         let names: Vec<&str> = m.requirements.software.iter().map(|s| s.name.as_str()).collect();
         messages.push(

@@ -2,6 +2,13 @@
 
 All notable changes are listed here. The project follows [Semantic Versioning](https://semver.org).
 
+## Unreleased
+
+- **MSI packages for companies.** With the new form `msi`, a project also becomes a package for Windows Installer, which
+  group policies, Intune and similar tools distribute to many computers. Windows itself installs, repairs, upgrades and
+  removes the program, and undoes everything after a failure. Administrators can choose the folder and the components.
+  Like all other forms, it can be built on every system. [What is different there](docs/msi.md).
+
 ## 1.5.0 – 29 December 2026
 
 - **44 languages, also from right to left.** New are Arabic, Bengali, Bulgarian, Catalan, Croatian, Estonian,

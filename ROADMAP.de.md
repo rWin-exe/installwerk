@@ -153,3 +153,10 @@ deinstalliert.
 ist. Ein Befehl entfernt zuerst das Programm des alten Installers.
 **Fertig, wenn** der Probelauf auf allen Systemen zurückgelassene Dateien und Einstellungen findet und Skripte bekannter
 Programme zu Projekten werden, die man ohne das Skript versteht.
+
+### 13 · Firmen
+MSI-Pakete für Windows, beschrieben in den Tabellen von Windows und ohne die Werkzeuge von Microsoft gebaut.
+Administratoren wählen Bestandteile und Ordner, und beides bleibt bei der nächsten Version. Die Pakete ersetzen, was der
+Installer für alle installiert hat.
+**Fertig, wenn** Windows ein solches Paket installiert, repariert, aktualisiert und entfernt und nur die Einstellungen
+übrig bleiben, egal auf welchem System es gebaut wurde.

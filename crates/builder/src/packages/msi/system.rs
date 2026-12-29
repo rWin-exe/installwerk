@@ -45,10 +45,15 @@ impl Package<'_> {
         let (name, value) = if self.extras.is_empty() { ("Folder", "[APPFOLDER]") } else { (feature, "#1") };
         let key = self.own_key();
         let key = self.add_value(MACHINE, &key, name, value, &id);
-        self.database.add("Component", row![&id, number, APP, WIDE | KEY_IN_REGISTRY, "", key]);
-        self.database.add("FeatureComponents", row![feature, &id]);
+        self.add_component(feature, &id, number, "", key);
         self.extras.insert(feature.to_owned(), id.clone());
         id
+    }
+
+    /// A component that Windows recognises by one of its values in the registry.
+    fn add_component(&mut self, feature: &str, id: &str, number: String, condition: &str, key: String) {
+        self.database.add("Component", row![id, number, APP, WIDE | KEY_IN_REGISTRY, condition, key]);
+        self.database.add("FeatureComponents", row![feature, id]);
     }
 
     /// Key, name and value may contain folders. Returns the name of the row.
@@ -63,9 +68,22 @@ impl Package<'_> {
         let m = self.manifest;
         let several = m.shortcuts.iter().filter(|s| s.place == Place::Menu).count() > 1;
         let mut cleaned = BTreeSet::new();
+        // The rules of Microsoft for packages want shortcuts to be by themselves, together with a value in the registry
+        // of the person who installs the program. Companies check that before they distribute a package.
+        let mut components: BTreeMap<String, String> = BTreeMap::new();
         for s in &m.shortcuts {
             let Some(feature) = self.feature(&s.when) else { continue };
-            let component = self.extras(&feature);
+            let component = match components.get(&feature) {
+                Some(id) => id.clone(),
+                None => {
+                    let (id, number) = self.component("shortcuts_", &feature, &feature);
+                    let (key, name) = (self.own_key(), format!("shortcuts_{feature}"));
+                    let key = self.add_value(PERSON, &key, &name, "#1", &id);
+                    self.add_component(&feature, &id, number, "", key);
+                    components.insert(feature.clone(), id.clone());
+                    id
+                }
+            };
             let folder = match s.place {
                 Place::Menu if several => {
                     let menu = self.root("ProgramMenuFolder");
@@ -151,8 +169,7 @@ impl Package<'_> {
             let key = self.add_value(MACHINE, &extension, "", &class, &id);
             self.add_value(MACHINE, &extension, "Content Type", &string(&literal(&t.mime)), &id);
             let condition = format!("NOT {property} OR {property} = \"{class}\"");
-            self.database.add("Component", row![&id, number, APP, WIDE | KEY_IN_REGISTRY, condition, key]);
-            self.database.add("FeatureComponents", row![feature, id]);
+            self.add_component(&feature, &id, number, &condition, key);
         }
         Ok(())
     }
@@ -237,8 +254,7 @@ impl Package<'_> {
             }
             let (id, number) = self.component("person_", &feature, &feature);
             let key = self.add_value(PERSON, &literal(key), &name, &value, &id);
-            self.database.add("Component", row![&id, number, APP, WIDE | KEY_IN_REGISTRY, "", key]);
-            self.database.add("FeatureComponents", row![&feature, &id]);
+            self.add_component(&feature, &id, number, "", key);
             personal.insert(feature, id);
         }
         Ok(())

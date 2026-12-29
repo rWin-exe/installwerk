@@ -1558,6 +1558,11 @@
           "const": "dmg"
         },
         {
+          "description": "An MSI package, with which companies distribute programs to many computers. It is installed for everyone and\nasks nothing.",
+          "type": "string",
+          "const": "msi"
+        },
+        {
           "description": "A package for Debian, Ubuntu and their relatives.",
           "type": "string",
           "const": "deb"

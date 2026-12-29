@@ -1479,6 +1479,7 @@ dependencies = [
  "clap_mangen",
  "installwerk-builder",
  "installwerk-core",
+ "msi",
  "serde_json",
  "tempfile",
  "windows-sys 0.101.0",

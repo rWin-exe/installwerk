@@ -86,8 +86,8 @@ installwerk build
 Heraus kommt ein fertiger Installer für jedes System: ein moderner Assistent in Hell und Dunkel, eine
 saubere Deinstallation, Aktualisierung über die alte Version, ein stiller Modus für die Automatisierung
 und ein Textmodus für Server. Aus demselben Projekt entstehen auch ein portables Archiv, ein Disk-Image
-für macOS und Pakete für Debian, Fedora, Arch Linux, Void Linux, Solus, PisiLinux, Gentoo, Slackware, Alpine Linux
-und [FreeBSD](docs/de/freebsd.md).
+für macOS, ein [MSI-Paket](docs/de/msi.md) für Firmen und Pakete für Debian, Fedora, Arch Linux, Void Linux, Solus,
+PisiLinux, Gentoo, Slackware, Alpine Linux und [FreeBSD](docs/de/freebsd.md).
 
 <p align="center">
   <img src="docs/images/wizard-light-de.png" width="49%" alt="Auswahl des Installationsordners, helle Darstellung">

@@ -17,6 +17,7 @@ formats = ["installer", "portable", "dmg", "deb", "rpm", "pacman", "pkg"]
 | `installer` | all | The installer with its wizard: `.exe`, `.zip` with an application for macOS, `.run` |
 | `portable` | all | An archive that only has to be unpacked |
 | `dmg` | macOS | A disk image. An application is dragged into the folder of all applications; if there is more to set up, the image contains the installer |
+| `msi` | Windows | A package with which companies distribute programs to many computers, see [MSI packages](msi.md) |
 | `deb`, `rpm`, `pacman`, `xbps`, `eopkg`, `pisi`, `gpkg`, `slackware`, `apk` | Linux | Packages for the package managers of the distributions, see below |
 | `pkg` | FreeBSD | A package for the package manager of [FreeBSD](freebsd.md) |
 
@@ -25,7 +26,8 @@ Every form can be built on every system. Forms that a system does not have are l
 ### Packages
 
 A package lets the package manager of the system install, upgrade and remove your program. Nobody can be asked anything
-then, so your suggestions apply: the selected components, the ticked options and the default answers.
+then, so your suggestions apply: the selected components, the ticked options and the default answers. The same goes for
+[MSI packages](msi.md) on Windows, which have a page of their own.
 
 | Form | Package for | How people install it |
 |---|---|---|

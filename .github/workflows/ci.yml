@@ -104,7 +104,9 @@ jobs:
           pattern: runtime-*
           path: runtimes
           merge-multiple: true
-      - run: cargo test -p installwerk --test end_to_end --test integration --test msi --test services --test signing
+      - run: >
+          cargo test --no-fail-fast -p installwerk
+          --test end_to_end --test integration --test msi --test services --test signing
         env:
           INSTALLWERK_TEST_ADMIN: 1
       - run: >

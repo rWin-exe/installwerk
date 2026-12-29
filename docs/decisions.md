@@ -138,3 +138,15 @@ everything else it says in which line it is and which setting usually does the s
 
 The price is that somebody has to look at the result. But a project that seems to be complete and is not would only be
 noticed by the people who install it.
+
+## 18. MSI packages describe the project instead of hiding the installer
+
+The easy way to an MSI package is to put the installer inside and to run it. Well-known programs do that. But then
+Windows does not know what belongs to the program. It cannot repair it or undo half an installation, administrators
+cannot see or choose anything, and the program is in the list twice. So the project is translated into the tables of
+Windows, just as it is into the formats of Linux distributions, and nothing of Installwerk is inside.
+
+The price is that everything Installwerk can do exists a second time in the way of Windows, and that a few things are
+not possible: questions, files that are filled in while installing, and software of others. The container, the archive
+and the database are written here, because the tools of Microsoft only run on Windows. That is why other libraries,
+Wine and Windows itself read and install such packages whenever Installwerk changes.

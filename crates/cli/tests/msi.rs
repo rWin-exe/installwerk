@@ -130,8 +130,21 @@ static ALONE: Mutex<()> = Mutex::new(());
 
 struct Workshop {
     dir: tempfile::TempDir,
-    before: Vec<String>,
+    before: BTreeSet<String>,
     _alone: MutexGuard<'static, ()>,
+}
+
+/// If a test fails, the others should not find what it has installed.
+impl Drop for Workshop {
+    fn drop(&mut self) {
+        if std::thread::panicking() {
+            for package in walk(&self.dir.path().join("out")) {
+                if package.extension().is_some_and(|ending| ending == "msi") {
+                    self.msiexec("x", &package, "");
+                }
+            }
+        }
+    }
 }
 
 impl Workshop {
@@ -139,7 +152,7 @@ impl Workshop {
         env::var_os("INSTALLWERK_TEST_ADMIN")?;
         let alone = ALONE.lock().unwrap_or_else(|e| e.into_inner());
         let dir = tempfile::tempdir().unwrap();
-        let workshop = Workshop { dir, before: Vec::new(), _alone: alone };
+        let mut workshop = Workshop { dir, before: BTreeSet::new(), _alone: alone };
         workshop.write("dist/note.cmd", &format!("@>>\"C:\\ProgramData\\{ID}.log\" echo %*\r\n"));
         workshop.write("dist/bin/tool.cmd", "@echo tool\r\n");
         workshop.write("dist/settings.ini", "a=1\r\n");
@@ -150,8 +163,8 @@ impl Workshop {
         fs::copy(icon, workshop.dir.path().join("icon.png")).unwrap();
         let _ = fs::remove_dir_all(PROGRAM);
         let _ = fs::remove_file(diary());
-        let before = state();
-        Some(Workshop { before, ..workshop })
+        workshop.before = state();
+        Some(workshop)
     }
 
     fn write(&self, name: &str, text: &str) {
@@ -197,9 +210,13 @@ impl Workshop {
         let left: Vec<String> = files(folder).into_iter().collect();
         assert_eq!(left, ["settings.ini"], "in {folder}");
         fs::remove_dir_all(folder).unwrap();
+        self.expect_state(&self.before);
+    }
+
+    fn expect_state(&self, expected: &BTreeSet<String>) {
         let state = state();
-        let new: Vec<&String> = state.iter().filter(|line| !self.before.contains(line)).collect();
-        let gone: Vec<&String> = self.before.iter().filter(|line| !state.contains(line)).collect();
+        let new: Vec<&String> = state.difference(expected).collect();
+        let gone: Vec<&String> = expected.difference(&state).collect();
         assert!(new.is_empty() && gone.is_empty(), "new: {new:#?}\ngone: {gone:#?}");
     }
 }
@@ -231,30 +248,45 @@ fn files(folder: &str) -> BTreeSet<String> {
     all
 }
 
-fn registry(key: &str) -> Vec<String> {
+/// All keys and values below a key. Each value follows the name of its key.
+fn registry(key: &str) -> BTreeSet<String> {
     let out = Command::new("reg").args(["query", key, "/s"]).output().unwrap();
+    let mut all = BTreeSet::new();
+    if out.status.success() {
+        all.insert(key.to_owned());
+    }
+    let mut place = "";
     let text = String::from_utf8_lossy(&out.stdout).into_owned();
-    text.lines().map(|line| line.trim_end().to_owned()).filter(|line| !line.is_empty()).collect()
+    for line in text.lines().map(str::trim_end).filter(|line| !line.is_empty()) {
+        if line.starts_with("HKEY_") {
+            place = line;
+            all.insert(line.to_owned());
+        } else {
+            all.insert(format!("{place}{line}"));
+        }
+    }
+    all
 }
 
 const ENVIRONMENT: &str = "HKLM\\SYSTEM\\CurrentControlSet\\Control\\Session Manager\\Environment";
 const LIST: &str = "HKLM\\Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall";
 
 /// Everything that a package could have changed, in lines.
-fn state() -> Vec<String> {
+fn state() -> BTreeSet<String> {
     let keys = [
         ENVIRONMENT,
         LIST,
         "HKLM\\Software\\Installwerk",
+        "HKCU\\Software\\Installwerk",
         "HKLM\\Software\\Installwerk MSI Test",
         "HKLM\\Software\\Classes\\.msitest",
         "HKLM\\Software\\Classes\\msi-test",
         "HKLM\\Software\\Classes\\installwerk-msi-test.msitest",
     ];
-    let mut all: Vec<String> = keys.iter().flat_map(|key| registry(key)).collect();
+    let mut all: BTreeSet<String> = keys.iter().flat_map(|key| registry(key)).collect();
     if is_imitation() {
         // It leaves separators behind when it takes a folder out of the search path.
-        all.iter_mut().for_each(|line| *line = line.replace(";", ""));
+        all = all.into_iter().map(|line| line.replace(";", "")).collect();
     }
     for folder in [
         "C:\\ProgramData\\Microsoft\\Windows\\Start Menu\\Programs",
@@ -267,8 +299,21 @@ fn state() -> Vec<String> {
     all
 }
 
-fn shows(state: &[String], parts: &[&str]) -> bool {
+fn shows(state: &BTreeSet<String>, parts: &[&str]) -> bool {
     state.iter().any(|line| parts.iter().all(|part| line.contains(part)))
+}
+
+/// The versions of this program in the list of all programs. Others may have similar ones.
+fn listed() -> Vec<String> {
+    let all = registry(LIST);
+    let value = |name: &str| {
+        let name = format!("    {name}    REG_SZ    ");
+        let found = all.iter().filter_map(move |line| line.split_once(&name));
+        found.map(|(key, value)| (key.to_owned(), value.to_owned())).collect::<Vec<_>>()
+    };
+    let ours: Vec<String> =
+        value("DisplayName").into_iter().filter(|(_, name)| name == "MSI Test").map(|(key, _)| key).collect();
+    value("DisplayVersion").into_iter().filter(|(key, _)| ours.contains(key)).map(|(_, v)| v).collect()
 }
 
 #[test]
@@ -289,9 +334,7 @@ fn packages_come_and_go() {
     assert_eq!(told(), ["first", &always, "install"]);
     let state = state();
     for parts in [
-        &["DisplayName", "MSI Test"][..],
-        &["DisplayVersion", "1.0.0"],
-        &["Publisher", "Acme"],
+        &["Publisher", "Acme"][..],
         &["InstallLocation", PROGRAM],
         &["MSI_TEST", PROGRAM],
         &["List", "REG_MULTI_SZ", "a[1]\\0#b"],
@@ -301,14 +344,19 @@ fn packages_come_and_go() {
     ] {
         assert!(shows(&state, parts), "{parts:?} is missing in {state:#?}");
     }
-    let path = state.iter().find(|line| line.trim_start().to_lowercase().starts_with("path ")).unwrap();
+    assert_eq!(listed(), ["1.0.0"]);
+    let path = state.iter().find(|line| line.to_lowercase().contains("environment    path ")).unwrap();
     assert!(path.contains("C:\\Program Files\\MSI Test\\bin"), "{path}");
     if !is_imitation() {
         assert!(shows(&state, &["Start Menu", "MSI Test\\MSI Test.lnk"]), "{state:#?}");
         assert!(shows(&state, &["Start Menu", "MSI Test\\MSI Test – Ü.lnk"]), "{state:#?}");
         assert!(shows(&state, &["Public\\Desktop\\MSI Test.lnk"]), "{state:#?}");
-        // Windows shows the packages with their size.
+        // Windows shows the package with its size and its icon, of which it keeps a copy.
         assert!(shows(&state, &["EstimatedSize"]), "{state:#?}");
+        let icons = registry("HKLM\\Software\\Classes\\Installer\\Products");
+        let icon = icons.iter().find(|line| line.contains("ProductIcon") && line.contains("app.ico"));
+        let icon = icon.and_then(|line| line.split("REG_SZ").nth(1)).expect("the icon");
+        assert!(Path::new(icon.trim()).is_file(), "{icon}");
     }
 
     // Windows brings back what is missing, but settings stay as they are.
@@ -334,6 +382,7 @@ fn packages_come_and_go() {
     assert!(code == 1603 || is_imitation(), "{code}");
     assert_eq!(files(PROGRAM).into_iter().collect::<Vec<_>>(), now);
     assert!(told().is_empty());
+    assert_eq!(listed(), ["2.0.0"]);
 
     w.expect(0, "x", &second, "");
     assert_eq!(told(), ["undone"]);
@@ -355,10 +404,8 @@ fn choices_stay_for_the_next_version() {
 
     w.expect(0, "i", &second, "");
     let state = self::state();
-    assert!(
-        shows(&state, &["DisplayVersion", "2.0.0"]) && shows(&state, &["MSI_TEST", folder]),
-        "{state:#?}"
-    );
+    assert_eq!(listed(), ["2.0.0"]);
+    assert!(shows(&state, &["MSI_TEST", folder]), "{state:#?}");
     if !is_imitation() {
         assert_eq!(files(folder).into_iter().collect::<Vec<_>>(), usual);
         assert!(shows(&state, &["C:\\ProgramData\\MSI Test\\more.txt"]), "{state:#?}");
@@ -384,14 +431,15 @@ fn a_failure_undoes_everything() {
     }
     assert_eq!(told_now.last().map(String::as_str), Some("undone"));
     assert!(!Path::new(PROGRAM).exists());
-    assert_eq!(state(), w.before);
+    w.expect_state(&w.before);
 
     // The installed version comes back if the next one cannot be installed.
     w.expect(0, "i", &w.build("0.9", "msi", ""), "");
-    let before = (files(PROGRAM), state());
+    let (files_before, before) = (files(PROGRAM), state());
     told();
     w.expect(1603, "i", &package, "");
-    assert_eq!((files(PROGRAM), state()), before);
+    assert_eq!(files(PROGRAM), files_before);
+    w.expect_state(&before);
     assert!(!told().contains(&"undone".into()));
     w.expect(0, "x", &w.build("0.9", "msi", ""), "");
     told();
@@ -420,7 +468,7 @@ fn packages_replace_the_installer() {
             !shows(&state, &["Common Files\\Installwerk\\installwerk-msi-test\\record.json"]),
             "{state:#?}"
         );
-        assert!(!shows(&state, &["DisplayVersion", "0.9"]) && shows(&state, &["DisplayVersion", "1.0.0"]));
+        assert_eq!(listed(), ["1.0.0"]);
         assert!(!files(PROGRAM).contains("old.txt") && files(PROGRAM).contains("note.cmd"));
     }
     assert_eq!(fs::read_to_string(format!("{PROGRAM}\\settings.ini")).unwrap(), "a=3");
@@ -439,10 +487,13 @@ fn packages_follow_the_rules() {
         return;
     };
     let package = w.build("1.0", "msi", "");
-    let out = Command::new(tool).args(["-nologo", "-v"]).arg(&package).output().unwrap();
+    let out = Command::new(tool).arg("-nologo").arg(&package).output().unwrap();
     let text = String::from_utf8_lossy(&out.stdout);
-    println!("{text}");
-    assert!(out.status.success(), "{text}");
+    // On purpose, all files are replaced (40), and the same version may be installed again (61).
+    let known =
+        |line: &str| line.contains(" : warning ") && (line.contains("ICE40") || line.contains("ICE61"));
+    let remarks: Vec<&str> = text.lines().skip(1).filter(|line| !line.is_empty() && !known(line)).collect();
+    assert!(out.status.success() && remarks.is_empty(), "{text}");
 }
 
 /// Packages that were built on other systems.

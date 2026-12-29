@@ -969,8 +969,8 @@ pub enum Format {
     /// A disk image for macOS. An application is dragged into the folder of all applications; if there is
     /// more to set up, the image contains the installer.
     Dmg,
-    /// A package for Windows Installer, with which companies distribute programs to many computers. It is installed for
-    /// everyone and asks nothing.
+    /// An MSI package, with which companies distribute programs to many computers. It is installed for everyone and
+    /// asks nothing.
     Msi,
     /// A package for Debian, Ubuntu and their relatives.
     Deb,

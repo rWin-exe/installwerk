@@ -537,6 +537,92 @@ fn freebsd_packages_are_complete() {
 }
 
 /// Runs the scripts of every package the way its package manager does it, and looks at what the commands have written.
+/// Everything in a table of an MSI package, with `-` for nothing.
+fn rows(package: &mut msi::Package<fs::File>, table: &str) -> Vec<String> {
+    let text = |value: &msi::Value| match value {
+        msi::Value::Null => "-".into(),
+        msi::Value::Int(number) => number.to_string(),
+        msi::Value::Str(text) => text.clone(),
+        msi::Value::Binary => "data".into(),
+    };
+    let rows = package.select_rows(msi::Select::table(table)).unwrap();
+    rows.map(|row| (0..row.len()).map(|i| text(&row[i])).collect::<Vec<_>>().join("|")).collect()
+}
+
+/// On Windows, other tests install such packages. Here, everybody can see what is inside.
+#[test]
+fn msi_packages_are_complete() {
+    let choices = "\n[shortcuts]\ndesktop = \"suggested\"\nautostart = \"optional\"\n\n\
+        [[components]]\nid = \"extra-things\"\nname = \"Extra\"\nselected = false\n\n\
+        [[files]]\nfrom = \"app/settings.ini\"\nto = \"{data}/Acme\"\ncomponent = \"extra-things\"\n";
+    let project = Project::new(&format!("{SETTINGS}{choices}"));
+    for (target, processor) in [("windows-x64", "x64"), ("windows-arm64", "Arm64")] {
+        let file = project.build(target, "msi");
+        assert_eq!(name_of(&file), format!("Acme-Notes-Setup-2.0.0-beta.1-{target}.msi"));
+        let mut package = msi::open_rw(&file).unwrap();
+        let about = package.summary_info();
+        assert_eq!(
+            (about.arch(), about.subject(), about.author()),
+            (Some(processor), Some("Acme Notes"), Some("Acme"))
+        );
+        let mut has = |table: &str, expected: &[&str]| {
+            let rows = rows(&mut package, table);
+            for line in expected {
+                assert!(rows.iter().any(|row| row.contains(line)), "{line} is missing in {table}: {rows:#?}");
+            }
+            rows
+        };
+        has("Property", &["ProductVersion|2.0.0", "ALLUSERS|1", "Manufacturer|Acme"]);
+        has("Directory", &["INSTALLDIR|ProgramFiles64Folder|", "|Acme Notes"]);
+        let features =
+            ["extra_things|Main|Extra|", "|1000|-|8", "shortcut_desktop|Main|", "shortcut_autostart|Main|"];
+        assert_eq!(has("Feature", &features).len(), 4);
+        let files =
+            has("File", &["|notes|", "|übersicht für alle.txt|4|", "|.hidden|0|", "|settings.ini|4|"]);
+        assert_eq!(files.len(), 5);
+        // The settings are never replaced and never removed.
+        has("Component", &["|INSTALLDIR|400|-|file_settings.ini"]);
+        has("Registry", &["|2|Software\\Classes\\.note|-|acme.notes.note|", "\"[INSTALLDIR]notes\" \"%1\""]);
+        has("Environment", &["|=-*PATH|[~];[APPFOLDER]|", "|=-*ACME|it's [APPFOLDER]|"]);
+        has("ServiceInstall", &["|acme-sync|acme-sync|16|2|32769|", "|has_notes|"]);
+        has(
+            "Shortcut",
+            &["|DesktopFolder|", "|StartupFolder|", "|ProgramMenuFolder|", "|[INSTALLDIR]notes|"],
+        );
+        // Shortcuts are by themselves, as Microsoft recommends.
+        has("Component", &["|INSTALLDIR|260|-|value_shortcuts_Main"]);
+        has("Registry", &["|1|Software\\Installwerk\\Packages\\acme.notes|shortcuts_Main|#1|shortcuts_Main"]);
+        has(
+            "CustomAction",
+            &[
+                "Command1|3106|INSTALLDIR|\"[INSTALLDIR]notes\" --set-up|",
+                "Command1Undo|3170|INSTALLDIR|\"[INSTALLDIR]notes\" --delete-data=false|",
+            ],
+        );
+        assert_eq!(has("Upgrade", &["|0.0.0|2.0.0|", "|2.0.0|2.0.0|", "|2.0.0|-|"]).len(), 3);
+        let steps = has("InstallExecuteSequence", &["RemoveExistingProducts|-|1501", "StartServices|-|5900"]);
+        let mut numbers: Vec<&str> = steps.iter().filter_map(|row| row.rsplit('|').next()).collect();
+        numbers.sort_unstable();
+        numbers.dedup();
+        assert_eq!(numbers.len(), steps.len(), "every step has a place of its own: {steps:#?}");
+        // Every row that another one refers to exists.
+        for (table, column, others) in [
+            ("Component", 2, "Directory"),
+            ("File", 1, "Component"),
+            ("Registry", 5, "Component"),
+            ("FeatureComponents", 0, "Feature"),
+            ("FeatureComponents", 1, "Component"),
+            ("Shortcut", 1, "Directory"),
+        ] {
+            let known: Vec<String> = has(others, &[]);
+            let known: Vec<&str> = known.iter().filter_map(|row| row.split('|').next()).collect();
+            for row in has(table, &[]) {
+                assert!(known.contains(&row.split('|').nth(column).unwrap()), "{table}: {row}");
+            }
+        }
+    }
+}
+
 #[test]
 fn packages_tell_new_installations_from_upgrades() {
     let project = Project::new("");

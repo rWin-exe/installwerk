@@ -17,6 +17,7 @@ formats = ["installer", "portable", "dmg", "deb", "rpm", "pacman", "pkg"]
 | `installer` | alle | Der Installer mit seinem Assistenten: `.exe`, `.zip` mit einer Anwendung für macOS, `.run` |
 | `portable` | alle | Ein Archiv, das nur ausgepackt werden muss |
 | `dmg` | macOS | Ein Disk-Image. Eine Anwendung wird in den Ordner aller Anwendungen gezogen; wenn mehr einzurichten ist, enthält das Image den Installer |
+| `msi` | Windows | Ein Paket, mit dem Firmen Programme auf viele Computer verteilen, siehe [MSI-Pakete](msi.md) |
 | `deb`, `rpm`, `pacman`, `xbps`, `eopkg`, `pisi`, `gpkg`, `slackware`, `apk` | Linux | Pakete für die Paketverwaltungen der Distributionen, siehe unten |
 | `pkg` | FreeBSD | Ein Paket für die Paketverwaltung von [FreeBSD](freebsd.md) |
 
@@ -26,7 +27,7 @@ Jede Form kann auf jedem System gebaut werden. Formen, die ein System nicht kenn
 
 Ein Paket lässt die Paketverwaltung des Systems dein Programm installieren, aktualisieren und entfernen. Dabei kann
 niemand etwas gefragt werden, deshalb gelten deine Vorgaben: die ausgewählten Komponenten, die angehakten Optionen
-und die Standardantworten.
+und die Standardantworten. Dasselbe gilt für [MSI-Pakete](msi.md) unter Windows, die eine eigene Seite haben.
 
 | Form | Paket für | Wie man es installiert |
 |---|---|---|
