@@ -47,6 +47,9 @@ main = "notes"
 from = "dist"
 ```
 
+Wenn du schon ein Skript für Inno Setup oder NSIS hast, macht `installwerk import setup.iss` daraus ein Projekt:
+[Umzug](umzug.md) erklärt, was dich erwartet.
+
 `installwerk check` sucht nach Fehlern, `installwerk build` erstellt den Installer. Editoren, die TOML kennen,
 zeigen Vorschläge und Erklärungen, wenn die erste Zeile der Datei so lautet:
 

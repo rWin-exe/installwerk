@@ -13,6 +13,9 @@ use crate::{
 };
 use installwerk_core::{Text, placeholder};
 
+/// Begins the list of everything that needs attention.
+pub const REMARKS: &str = "# These parts of ";
+
 pub fn write(sketch: &Sketch, source: &str) -> String {
     let mut d = DocumentMut::new();
     about(&mut d, sketch);
@@ -30,20 +33,33 @@ pub fn write(sketch: &Sketch, source: &str) -> String {
     }
     out += &format!("\n{}", d.to_string().trim_start());
     if !sketch.notes.is_empty() {
-        out += &format!("\n# These parts of {source} need your attention:\n#\n");
-        for note in &sketch.notes {
-            out += &format!("# - {}\n", note.to_string().replace(['\n', '\r'], " "));
-        }
+        out += &format!("\n{REMARKS}{source} need your attention:\n#\n");
+        sketch.notes.iter().for_each(|note| comment(&mut out, ["# -", "#  "], &note.to_string()));
     }
     if let Some(command) = old_version(sketch) {
-        out.push_str(
-            "\n# People who already have the program would see it twice in the list of installed programs, because it was\n\
-             # installed by another installer. This command removes the old one first, with everything that it has installed.\n\
-             # Try it before you publish it: settings are lost if they are next to the program.\n#\n",
-        );
+        out.push('\n');
+        let text = "People who already have the program would see it twice in the list of installed programs, because it \
+                    was installed by another installer. This command removes the old one first, with everything that it \
+                    has installed. Try it before you publish it: settings are lost if they are next to the program.";
+        comment(&mut out, ["#", "#"], text);
+        out.push_str("#\n");
         command.trim().lines().for_each(|line| out += &format!("# {line}\n"));
     }
     out
+}
+
+/// Writes a comment that can be read without scrolling. `starts` are the beginnings of the first and of all other lines.
+fn comment(out: &mut String, starts: [&str; 2], text: &str) {
+    const WIDTH: usize = 76;
+    let mut line = starts[0].to_owned();
+    for word in text.split_whitespace() {
+        if line.chars().count() + word.chars().count() >= WIDTH && !starts.contains(&line.as_str()) {
+            *out += &format!("{line}\n");
+            line = starts[1].to_owned();
+        }
+        line += &format!(" {word}");
+    }
+    *out += &format!("{line}\n");
 }
 
 /// Sets one value of an entry such as `files[0]`.

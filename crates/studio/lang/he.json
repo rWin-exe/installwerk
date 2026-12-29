@@ -156,7 +156,7 @@
  "Compression": "דחיסה",
  "Contact": "יצירת קשר",
  "Continue even if the command fails. Otherwise a failure undoes the installation.": "להמשיך גם אם הפקודה נכשלת. אחרת, כישלון מבטל את ההתקנה.",
- "Continue with an installwerk.toml.": "המשך עבודה על קובץ installwerk.toml.",
+ "An installwerk.toml, or a script of Inno Setup or NSIS.": "קובץ installwerk.toml, או סקריפט של Inno Setup או NSIS.",
  "Copyright": "זכויות יוצרים",
  "Copyright notice, for example `© 2026 Example Ltd`.": "הודעת זכויות יוצרים, למשל `© 2026 Example Ltd`.",
  "Create a key": "יצירת מפתח",

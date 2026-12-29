@@ -156,7 +156,7 @@
  "Compression": "压缩",
  "Contact": "联系方式",
  "Continue even if the command fails. Otherwise a failure undoes the installation.": "即使命令失败也继续。否则，一旦失败就会撤消安装。",
- "Continue with an installwerk.toml.": "继续编辑现有的 installwerk.toml。",
+ "An installwerk.toml, or a script of Inno Setup or NSIS.": "installwerk.toml，或 Inno Setup 或 NSIS 脚本。",
  "Copyright": "版权",
  "Copyright notice, for example `© 2026 Example Ltd`.": "版权声明，例如 `© 2026 Example Ltd`。",
  "Create a key": "创建密钥",

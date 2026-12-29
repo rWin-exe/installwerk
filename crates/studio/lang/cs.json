@@ -156,7 +156,7 @@
  "Compression": "Komprese",
  "Contact": "Kontakt",
  "Continue even if the command fails. Otherwise a failure undoes the installation.": "Pokračuje se dál, i když příkaz selže. Jinak se při selhání celá instalace vrátí zpět.",
- "Continue with an installwerk.toml.": "Pracujte dál se souborem installwerk.toml.",
+ "An installwerk.toml, or a script of Inno Setup or NSIS.": "Soubor installwerk.toml, nebo skript pro Inno Setup či NSIS.",
  "Copyright": "Copyright",
  "Copyright notice, for example `© 2026 Example Ltd`.": "Údaj o autorských právech, například `© 2026 Example Ltd`.",
  "Create a key": "Vytvořit klíč",

@@ -96,19 +96,22 @@ Linux, Solus, PisiLinux, Gentoo, Slackware, Alpine Linux and [FreeBSD](docs/free
 
 - **Made for beginners.** Point it at your program folder; mistakes are explained, and most of them are
   fixed with one click.
+- **Easy to move to.** `installwerk import` takes over scripts of Inno Setup and NSIS, and lists what needs your
+  attention.
 - **One project, four systems.** Build everything on the computer you already have.
 - **At home everywhere.** The wizard and the Studio speak 44 languages and choose the one of the computer,
   Arabic, Persian, Hebrew and Urdu from right to left with a mirrored window.
 - **Up to the finished download.** Signatures with any certificate, descriptions for package managers, and
   updates that installed programs load themselves, all with nothing but ordinary web space.
 - **Leaves no mess.** Every change is recorded before it is made. A cancelled installation is rolled
-  back completely, and uninstalling removes exactly what was installed.
+  back completely, and uninstalling removes exactly what was installed. `installwerk test` proves it for your installer.
 - **Small.** One self-contained program; nothing has to be installed on the target computer first.
 - **Free.** MIT licence, no paid tiers, no locked features.
 
 ## Documents
 
 - [Your first installer](docs/guide.md) – step by step
+- [Moving from Inno Setup or NSIS](docs/moving.md) – turn an existing script into a project
 - [Recipes](docs/recipes.md) – how to do common things, ready to be copied
 - [Project file reference](docs/reference.md) – every setting
 - [Publishing](docs/publishing.md) – forms, signatures, package managers and updates

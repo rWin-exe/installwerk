@@ -156,7 +156,7 @@
  "Compression": "Stiskanje",
  "Contact": "Stik",
  "Continue even if the command fails. Otherwise a failure undoes the installation.": "Nadaljuje, tudi če ukaz spodleti. Sicer napaka razveljavi namestitev.",
- "Continue with an installwerk.toml.": "Nadaljujte delo z datoteko installwerk.toml.",
+ "An installwerk.toml, or a script of Inno Setup or NSIS.": "Datoteka installwerk.toml ali skript za Inno Setup ali NSIS.",
  "Copyright": "Avtorske pravice",
  "Copyright notice, for example `© 2026 Example Ltd`.": "Obvestilo o avtorskih pravicah, na primer `© 2026 Example Ltd`.",
  "Create a key": "Ustvari ključ",

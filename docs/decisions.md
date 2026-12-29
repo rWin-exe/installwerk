@@ -128,3 +128,13 @@ little darker or lighter. The price is that a button does not always have exactl
 
 What others see next to a control also belongs to its description for screen readers, and they say by themselves what
 changes. Tests operate wizard and Studio through this information alone.
+
+## 17. Scripts of others are read, but not run
+
+Scripts for Inno Setup and NSIS contain code, and code can do anything. Running it to see what happens would mean to
+imitate both programs, and the result would only be right for a single computer. So the import reads what is written
+there, follows the conditions that have the same answer on every computer, and takes over what has a counterpart. For
+everything else it says in which line it is and which setting usually does the same.
+
+The price is that somebody has to look at the result. But a project that seems to be complete and is not would only be
+noticed by the people who install it.

@@ -122,6 +122,32 @@ fn from_a_program_folder_to_a_project() {
     assert!(!desk.person.sees("not saved"));
 }
 
+/// The text shows what is left to do, because only the author knows that.
+#[test]
+fn scripts_of_other_installers_become_projects() {
+    let script = "[Setup]\nAppName=Acme Notes\nAppVersion=1.0\nPrivilegesRequired=lowest\n\
+                  [Files]\nSource: dist\\*; DestDir: {app}\n\
+                  [Code]\nprocedure InitializeWizard;\nbegin\nend;\n";
+    let mut desk = Desk::new(None);
+    let folder = desk.folder();
+    fs::write(folder.join("setup.iss"), script).unwrap();
+    desk.person.view.picker.answer(Wish::Open, folder.join("setup.iss"));
+    desk.think();
+    assert!(desk.person.sees("not saved") && desk.person.sees("Project file as text"));
+    let text = desk.text();
+    assert!(text.contains("name = \"Acme Notes\"") && text.contains("from = \"dist/*\""), "{text}");
+    assert!(text.contains("What InitializeWizard does may be possible with [[pages]]."), "{text}");
+    assert!(!folder.join("installwerk.toml").exists(), "nothing is written without asking");
+    desk.command(Key::S);
+    assert_eq!(fs::read_to_string(folder.join("installwerk.toml")).unwrap(), text);
+
+    // The second time, the work of the first time is not lost.
+    desk.person.view.picker.answer(Wish::Open, folder.join("setup.iss"));
+    desk.think();
+    assert!(desk.person.sees("This folder already has a project."));
+    assert_eq!(desk.text(), text);
+}
+
 /// Nobody should need a mouse to tidy up the start page.
 #[test]
 fn projects_can_be_removed_from_the_start_page() {

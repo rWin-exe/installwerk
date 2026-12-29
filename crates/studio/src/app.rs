@@ -8,7 +8,7 @@ use crate::{
     preferences::{Look, Preferences},
     start::{self, Choice},
 };
-use installwerk_builder::load::FILE_NAME;
+use installwerk_builder::{import::import, load::FILE_NAME};
 use installwerk_ui::{
     dialogs::Pick,
     egui::{
@@ -23,6 +23,7 @@ use installwerk_ui::{
     widgets::{self, Field, Kind, rich},
 };
 use std::{
+    collections::BTreeMap,
     path::{Path, PathBuf},
     sync::Arc,
     time::{Duration, Instant},
@@ -106,6 +107,9 @@ impl Studio {
     fn open(&mut self, ctx: &Context, path: &Path) {
         let file = if path.is_dir() { path.join(FILE_NAME) } else { path.to_owned() };
         let file = std::path::absolute(&file).unwrap_or(file);
+        if is_script(&file) {
+            return self.take_over(ctx, &file);
+        }
         match Document::open(&file) {
             Ok(document) => {
                 self.editor = Some(Box::new(Editor::new(ctx, document)));
@@ -117,6 +121,34 @@ impl Studio {
                     fill(t("{0} cannot be opened: {1}"), &[&file.display().to_string(), &lang::failure(&e)]),
                     true,
                 );
+            }
+        }
+    }
+
+    /// Turns the script of another installer into a project. Like a new one, it is only written when somebody saves it.
+    fn take_over(&mut self, ctx: &Context, script: &Path) {
+        let file = script.with_file_name(FILE_NAME);
+        if file.is_file() {
+            self.open(ctx, &file);
+            return self.tell(t("This folder already has a project.").to_owned(), false);
+        }
+        match import(script, &BTreeMap::new()) {
+            Ok(imported) => {
+                let remarks = imported.remarks();
+                let document = Document::new(&file, imported.text, String::new());
+                let mut editor = Editor::new(ctx, document);
+                // What needs attention can only be read in the text.
+                if let Some(line) = remarks {
+                    editor.show_line(line);
+                }
+                self.editor = Some(Box::new(editor));
+            }
+            Err(e) => {
+                let text = fill(
+                    t("{0} cannot be opened: {1}"),
+                    &[&script.display().to_string(), &lang::failure(&e)],
+                );
+                self.tell(text, true);
             }
         }
     }
@@ -207,7 +239,7 @@ impl Studio {
     }
 
     fn ask_open(&mut self, ctx: &Context) {
-        self.picker.ask(Wish::Open, Pick::File(&["toml"]), &self.usual_folder(), ctx);
+        self.picker.ask(Wish::Open, Pick::File(&["toml", "iss", "nsi"]), &self.usual_folder(), ctx);
     }
 
     fn answers(&mut self, ctx: &Context) {
@@ -225,7 +257,7 @@ impl Studio {
         let dropped: Vec<PathBuf> =
             ctx.input(|i| i.raw.dropped_files.iter().map(|f| f.path().to_owned()).collect());
         let Some(first) = dropped.first() else { return };
-        let is_project = first.extension().is_some_and(|e| e == "toml");
+        let is_project = is_script(first) || first.extension().is_some_and(|e| e == "toml");
         match &mut self.editor {
             _ if is_project => self.leave(ctx, After::Open(first.clone())),
             Some(editor) => editor.add_files(&dropped.iter().map(PathBuf::as_path).collect::<Vec<_>>()),
@@ -468,4 +500,10 @@ impl View for Studio {
 fn home() -> Option<PathBuf> {
     let name = if cfg!(windows) { "USERPROFILE" } else { "HOME" };
     std::env::var_os(name).map(PathBuf::from).filter(|p| p.is_dir())
+}
+
+/// Whether this is a script of Inno Setup or NSIS.
+fn is_script(file: &Path) -> bool {
+    file.extension()
+        .is_some_and(|ending| ending.eq_ignore_ascii_case("iss") || ending.eq_ignore_ascii_case("nsi"))
 }

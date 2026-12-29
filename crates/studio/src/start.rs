@@ -70,7 +70,14 @@ pub fn show(ui: &mut Ui, preferences: &Preferences, logo: Option<&Picture>) -> O
         if new.clicked() {
             choice = Some(Choice::New);
         }
-        if card(ui, None, Icon::Folder, t("Open project"), t("Continue with an installwerk.toml.")).clicked()
+        if card(
+            ui,
+            None,
+            Icon::Folder,
+            t("Open project"),
+            t("An installwerk.toml, or a script of Inno Setup or NSIS."),
+        )
+        .clicked()
         {
             choice = Some(Choice::Open);
         }

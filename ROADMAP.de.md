@@ -21,6 +21,7 @@ gilt erst als fertig, wenn alles unter „Fertig, wenn“ auf echten Systemen ge
 | 9 | Signaturen und Updates | fertig |
 | 10 | Version 1.0 | fertig |
 | 11 | FreeBSD und weitere Paketverwaltungen | fertig |
+| 12 | Probelauf und Umzug | fertig |
 
 ## Ziel
 
@@ -145,3 +146,10 @@ Linux ohne Systemwerkzeuge. Auch Installwerk selbst gibt es in allen diesen Form
 **Fertig, wenn** jede Paketverwaltung beim Aktualisieren und Entfernen die Einstellungen der Benutzer behält
 und ein Installer, der auf einem anderen System gebaut wurde, unter FreeBSD sauber installiert und
 deinstalliert.
+
+### 12 · Probelauf und Umzug
+`installwerk test` installiert, repariert, aktualisiert und entfernt einen fertigen Installer und sagt, was
+übrig bleibt. `installwerk import` macht aus Skripten von Inno Setup und NSIS Projekte und listet auf, was noch zu tun
+ist. Ein Befehl entfernt zuerst das Programm des alten Installers.
+**Fertig, wenn** der Probelauf auf allen Systemen zurückgelassene Dateien und Einstellungen findet und Skripte bekannter
+Programme zu Projekten werden, die man ohne das Skript versteht.

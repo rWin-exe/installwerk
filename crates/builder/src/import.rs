@@ -35,6 +35,13 @@ pub struct Imported {
     pub notes: Vec<Note>,
 }
 
+impl Imported {
+    /// The line of the text, counted from one, in which the list of everything that needs attention begins.
+    pub fn remarks(&self) -> Option<usize> {
+        Some(self.text.lines().position(|line| line.starts_with(writer::REMARKS))? + 1)
+    }
+}
+
 /// Something that could not be taken over, or not completely.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Note {

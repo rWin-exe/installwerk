@@ -156,7 +156,7 @@
  "Compression": "Komprimering",
  "Contact": "Kontakt",
  "Continue even if the command fails. Otherwise a failure undoes the installation.": "Fortsätter även om kommandot misslyckas. Annars ångras installationen vid ett fel.",
- "Continue with an installwerk.toml.": "Fortsätt med en installwerk.toml.",
+ "An installwerk.toml, or a script of Inno Setup or NSIS.": "En installwerk.toml, eller ett skript från Inno Setup eller NSIS.",
  "Copyright": "Copyright",
  "Copyright notice, for example `© 2026 Example Ltd`.": "Copyrightmeddelande, till exempel `© 2026 Example Ltd`.",
  "Create a key": "Skapa nyckel",

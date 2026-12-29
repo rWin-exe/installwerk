@@ -131,3 +131,13 @@ genau die Farbe der Firma.
 
 Was andere neben einem Bedienelement sehen, gehört auch zu seiner Beschreibung für Screenreader, und sie sagen von
 selbst, was sich ändert. Tests bedienen Assistent und Studio allein über diese Angaben.
+
+## 17. Skripte anderer werden gelesen, aber nicht ausgeführt
+
+Skripte für Inno Setup und NSIS enthalten Code, und Code kann alles Mögliche tun. Ihn auszuführen und zu schauen, was
+passiert, hieße beide Programme nachzuahmen, und das Ergebnis würde nur für einen einzigen Computer stimmen. Deshalb liest
+der Umzug, was dort steht, folgt den Bedingungen, die auf jedem Computer dieselbe Antwort haben, und übernimmt, was ein
+Gegenstück hat. Bei allem anderen sagt er, in welcher Zeile es steht und welche Einstellung meist dasselbe leistet.
+
+Der Preis dafür: Jemand muss sich das Ergebnis ansehen. Aber ein Projekt, das vollständig aussieht und es nicht ist, würde
+erst denen auffallen, die es installieren.

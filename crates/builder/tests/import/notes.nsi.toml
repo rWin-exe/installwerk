@@ -118,20 +118,33 @@ targets = ["windows-x64"]
 
 # These parts of notes.nsi need your attention:
 #
-# - The pictures of the wizard have another shape here. Save one as PNG and enter it as design.banner.
-# - Line 29: Pages with questions of your own are described in [[pages]]: AskForName
-# - Line 64: Only applies if "IfFileExists $INSTDIR\old.ini" allows it. Installwerk cannot check that and always installs it: extra/convert.txt
-# - Line 70: Installwerk cannot write this kind of value: HKLM\Software\Acme\Notes\Stamp
-# - Line 83: This software is loaded from its publisher if it is missing, and is no longer a part of your installer: vcredist
-# - Line 84: Another installer runs. Describe it in [[software]] with from and found, so that it only runs if something is missing: "$PLUGINSDIR\driver.exe" /S
-# - Line 88: Left out, because Installwerk waits until a command has finished: "$INSTDIR\Tray.exe"
-# - Line 105: Links to web pages are not made. A file that ends in .url can be one of the [[files]]: https://acme.example/
-# - Line 114: What the function .onInit does may be possible with [requirements] and [[software]].
-# - Line 140: When uninstalling, Installwerk only deletes what it has installed. More is possible with the undo of a command: $APPDATA\Acme
+# - The pictures of the wizard have another shape here. Save one as PNG and
+#   enter it as design.banner.
+# - Line 29: Pages with questions of your own are described in [[pages]]:
+#   AskForName
+# - Line 64: Only applies if "IfFileExists $INSTDIR\old.ini" allows it.
+#   Installwerk cannot check that and always installs it: extra/convert.txt
+# - Line 70: Installwerk cannot write this kind of value:
+#   HKLM\Software\Acme\Notes\Stamp
+# - Line 83: This software is loaded from its publisher if it is missing,
+#   and is no longer a part of your installer: vcredist
+# - Line 84: Another installer runs. Describe it in [[software]] with from
+#   and found, so that it only runs if something is missing:
+#   "$PLUGINSDIR\driver.exe" /S
+# - Line 88: Left out, because Installwerk waits until a command has
+#   finished: "$INSTDIR\Tray.exe"
+# - Line 105: Links to web pages are not made. A file that ends in .url can
+#   be one of the [[files]]: https://acme.example/
+# - Line 114: What the function .onInit does may be possible with
+#   [requirements] and [[software]].
+# - Line 140: When uninstalling, Installwerk only deletes what it has
+#   installed. More is possible with the undo of a command: $APPDATA\Acme
 
-# People who already have the program would see it twice in the list of installed programs, because it was
-# installed by another installer. This command removes the old one first, with everything that it has installed.
-# Try it before you publish it: settings are lost if they are next to the program.
+# People who already have the program would see it twice in the list of
+# installed programs, because it was installed by another installer. This
+# command removes the old one first, with everything that it has installed.
+# Try it before you publish it: settings are lost if they are next to the
+# program.
 #
 # [[commands]]
 # run = "powershell"

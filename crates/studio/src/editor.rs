@@ -118,6 +118,12 @@ impl Editor {
         self.as_text = false;
     }
 
+    /// Shows the project as text, beginning with this line.
+    pub fn show_line(&mut self, line: usize) {
+        self.as_text = true;
+        self.text.jump = Some(line);
+    }
+
     /// Adds files or folders that were chosen or dropped onto the window.
     pub fn add_files(&mut self, paths: &[&Path]) {
         let folder = self.document.folder().to_owned();

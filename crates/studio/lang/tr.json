@@ -156,7 +156,7 @@
  "Compression": "Sıkıştırma",
  "Contact": "İletişim",
  "Continue even if the command fails. Otherwise a failure undoes the installation.": "Komut başarısız olsa bile devam edilir. Aksi halde hata durumunda kurulum geri alınır.",
- "Continue with an installwerk.toml.": "Bir installwerk.toml dosyasıyla devam edin.",
+ "An installwerk.toml, or a script of Inno Setup or NSIS.": "Bir installwerk.toml dosyası ya da bir Inno Setup veya NSIS betiği.",
  "Copyright": "Telif hakkı",
  "Copyright notice, for example `© 2026 Example Ltd`.": "Telif hakkı bildirimi, örneğin `© 2026 Example Ltd`.",
  "Create a key": "Anahtar oluştur",

@@ -156,7 +156,7 @@
  "Compression": "Nén",
  "Contact": "Liên hệ",
  "Continue even if the command fails. Otherwise a failure undoes the installation.": "Vẫn tiếp tục kể cả khi lệnh thất bại. Nếu không, lỗi sẽ khiến quá trình cài đặt bị hoàn tác.",
- "Continue with an installwerk.toml.": "Làm tiếp với một tệp installwerk.toml.",
+ "An installwerk.toml, or a script of Inno Setup or NSIS.": "Một tệp installwerk.toml, hoặc một tập lệnh của Inno Setup hay NSIS.",
  "Copyright": "Bản quyền",
  "Copyright notice, for example `© 2026 Example Ltd`.": "Thông báo bản quyền, ví dụ `© 2026 Example Ltd`.",
  "Create a key": "Tạo khóa",
