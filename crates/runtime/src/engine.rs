@@ -342,7 +342,7 @@ impl Installer<'_> {
     fn create_folders(&self, plan: &Plan, choices: &Choices) -> Result<()> {
         for folder in &plan.folders {
             let programs = choices.scope == Scope::Machine && choices.folder.starts_with(folder);
-            match crate::sys::create_folder(folder, programs) {
+            match create_folder(folder, programs) {
                 // Another installer needs the same folder and was faster. Programs for everyone are different: only a
                 // folder of our own is safe from others.
                 Err(e) if e.kind() == ErrorKind::AlreadyExists && !programs && folder.is_dir() => {}
@@ -486,6 +486,19 @@ fn commands(
 fn undos(setting: &Setting, wanted: impl Fn(&Command) -> bool) -> Result<Vec<Run>> {
     let mine = setting.manifest.commands.iter().filter(|c| wanted(c));
     mine.filter_map(|c| c.undo.as_ref()).map(|undo| setting.run(undo)).collect()
+}
+
+/// Creates a folder. Whoever uninstalls something at the same moment may have deleted the empty one around it.
+fn create_folder(folder: &Path, programs: bool) -> std::io::Result<()> {
+    let result = crate::sys::create_folder(folder, programs);
+    match folder.parent() {
+        Some(parent) if result.is_err() && !parent.exists() => {
+            // If this fails as well, the second attempt explains why.
+            let _ = create_folder(parent, programs);
+            crate::sys::create_folder(folder, programs)
+        }
+        _ => result,
+    }
 }
 
 /// Deletes folders that are empty. Those with files of the user stay. On Windows, a command that has just ended can hold

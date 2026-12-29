@@ -5,6 +5,10 @@ mod common;
 use common::Test;
 use std::fs;
 
+/// On Windows, all installations share the same places, and a trial would notice another one.
+#[cfg(windows)]
+static ALONE: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
 const SCRIPT: &str = "\
 [Setup]
 AppId=ID
@@ -142,6 +146,7 @@ SectionEnd
 #[cfg(windows)]
 #[test]
 fn programs_move_with_everything_they_need() {
+    let _alone = ALONE.lock().unwrap_or_else(|e| e.into_inner());
     for (name, text) in PROGRAMS {
         let mut t = Test::new(&format!("import-{}", &name[6..]));
         for (file, text) in
@@ -177,6 +182,7 @@ fn programs_move_with_everything_they_need() {
 fn the_suggested_command_removes_the_old_program() {
     use std::process::Command;
 
+    let _alone = ALONE.lock().unwrap_or_else(|e| e.into_inner());
     let run = |program: &str, args: &[&str]| Command::new(program).args(args).output().unwrap().status.code();
     // Imitations of Windows have no working PowerShell.
     if run("powershell", &["-NoProfile", "-Command", "exit 7"]) != Some(7) {

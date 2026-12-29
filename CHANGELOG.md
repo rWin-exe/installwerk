@@ -38,6 +38,8 @@ All notable changes are listed here. The project follows [Semantic Versioning](h
 - Commands and variables for a single user are found in every shell. Before, the first upgrade removed them again, and
   bash and zsh did not see them if they had files of their own. What several programs share stays until the last one is
   uninstalled.
+- An installation goes on if another program is uninstalled at the same moment and takes the empty folder around both with
+  it. An empty program folder no longer stays on Windows if a command has just run in it.
 - Installers no longer wait for programs that a command leaves running in the background. They give up a download that
   has fallen silent, and start services again that were running before an upgrade.
 - A search for updates without a connection is repeated soon. Before, it counted as the one of the day. Linux computers

@@ -264,6 +264,28 @@ fn others_may_create_the_same_folder_first() {
     assert_eq!(f.snapshot(), BTreeMap::new());
 }
 
+/// Another uninstaller that deletes the folders around this program, because they are empty.
+struct Tidy(PathBuf);
+
+impl Observer for Tidy {
+    fn stage(&self, stage: Stage) {
+        if stage == Stage::Files {
+            fs::remove_dir_all(&self.0).unwrap();
+        }
+    }
+}
+
+#[test]
+fn others_may_delete_the_empty_folder_around_it() {
+    let f = Fixture::new("tidy");
+    fs::create_dir_all(f.dir.path().join("place/of")).unwrap();
+    f.install(&f.package("1.0", ONE), &Tidy(f.dir.path().join("place"))).unwrap();
+    assert_eq!(f.read("notes"), "program 1");
+    f.uninstall(true);
+    // It was there before, so it stays.
+    assert_eq!(f.snapshot().keys().collect::<Vec<_>>(), ["app", "app/of"]);
+}
+
 #[test]
 fn foreign_files_and_settings_survive() {
     let f = Fixture::new("foreign");
