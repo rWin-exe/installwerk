@@ -35,6 +35,10 @@ unicode-normalization = "0.1"
 walkdir = "3"
 
 [dev-dependencies]
+# MSI packages are written here, so others have to read them.
+cab = "0.6"
+cfb = "0.16"
+msi = "0.11"
 tempfile.workspace = true
 
 [lints]

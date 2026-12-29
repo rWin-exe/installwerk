@@ -49,6 +49,59 @@ pub fn brand(program: &[u8], app: &App, icon: Option<&RgbaImage>) -> Result<Vec<
     add_section(program, &resources)
 }
 
+/// The same icon as a file (`.ico`).
+pub fn icon(icon: &RgbaImage) -> Result<Vec<u8>> {
+    let images = SIZES.into_iter().map(|size| icon_image(icon, size)).collect::<Result<Vec<_>>>()?;
+    let mut out = vec![0, 0, 1, 0, SIZES.len() as u8, 0];
+    let mut position = 6 + 16 * SIZES.len();
+    for (size, image) in SIZES.into_iter().zip(&images) {
+        out.extend([size as u8, size as u8, 0, 0, 1, 0, 32, 0]);
+        out.extend((image.len() as u32).to_le_bytes());
+        out.extend((position as u32).to_le_bytes());
+        position += image.len();
+    }
+    images.into_iter().for_each(|image| out.extend(image));
+    Ok(out)
+}
+
+/// The version of a program or library with four numbers, and its language, as Windows itself reads them.
+pub fn file_version(program: &[u8]) -> Option<(String, u16)> {
+    let short = |at: usize| Some(u16::from_le_bytes(program.get(at..at + 2)?.try_into().ok()?));
+    let long = |at: usize| Some(u32::from_le_bytes(program.get(at..at + 4)?.try_into().ok()?));
+    let pe = long(60).filter(|_| program.starts_with(b"MZ"))? as usize;
+    program.get(pe..)?.starts_with(b"PE\0\0").then_some(())?;
+    let optional = pe + 24;
+    let table = optional + usize::from(short(pe + 20)?);
+    let place = |address: u32| {
+        (0..usize::from(short(pe + 6)?)).map(|i| table + i * 40).find_map(|at| {
+            let (start, size) = (long(at + 12)?, long(at + 8)?.max(long(at + 16)?));
+            let inside = address.checked_sub(start).filter(|offset| *offset < size)?;
+            Some((long(at + 20)? + inside) as usize)
+        })
+    };
+    let directories = optional + if short(optional)? == 0x20b { 112 } else { 96 };
+    let root = place(long(directories + 2 * 8)?)?;
+    // Three levels: the kind, the number and the language. Of the last two, the first one is enough.
+    let find = |folder: usize, kind: Option<u32>| {
+        let count = usize::from(short(folder + 12)?) + usize::from(short(folder + 14)?);
+        let mut entries = (0..count).map(|i| folder + 16 + i * 8);
+        let entry = entries.find(|at| kind.is_none_or(|kind| long(*at) == Some(kind)))?;
+        Some(root + (long(entry + 4)? & 0x7fff_ffff) as usize)
+    };
+    let leaf = find(find(find(root, Some(VERSION))?, None)?, None)?;
+    let (start, size) = (place(long(leaf)?)?, long(leaf + 4)? as usize);
+    let details = program.get(start..start.checked_add(size)?)?;
+    // Behind the heading `VS_VERSION_INFO`
+    let fixed = start + 40;
+    (long(fixed)? == 0xfeef_04bd).then_some(())?;
+    let version = [fixed + 10, fixed + 8, fixed + 14, fixed + 12].map(short);
+    let version = version.into_iter().collect::<Option<Vec<_>>>()?;
+    let key: Vec<u8> = "Translation\0".encode_utf16().flat_map(u16::to_le_bytes).collect();
+    let language = details.windows(key.len()).position(|w| w == key);
+    let language = language.and_then(|at| short(start + (at + key.len()).next_multiple_of(4)));
+    Some((version.iter().map(u16::to_string).collect::<Vec<_>>().join("."), language.unwrap_or(0)))
+}
+
 /// Small sizes as bitmap, which every part of Windows can read, the large one as PNG.
 fn icon_image(icon: &RgbaImage, size: u32) -> Result<Vec<u8>> {
     let image = resize(icon, size, size, FilterType::Lanczos3);

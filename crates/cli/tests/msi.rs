@@ -1,0 +1,473 @@
+//! Lets Windows Installer install, repair, upgrade and remove packages. That changes the whole computer and needs
+//! administrator rights, so it only runs when `INSTALLWERK_TEST_ADMIN` is set, as in continuous integration.
+#![cfg(windows)]
+
+mod common;
+
+use common::is_imitation;
+use std::{
+    collections::BTreeSet,
+    env, fs,
+    os::windows::process::CommandExt,
+    path::{Path, PathBuf},
+    process::Command,
+    sync::{Mutex, MutexGuard},
+};
+
+const ID: &str = "installwerk-msi-test";
+const PROGRAM: &str = "C:\\Program Files\\MSI Test";
+
+const PROJECT: &str = r##"
+[app]
+id = "installwerk-msi-test"
+name = "MSI Test"
+version = "VERSION"
+publisher = "Acme"
+description = "Tests – with an umlaut: ü"
+main = "note.cmd"
+icon = "icon.png"
+
+[install]
+scope = "machine"
+
+[[files]]
+from = "dist"
+exclude = ["*.ini", "docs", "more"]
+
+[[files]]
+from = "dist/settings.ini"
+keep = true
+
+[[files]]
+from = "dist/filled.ini"
+fill = true
+
+[[files]]
+from = "dist/docs"
+to = "{app}/docs"
+component = "docs"
+
+[[files]]
+from = "dist/more"
+to = "{data}/MSI Test"
+component = "more"
+
+[[components]]
+id = "docs"
+name = "Manual"
+
+[[components]]
+id = "more"
+name = "More"
+selected = false
+
+[[pages]]
+title = "Server"
+[[pages.fields]]
+id = "port"
+label = "Port"
+type = "number"
+default = 8080
+
+[shortcuts]
+desktop = "suggested"
+
+[[shortcuts.extra]]
+name = "MSI Test – Ü"
+target = "note.cmd"
+args = ["{app}", "a b"]
+
+[[file_types]]
+extension = "msitest"
+name = "MSI test"
+
+[[links]]
+scheme = "msi-test"
+
+[environment]
+commands = ["bin/tool.cmd"]
+variables = { MSI_TEST = "{app}" }
+
+[[registry]]
+key = "Software/Installwerk MSI Test"
+name = "List"
+value = ["a[1]", "#b"]
+
+[[registry]]
+key = "Software/Installwerk MSI Test"
+name = "Number"
+value = 7
+
+[[commands]]
+run = "note.cmd"
+args = ["always", "{app}", "{data}", "x y", "{answer:port}"]
+undo = { run = "note.cmd", args = ["undone"] }
+
+[[commands]]
+run = "note.cmd"
+args = ["install"]
+on = "install"
+
+[[commands]]
+run = "note.cmd"
+args = ["upgrade"]
+on = "upgrade"
+
+[[commands]]
+run = "cmd"
+args = ["/c", "echo first>>C:\\ProgramData\\installwerk-msi-test.log"]
+moment = "before"
+
+[requirements]
+windows = "10"
+
+[build]
+targets = ["windows-x64"]
+"##;
+
+/// All packages have the same number, so only one of them can be there.
+static ALONE: Mutex<()> = Mutex::new(());
+
+struct Workshop {
+    dir: tempfile::TempDir,
+    before: Vec<String>,
+    _alone: MutexGuard<'static, ()>,
+}
+
+impl Workshop {
+    fn new() -> Option<Workshop> {
+        env::var_os("INSTALLWERK_TEST_ADMIN")?;
+        let alone = ALONE.lock().unwrap_or_else(|e| e.into_inner());
+        let dir = tempfile::tempdir().unwrap();
+        let workshop = Workshop { dir, before: Vec::new(), _alone: alone };
+        workshop.write("dist/note.cmd", &format!("@>>\"C:\\ProgramData\\{ID}.log\" echo %*\r\n"));
+        workshop.write("dist/bin/tool.cmd", "@echo tool\r\n");
+        workshop.write("dist/settings.ini", "a=1\r\n");
+        workshop.write("dist/filled.ini", "port={answer:port}\r\n");
+        workshop.write("dist/docs/The manual.txt", "read me");
+        workshop.write("dist/more/more.txt", "more");
+        let icon = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples/notes/assets/icon.png");
+        fs::copy(icon, workshop.dir.path().join("icon.png")).unwrap();
+        let _ = fs::remove_dir_all(PROGRAM);
+        let _ = fs::remove_file(diary());
+        let before = state();
+        Some(Workshop { before, ..workshop })
+    }
+
+    fn write(&self, name: &str, text: &str) {
+        let path = self.dir.path().join(name);
+        fs::create_dir_all(path.parent().unwrap()).unwrap();
+        fs::write(path, text).unwrap();
+    }
+
+    fn build(&self, version: &str, format: &str, more: &str) -> PathBuf {
+        self.write("installwerk.toml", &format!("{}\n{more}", PROJECT.replace("VERSION", version)));
+        let mut command = Command::new(env!("CARGO_BIN_EXE_installwerk"));
+        command.args(["build", "--fast", "--format", format]).current_dir(self.dir.path());
+        let out = command.output().unwrap();
+        assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+        let mut files = fs::read_dir(self.dir.path().join("out")).unwrap().map(|e| e.unwrap().path());
+        let ending = if format == "msi" { ".msi" } else { ".exe" };
+        files.find(|p| p.to_string_lossy().contains(&format!("-{version}-windows-x64{ending}"))).unwrap()
+    }
+
+    /// `what` is a letter such as `i`. More arguments are passed on as they are.
+    fn msiexec(&self, what: &str, package: &Path, more: &str) -> i32 {
+        let log = self.dir.path().join("msi.log");
+        let _ = fs::remove_file(&log);
+        let mut command = Command::new("msiexec");
+        command.raw_arg(format!("/{what} \"{}\" /qn /l*v \"{}\" {more}", package.display(), log.display()));
+        let code = command.status().unwrap().code().unwrap();
+        println!("msiexec /{what} {} {more}: {code}", package.file_name().unwrap().to_string_lossy());
+        code
+    }
+
+    /// Fails with the important parts of the log if the result is another one.
+    fn expect(&self, code: i32, what: &str, package: &Path, more: &str) {
+        let found = self.msiexec(what, package, more);
+        if found == code {
+            return;
+        }
+        println!("{}", common::log_of_windows_installer(&self.dir.path().join("msi.log")));
+        panic!("msiexec /{what}: {found} instead of {code}");
+    }
+
+    /// Nothing is left but the settings, which belong to the user.
+    fn expect_clean(&self, folder: &str) {
+        let left: Vec<String> = files(folder).into_iter().collect();
+        assert_eq!(left, ["settings.ini"], "in {folder}");
+        fs::remove_dir_all(folder).unwrap();
+        let state = state();
+        let new: Vec<&String> = state.iter().filter(|line| !self.before.contains(line)).collect();
+        let gone: Vec<&String> = self.before.iter().filter(|line| !state.contains(line)).collect();
+        assert!(new.is_empty() && gone.is_empty(), "new: {new:#?}\ngone: {gone:#?}");
+    }
+}
+
+fn diary() -> PathBuf {
+    Path::new("C:\\ProgramData").join(format!("{ID}.log"))
+}
+
+/// What the commands have written since the last time.
+fn told() -> Vec<String> {
+    let text = fs::read_to_string(diary()).unwrap_or_default();
+    let _ = fs::remove_file(diary());
+    text.lines().map(|line| line.trim().to_owned()).collect()
+}
+
+/// All files in a folder with their paths.
+fn files(folder: &str) -> BTreeSet<String> {
+    let mut all = BTreeSet::new();
+    let mut folders = vec![PathBuf::from(folder)];
+    while let Some(next) = folders.pop() {
+        for entry in fs::read_dir(next).into_iter().flatten().flatten() {
+            if entry.file_type().unwrap().is_dir() {
+                folders.push(entry.path());
+            } else {
+                all.insert(entry.path().strip_prefix(folder).unwrap().to_string_lossy().into_owned());
+            }
+        }
+    }
+    all
+}
+
+fn registry(key: &str) -> Vec<String> {
+    let out = Command::new("reg").args(["query", key, "/s"]).output().unwrap();
+    let text = String::from_utf8_lossy(&out.stdout).into_owned();
+    text.lines().map(|line| line.trim_end().to_owned()).filter(|line| !line.is_empty()).collect()
+}
+
+const ENVIRONMENT: &str = "HKLM\\SYSTEM\\CurrentControlSet\\Control\\Session Manager\\Environment";
+const LIST: &str = "HKLM\\Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall";
+
+/// Everything that a package could have changed, in lines.
+fn state() -> Vec<String> {
+    let keys = [
+        ENVIRONMENT,
+        LIST,
+        "HKLM\\Software\\Installwerk",
+        "HKLM\\Software\\Installwerk MSI Test",
+        "HKLM\\Software\\Classes\\.msitest",
+        "HKLM\\Software\\Classes\\msi-test",
+        "HKLM\\Software\\Classes\\installwerk-msi-test.msitest",
+    ];
+    let mut all: Vec<String> = keys.iter().flat_map(|key| registry(key)).collect();
+    if is_imitation() {
+        // It leaves separators behind when it takes a folder out of the search path.
+        all.iter_mut().for_each(|line| *line = line.replace(";", ""));
+    }
+    for folder in [
+        "C:\\ProgramData\\Microsoft\\Windows\\Start Menu\\Programs",
+        "C:\\Users\\Public\\Desktop",
+        "C:\\ProgramData\\MSI Test",
+        "C:\\Program Files\\Common Files\\Installwerk",
+    ] {
+        all.extend(files(folder).into_iter().map(|name| format!("{folder}\\{name}")));
+    }
+    all
+}
+
+fn shows(state: &[String], parts: &[&str]) -> bool {
+    state.iter().any(|line| parts.iter().all(|part| line.contains(part)))
+}
+
+#[test]
+fn packages_come_and_go() {
+    let Some(w) = Workshop::new() else { return };
+    w.write("dist/old.txt", "old");
+    let first = w.build("1.0", "msi", "");
+    fs::remove_file(w.dir.path().join("dist/old.txt")).unwrap();
+    w.write("dist/New file.txt", "new");
+    let second = w.build("2.0", "msi", "");
+
+    w.expect(0, "i", &first, "");
+    let usual =
+        ["bin\\tool.cmd", "docs\\The manual.txt", "filled.ini", "note.cmd", "old.txt", "settings.ini"];
+    assert_eq!(files(PROGRAM).into_iter().collect::<Vec<_>>(), usual);
+    assert_eq!(fs::read_to_string(format!("{PROGRAM}\\filled.ini")).unwrap(), "port=8080\r\n");
+    let always = format!("always \"{PROGRAM}\" \"C:\\ProgramData\\\\\" \"x y\" 8080");
+    assert_eq!(told(), ["first", &always, "install"]);
+    let state = state();
+    for parts in [
+        &["DisplayName", "MSI Test"][..],
+        &["DisplayVersion", "1.0.0"],
+        &["Publisher", "Acme"],
+        &["InstallLocation", PROGRAM],
+        &["MSI_TEST", PROGRAM],
+        &["List", "REG_MULTI_SZ", "a[1]\\0#b"],
+        &["Number", "0x7"],
+        &["note.cmd\" \"%1\""],
+        &["Folder", PROGRAM],
+    ] {
+        assert!(shows(&state, parts), "{parts:?} is missing in {state:#?}");
+    }
+    let path = state.iter().find(|line| line.trim_start().to_lowercase().starts_with("path ")).unwrap();
+    assert!(path.contains("C:\\Program Files\\MSI Test\\bin"), "{path}");
+    if !is_imitation() {
+        assert!(shows(&state, &["Start Menu", "MSI Test\\MSI Test.lnk"]), "{state:#?}");
+        assert!(shows(&state, &["Start Menu", "MSI Test\\MSI Test – Ü.lnk"]), "{state:#?}");
+        assert!(shows(&state, &["Public\\Desktop\\MSI Test.lnk"]), "{state:#?}");
+        // Windows shows the packages with their size.
+        assert!(shows(&state, &["EstimatedSize"]), "{state:#?}");
+    }
+
+    // Windows brings back what is missing, but settings stay as they are.
+    fs::remove_file(format!("{PROGRAM}\\note.cmd")).unwrap();
+    fs::write(format!("{PROGRAM}\\settings.ini"), "a=2").unwrap();
+    let repair = if is_imitation() { ("i", "REINSTALL=ALL") } else { ("fa", "") };
+    w.expect(0, repair.0, &first, repair.1);
+    assert_eq!(files(PROGRAM).into_iter().collect::<Vec<_>>(), usual);
+    assert_eq!(told(), ["first", &always]);
+
+    w.expect(0, "i", &second, "");
+    let now =
+        ["New file.txt", "bin\\tool.cmd", "docs\\The manual.txt", "filled.ini", "note.cmd", "settings.ini"];
+    assert_eq!(files(PROGRAM).into_iter().collect::<Vec<_>>(), now);
+    assert_eq!(fs::read_to_string(format!("{PROGRAM}\\settings.ini")).unwrap(), "a=2");
+    let told_now = told();
+    if !is_imitation() {
+        assert_eq!(told_now, ["first", &always, "upgrade"]);
+    }
+
+    // Nobody goes back by mistake.
+    let code = w.msiexec("i", &first, "");
+    assert!(code == 1603 || is_imitation(), "{code}");
+    assert_eq!(files(PROGRAM).into_iter().collect::<Vec<_>>(), now);
+    assert!(told().is_empty());
+
+    w.expect(0, "x", &second, "");
+    assert_eq!(told(), ["undone"]);
+    w.expect_clean(PROGRAM);
+}
+
+#[test]
+fn choices_stay_for_the_next_version() {
+    let Some(w) = Workshop::new() else { return };
+    let (first, second) = (w.build("1.0", "msi", ""), w.build("2.0", "msi", ""));
+    let folder = "C:\\Program Files\\Another folder\\Notes";
+    w.expect(0, "i", &first, &format!("INSTALLDIR=\"{folder}\" ADDLOCAL=Main,more"));
+    let usual = ["bin\\tool.cmd", "filled.ini", "note.cmd", "settings.ini"];
+    assert_eq!(files(folder).into_iter().collect::<Vec<_>>(), usual);
+    let state = state();
+    assert!(shows(&state, &["C:\\ProgramData\\MSI Test\\more.txt"]), "{state:#?}");
+    assert!(shows(&state, &["MSI_TEST", folder]) && !shows(&state, &["Desktop\\MSI Test.lnk"]), "{state:#?}");
+    assert!(!Path::new(PROGRAM).exists());
+
+    w.expect(0, "i", &second, "");
+    let state = self::state();
+    assert!(
+        shows(&state, &["DisplayVersion", "2.0.0"]) && shows(&state, &["MSI_TEST", folder]),
+        "{state:#?}"
+    );
+    if !is_imitation() {
+        assert_eq!(files(folder).into_iter().collect::<Vec<_>>(), usual);
+        assert!(shows(&state, &["C:\\ProgramData\\MSI Test\\more.txt"]), "{state:#?}");
+        assert!(!shows(&state, &["Desktop\\MSI Test.lnk"]), "{state:#?}");
+    }
+    w.expect(0, "x", &second, "");
+    w.expect_clean(folder);
+    fs::remove_dir("C:\\Program Files\\Another folder").unwrap();
+    told();
+}
+
+#[test]
+fn a_failure_undoes_everything() {
+    let Some(w) = Workshop::new() else { return };
+    let failing = "[[commands]]\nrun = \"cmd\"\nargs = [\"/c\", \"exit 3\"]\n";
+    let package = w.build("1.0", "msi", failing);
+    let code = w.msiexec("i", &package, "");
+    assert!(code == 1603 || is_imitation() && code != 0, "{code}");
+    let told_now = told();
+    assert_eq!(told_now[0], "first");
+    if is_imitation() {
+        return;
+    }
+    assert_eq!(told_now.last().map(String::as_str), Some("undone"));
+    assert!(!Path::new(PROGRAM).exists());
+    assert_eq!(state(), w.before);
+
+    // The installed version comes back if the next one cannot be installed.
+    w.expect(0, "i", &w.build("0.9", "msi", ""), "");
+    let before = (files(PROGRAM), state());
+    told();
+    w.expect(1603, "i", &package, "");
+    assert_eq!((files(PROGRAM), state()), before);
+    assert!(!told().contains(&"undone".into()));
+    w.expect(0, "x", &w.build("0.9", "msi", ""), "");
+    told();
+    w.expect_clean(PROGRAM);
+}
+
+/// Companies may have distributed the installer before.
+#[test]
+fn packages_replace_the_installer() {
+    let Some(w) = Workshop::new() else { return };
+    if env::var_os("INSTALLWERK_RUNTIMES").is_none() {
+        return;
+    }
+    w.write("dist/old.txt", "old");
+    let setup = w.build("0.9", "installer", "");
+    fs::remove_file(w.dir.path().join("dist/old.txt")).unwrap();
+    let package = w.build("1.0", "msi", "");
+    assert!(Command::new(&setup).arg("--silent").status().unwrap().success());
+    fs::write(format!("{PROGRAM}\\settings.ini"), "a=3").unwrap();
+    assert!(shows(&state(), &["Common Files\\Installwerk\\installwerk-msi-test\\record.json"]));
+
+    w.expect(0, "i", &package, "");
+    if !is_imitation() {
+        let state = state();
+        assert!(
+            !shows(&state, &["Common Files\\Installwerk\\installwerk-msi-test\\record.json"]),
+            "{state:#?}"
+        );
+        assert!(!shows(&state, &["DisplayVersion", "0.9"]) && shows(&state, &["DisplayVersion", "1.0.0"]));
+        assert!(!files(PROGRAM).contains("old.txt") && files(PROGRAM).contains("note.cmd"));
+    }
+    assert_eq!(fs::read_to_string(format!("{PROGRAM}\\settings.ini")).unwrap(), "a=3");
+    w.expect(0, "x", &package, "");
+    told();
+    w.expect_clean(PROGRAM);
+}
+
+/// The rules of Microsoft for packages, checked by its own database with the tool of WiX.
+#[test]
+fn packages_follow_the_rules() {
+    let Some(w) = Workshop::new() else { return };
+    let tool = env::var_os("WIX").map(|folder| Path::new(&folder).join("bin").join("smoke.exe"));
+    let Some(tool) = tool.filter(|tool| tool.is_file()) else {
+        println!("skipped: there is no smoke.exe");
+        return;
+    };
+    let package = w.build("1.0", "msi", "");
+    let out = Command::new(tool).args(["-nologo", "-v"]).arg(&package).output().unwrap();
+    let text = String::from_utf8_lossy(&out.stdout);
+    println!("{text}");
+    assert!(out.status.success(), "{text}");
+}
+
+/// Packages that were built on other systems.
+#[test]
+fn packages_from_other_systems_work() {
+    let Some(folder) = env::var_os("INSTALLWERK_FOREIGN") else { return };
+    let mut packages: Vec<PathBuf> = walk(Path::new(&folder));
+    packages.retain(|path| path.to_string_lossy().ends_with("-windows-x64.msi"));
+    assert!(packages.len() > 1, "{packages:?}");
+    let program = Path::new("C:\\Program Files\\Acme Notes\\notes.cmd");
+    for package in packages {
+        let run = |what: &str| {
+            let mut command = Command::new("msiexec");
+            command.raw_arg(format!("/{what} \"{}\" /qn", package.display()));
+            assert_eq!(command.status().unwrap().code(), Some(0), "{what} {}", package.display());
+        };
+        println!("{}", package.display());
+        run("i");
+        assert!(program.is_file());
+        run("x");
+        assert!(!program.exists());
+    }
+}
+
+fn walk(folder: &Path) -> Vec<PathBuf> {
+    let entries = fs::read_dir(folder).into_iter().flatten().flatten().map(|entry| entry.path());
+    entries.flat_map(|path| if path.is_dir() { walk(&path) } else { vec![path] }).collect()
+}

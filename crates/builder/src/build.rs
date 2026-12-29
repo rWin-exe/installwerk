@@ -128,7 +128,7 @@ pub fn build(
     })?;
     // Archives cannot carry a signature, except for Linux and FreeBSD, where it is a separate file.
     let signed = match target.os {
-        Os::Windows => format == Format::Installer,
+        Os::Windows => matches!(format, Format::Installer | Format::Msi),
         Os::Macos => format == Format::Dmg,
         Os::Linux | Os::Freebsd => true,
     };
@@ -190,6 +190,7 @@ impl Job<'_> {
             }
             Format::Apk => packages::apk::write(file, &compiled, target, &needs.apk, small, progress),
             Format::Pkg => packages::pkg::write(file, &compiled, target, &needs.pkg, small, progress),
+            Format::Msi => packages::msi::write(file, &compiled, target, small, progress),
         }
     }
 
@@ -293,12 +294,12 @@ fn write_program(
     Ok(())
 }
 
-fn create(path: &Path) -> Result<BufWriter<File>> {
+pub(crate) fn create(path: &Path) -> Result<BufWriter<File>> {
     let file = File::create(path).explain(|| say!("cannot write {}", path.display()))?;
     Ok(BufWriter::new(file))
 }
 
-fn finish(out: BufWriter<File>) -> Result<()> {
+pub(crate) fn finish(out: BufWriter<File>) -> Result<()> {
     let file = out.into_inner().map_err(|e| e.into_error()).explain(|| say!("cannot write the installer"))?;
     file.sync_all().explain(|| say!("cannot write the installer"))
 }
@@ -432,6 +433,7 @@ fn output_path(loaded: &Loaded, target: Platform, format: Format, compiled: &Com
     ensure!(!name.trim_matches(['-', '.']).is_empty(), "build.name results in an empty file name");
     let ending = match (format, target.os) {
         (Format::Dmg, _) => "dmg",
+        (Format::Msi, _) => "msi",
         (Format::Portable, Os::Linux | Os::Freebsd) => "tar.gz",
         (Format::Portable, _) | (_, Os::Macos) => "zip",
         (_, Os::Windows) => "exe",

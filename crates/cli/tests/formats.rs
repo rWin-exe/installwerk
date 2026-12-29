@@ -770,7 +770,9 @@ fn the_same_files_give_the_same_packages() {
     let project = Project::new(SETTINGS);
     let all = ["portable", "deb", "rpm", "pacman", "xbps", "gpkg", "slackware", "apk"];
     let others = [("linux-x64", "eopkg"), ("linux-x64", "pisi"), ("freebsd-x64", "pkg")];
-    for (target, format) in all.map(|format| ("linux-arm64", format)).into_iter().chain(others) {
+    let windows = [("windows-x64", "msi"), ("windows-arm64", "msi")];
+    for (target, format) in all.map(|format| ("linux-arm64", format)).into_iter().chain(others).chain(windows)
+    {
         let first = fs::read(project.build(target, format)).unwrap();
         assert!(first == fs::read(project.build(target, format)).unwrap(), "{format} changed");
     }

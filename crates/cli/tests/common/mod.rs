@@ -138,3 +138,24 @@ impl Test {
         out.status.code().unwrap()
     }
 }
+
+/// Whether this is not Windows itself, but Wine, which leaves out a few things.
+#[cfg(windows)]
+pub fn is_imitation() -> bool {
+    Path::new("C:\\windows\\system32\\winecfg.exe").exists()
+}
+
+/// The part of a log in which Windows Installer says what went wrong.
+#[cfg(windows)]
+pub fn log_of_windows_installer(path: &Path) -> String {
+    let bytes = fs::read(path).unwrap_or_default();
+    let units: Vec<u16> = bytes.as_chunks().0.iter().map(|c| u16::from_le_bytes(*c)).collect();
+    let text = if bytes.starts_with(&[0xff, 0xfe]) {
+        String::from_utf16_lossy(&units)
+    } else {
+        String::from_utf8_lossy(&bytes).into_owned()
+    };
+    let lines: Vec<&str> = text.lines().collect();
+    let place = lines.iter().position(|line| line.contains("Return value 3")).unwrap_or(lines.len());
+    lines[place.saturating_sub(40)..lines.len().min(place + 5)].join("\n")
+}

@@ -1,10 +1,24 @@
 //! Installs for everyone, including a background service. That changes the whole computer and needs
 //! administrator rights, so it only runs when `INSTALLWERK_TEST_ADMIN` is set, as in continuous integration.
 
-use std::{env, fs, io::Write, path::Path, process::Command, thread, time::Duration};
+#[cfg(windows)]
+mod common;
+
+use std::{
+    env, fs,
+    io::Write,
+    path::{Path, PathBuf},
+    process::Command,
+    sync::Mutex,
+    thread,
+    time::Duration,
+};
 
 const EXE: &str = env::consts::EXE_SUFFIX;
 const SERVICE: &str = "installwerk-test-service";
+
+/// All tests use the same service.
+static ALONE: Mutex<()> = Mutex::new(());
 
 const PROJECT: &str = r#"
 [app]
@@ -128,53 +142,54 @@ mod windows {
     }
 }
 
+/// Builds one version of the program with its service.
+fn build(dir: &Path, version: &str, start: &str, format: &str) -> PathBuf {
+    let text = PROJECT.replace("VERSION", version).replace("START", start);
+    fs::write(dir.join("installwerk.toml"), text).unwrap();
+    // The service is a real program, so that it could be mistaken for an open one.
+    let program = dir.join(format!("dist/service{EXE}"));
+    fs::copy(env::current_exe().unwrap(), &program).unwrap();
+    fs::write(dir.join("dist/version.txt"), version).unwrap();
+    // A few letters at the end make it another file. Only macOS would notice.
+    if !cfg!(target_os = "macos") {
+        fs::OpenOptions::new().append(true).open(&program).unwrap().write_all(version.as_bytes()).unwrap();
+    }
+    let mut command = Command::new(env!("CARGO_BIN_EXE_installwerk"));
+    command.args(["build", "--fast", "--format", format]).current_dir(dir);
+    let out = command.output().unwrap();
+    assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+    let mut files = fs::read_dir(dir.join("out")).unwrap().map(|e| e.unwrap().path());
+    let file = files
+        .find(|p| {
+            p.to_string_lossy().contains(&format!("-{version}-"))
+                && p.extension().is_some_and(|e| e == "msi") == (format == "msi")
+        })
+        .unwrap();
+    if file.extension().is_none_or(|e| e != "zip") {
+        return file;
+    }
+    let folder = dir.join(version);
+    fs::create_dir(&folder).unwrap();
+    assert!(Command::new("unzip").arg("-q").arg(&file).arg("-d").arg(&folder).status().unwrap().success());
+    fs::read_dir(&folder).unwrap().next().unwrap().unwrap().path().join("Contents/MacOS/installer")
+}
+
 #[test]
 fn services_come_and_go() {
     if env::var_os("INSTALLWERK_TEST_ADMIN").is_none() {
         return;
     }
-    let runtimes = env::var_os("INSTALLWERK_RUNTIMES").expect("the runtimes are needed for this test");
+    env::var_os("INSTALLWERK_RUNTIMES").expect("the runtimes are needed for this test");
+    let _alone = ALONE.lock().unwrap_or_else(|e| e.into_inner());
     let dir = tempfile::tempdir().unwrap();
     fs::create_dir(dir.path().join("dist")).unwrap();
-    let build = |version: &str, start: &str| {
-        let text = PROJECT.replace("VERSION", version).replace("START", start);
-        fs::write(dir.path().join("installwerk.toml"), text).unwrap();
-        // The service is a real program, so that it could be mistaken for an open one.
-        let program = dir.path().join(format!("dist/service{EXE}"));
-        fs::copy(env::current_exe().unwrap(), &program).unwrap();
-        fs::write(dir.path().join("dist/version.txt"), version).unwrap();
-        // A few letters at the end make it another file. Only macOS would notice.
-        if !cfg!(target_os = "macos") {
-            fs::OpenOptions::new()
-                .append(true)
-                .open(&program)
-                .unwrap()
-                .write_all(version.as_bytes())
-                .unwrap();
-        }
-        let mut command = Command::new(env!("CARGO_BIN_EXE_installwerk"));
-        command.args(["build", "--fast"]).current_dir(dir.path()).env("INSTALLWERK_RUNTIMES", &runtimes);
-        let out = command.output().unwrap();
-        assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
-        let mut files = fs::read_dir(dir.path().join("out")).unwrap().map(|e| e.unwrap().path());
-        let file = files.find(|p| p.to_string_lossy().contains(&format!("-{version}-"))).unwrap();
-        if file.extension().is_none_or(|e| e != "zip") {
-            return file;
-        }
-        let folder = dir.path().join(version);
-        fs::create_dir(&folder).unwrap();
-        assert!(
-            Command::new("unzip").arg("-q").arg(&file).arg("-d").arg(&folder).status().unwrap().success()
-        );
-        fs::read_dir(&folder).unwrap().next().unwrap().unwrap().path().join("Contents/MacOS/installer")
-    };
 
     assert!(!service_exists(), "left over from an earlier test");
     // The service keeps running while the next version is installed and while everything is removed.
     // The last version does not start it by itself any more, but it was running.
     let mut setups = Vec::new();
     for (version, start) in [("1.0", "automatic"), ("2.0", "automatic"), ("3.0", "manual")] {
-        setups.push(build(version, start));
+        setups.push(build(dir.path(), version, start, "installer"));
         let (ok, text) = admin(setups.last().unwrap().clone(), &["--silent"]);
         assert!(ok, "{version}: {text}");
         assert!(service_runs(), "the service of version {version} runs");
@@ -215,4 +230,45 @@ fn services_come_and_go() {
     println!("{text}");
     assert!(ok, "{text}");
     assert!(!service_exists());
+}
+
+/// Windows Installer sets up the service itself.
+#[cfg(windows)]
+#[test]
+fn services_in_msi_packages_come_and_go() {
+    if env::var_os("INSTALLWERK_TEST_ADMIN").is_none() {
+        return;
+    }
+    let _alone = ALONE.lock().unwrap_or_else(|e| e.into_inner());
+    let dir = tempfile::tempdir().unwrap();
+    fs::create_dir(dir.path().join("dist")).unwrap();
+    let log = dir.path().join("msi.log");
+    let msiexec = |what: &str, package: &Path| {
+        let args = [what, package.to_str().unwrap(), "/qn", "/l*v", log.to_str().unwrap()];
+        let (ok, _) = admin("msiexec", &args);
+        assert!(ok, "{}", common::log_of_windows_installer(&log));
+    };
+    assert!(!service_exists(), "left over from an earlier test");
+    let key = format!("HKLM\\SYSTEM\\CurrentControlSet\\Services\\{SERVICE}");
+    let mut last = PathBuf::new();
+    for (version, start) in [("1.0", "automatic"), ("2.0", "automatic"), ("3.0", "manual")] {
+        last = build(dir.path(), version, start, "msi");
+        msiexec("/i", &last);
+        let (_, about) = admin("reg", &["query", &key]);
+        // Without quotation marks, Windows would also look for a program called `C:\Program.exe`.
+        let mut command =
+            "\"C:\\Program Files\\Service Test\\service.exe\" --ignored --exact serve".to_owned();
+        if common::is_imitation() {
+            command = command.replace('"', "");
+        }
+        let kind = if start == "automatic" { "0x2" } else { "0x3" };
+        for part in [command.as_str(), "Installwerk test", "Does nothing", kind] {
+            assert!(about.contains(part), "{part} is missing in {about}");
+        }
+        assert_eq!(service_runs(), start == "automatic", "the service of version {version}");
+        let found = fs::read_to_string("C:\\Program Files\\Service Test\\version.txt").unwrap();
+        assert_eq!(found, version);
+    }
+    msiexec("/x", &last);
+    assert!(!service_exists() && !Path::new("C:\\Program Files\\Service Test").exists());
 }
