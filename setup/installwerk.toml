@@ -22,12 +22,19 @@ commands = [
   { windows = "installwerk.exe", macos = "Installwerk.app/Contents/MacOS/installwerk", linux = "installwerk", freebsd = "installwerk" },
 ]
 
-# The Studio only loads this library when it opens its window, so nobody can see that in the program.
+# The Studio only loads this library when it opens its window, so nobody can see that in the program. Gentoo leaves it out
+# for people who only use Wayland, and they do not need it.
 [requirements]
 deb = ["libxkbcommon-x11-0"]
 rpm = ["(libxkbcommon-x11 or libxkbcommon-x11-0)"]
 pacman = ["libxkbcommon-x11"]
 xbps = ["libxkbcommon-x11"]
+eopkg = ["libxkbcommon"]
+pisi = ["libxkbcommon"]
+gpkg = ["x11-libs/libxkbcommon"]
+slackware = ["libxkbcommon"]
+apk = ["libxkbcommon-x11"]
+pkg = ["libxkbcommon"]
 
 [build]
 targets = [

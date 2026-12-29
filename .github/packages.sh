@@ -40,7 +40,9 @@ case "$file" in
   image=pisilinux/chroot:base
   # A service runs the scripts of packages, and nobody else has started it here.
   install="mkdir -p /run/dbus /run/lock/subsys /run/lock/files.ldb && dbus-uuidgen --ensure && dbus-daemon --system"
-  install="$install && pisi install -y $file && pisi check $name"
+  # The image only knows its own packages. Without the option, it would renew all of them first.
+  install="$install && pisi add-repo stable https://stable2.pisilinux.org/pisi-index.xml.xz"
+  install="$install && pisi install -y --ignore-safety $file && pisi check $name"
   remove="pisi remove -y $name"
   ;;
 *.gpkg.tar)
