@@ -1,7 +1,7 @@
 # MSI packages for companies
 
 Companies distribute programs to many computers at once. Their tools expect a package for Windows Installer: group
-policies accept nothing else, and for others, such as Intune, it is the easiest way. Add the form `msi`:
+policies need one, and for others, such as Intune, it is the easiest way. Add the form `msi`:
 
 ```toml
 [build]

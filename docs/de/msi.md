@@ -1,8 +1,8 @@
 # MSI-Pakete für Firmen
 
 Firmen verteilen Programme auf viele Computer gleichzeitig. Ihre Werkzeuge erwarten dafür ein Paket für den Windows
-Installer: Gruppenrichtlinien nehmen nichts anderes an, und bei anderen wie Intune ist es der einfachste Weg. Füge die
-Form `msi` hinzu:
+Installer: Gruppenrichtlinien brauchen eines, und bei anderen wie Intune ist es der einfachste Weg. Füge die Form `msi`
+hinzu:
 
 ```toml
 [build]

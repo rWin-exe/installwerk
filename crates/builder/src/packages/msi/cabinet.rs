@@ -148,6 +148,13 @@ fn add_block(out: &mut Vec<u8>, compressor: &mut CompressorOxide, block: &[u8]) 
     ensure!(status == TDEFLStatus::Okay && read == block.len(), "a file could not be compressed");
     // The stream goes on in the next block, but every block has to have an end: an empty piece that is the last one.
     data.extend([3, 0]);
+    // Some files do not become smaller, such as pictures and other archives. Windows only accepts blocks with up to 12
+    // additional bytes, so these are stored as they are. The compressor still knows them for the blocks that follow.
+    let head =
+        [&b"CK\x01"[..], &(block.len() as u16).to_le_bytes(), &(!block.len() as u16).to_le_bytes()].concat();
+    if data.len() > head.len() + block.len() {
+        data = [&head, block].concat();
+    }
     let sizes = [(data.len() as u16).to_le_bytes(), (block.len() as u16).to_le_bytes()].concat();
     let sum = checksum(&sizes, checksum(&data, 0));
     out.extend(sum.to_le_bytes());
@@ -178,14 +185,27 @@ mod tests {
     use super::*;
     use std::io::{Cursor, Read};
 
-    /// Numbers that look like chance but are the same every time.
+    /// Numbers that look like chance but are the same every time. They cannot be compressed.
     fn noise(size: usize) -> Vec<u8> {
-        let mut state = 1u32;
+        let mut state = 88_172_645_463_325_252u64;
         let mut next = || {
-            state = state.wrapping_mul(1_103_515_245).wrapping_add(12_345);
-            (state >> 16) as u8
+            state ^= state << 13;
+            state ^= state >> 7;
+            state ^= state << 17;
+            state as u8
         };
         (0..size).map(|_| next()).collect()
+    }
+
+    /// The sizes of all blocks in the part that begins at this position: compressed and unpacked.
+    fn blocks(bytes: &[u8], mut at: usize, count: usize) -> Vec<(usize, usize)> {
+        let short = |at: usize| usize::from(u16::from_le_bytes([bytes[at], bytes[at + 1]]));
+        let mut sizes = Vec::new();
+        for _ in 0..count {
+            sizes.push((short(at + 4), short(at + 6)));
+            at += 8 + short(at + 4);
+        }
+        sizes
     }
 
     #[test]
@@ -219,6 +239,15 @@ mod tests {
             let bytes = out.into_inner().split_off(6);
             // Without a look at the block before, it would be twice as large.
             assert!(!small || bytes.len() < 400_000, "{} bytes", bytes.len());
+            // The limits of Windows, about which others do not care
+            for part in 0..3 {
+                let head = &bytes[36 + part * 8..];
+                let place = u32::from_le_bytes(head[..4].try_into().unwrap()) as usize;
+                let count = usize::from(u16::from_le_bytes([head[4], head[5]]));
+                for (packed, size) in blocks(&bytes, place, count) {
+                    assert!(packed <= BLOCK + 12 && size <= BLOCK, "{packed} bytes for {size}");
+                }
+            }
             let mut archive = cab::Cabinet::new(Cursor::new(bytes)).unwrap();
             assert_eq!(archive.folder_entries().count(), 3);
             for (name, content) in &files {

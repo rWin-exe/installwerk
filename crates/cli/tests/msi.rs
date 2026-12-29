@@ -510,6 +510,57 @@ fn files_with_paths_need_the_usual_folder() {
     w.expect_clean(PROGRAM);
 }
 
+/// Much of what programs consist of cannot become smaller, and Windows unpacks large ones in several parts.
+#[test]
+fn large_programs_arrive_complete() {
+    let Some(w) = Workshop::new() else { return };
+    let mut state = 88_172_645_463_325_252u64;
+    let mut noise = vec![0; 20_000_000];
+    for byte in &mut noise {
+        state ^= state << 13;
+        state ^= state >> 7;
+        state ^= state << 17;
+        *byte = state as u8;
+    }
+    // Repetitions between pieces that never appear again
+    let mut mixed = noise[..4_000_000].to_vec();
+    mixed.chunks_mut(20_000).step_by(2).for_each(|piece| piece.copy_from_slice(&noise[..piece.len()]));
+    w.write("dist/empty.txt", "");
+    fs::write(w.dir.path().join("dist/mixed.bin"), &mixed).unwrap();
+    fs::write(w.dir.path().join("dist/noise.bin"), &noise).unwrap();
+    for i in 0..300 {
+        w.write(&format!("dist/many/{i}.txt"), &format!("file {i}"));
+    }
+    let package = w.build("1.0", "msi", "");
+    w.expect(0, "i", &package, "");
+    let same = |name: &str, expected: &[u8]| fs::read(format!("{PROGRAM}\\{name}")).unwrap() == expected;
+    assert!(same("mixed.bin", &mixed) && same("noise.bin", &noise) && same("empty.txt", b""));
+    assert!((0..300).all(|i| same(&format!("many\\{i}.txt"), format!("file {i}").as_bytes())));
+    w.expect(0, "x", &package, "");
+    told();
+    w.expect_clean(PROGRAM);
+}
+
+/// Packages are written in another way if two bytes are not enough to count all texts.
+#[test]
+fn packages_can_have_many_texts() {
+    let Some(w) = Workshop::new() else { return };
+    let key = "Software/Installwerk MSI Test/Many";
+    let many: String = (0..22_000)
+        .map(|i| format!("[[registry]]\nkey = \"{key}\"\nname = \"name {i}\"\nvalue = \"value {i}\"\n"))
+        .collect();
+    let package = w.build("1.0", "msi", &many);
+    w.expect(0, "i", &package, "");
+    let found = w.export("HKLM\\Software\\Installwerk MSI Test\\Many");
+    assert_eq!(found.lines().filter(|line| line.starts_with("\"name ")).count(), 22_000);
+    for i in [0, 12_345, 21_999] {
+        assert!(found.contains(&format!("\"name {i}\"=\"value {i}\"")), "{i}");
+    }
+    w.expect(0, "x", &package, "");
+    told();
+    w.expect_clean(PROGRAM);
+}
+
 /// All names are in one table, and Windows has to know what kind of letters they have.
 #[test]
 fn names_in_every_script_arrive() {
@@ -566,13 +617,16 @@ fn packages_follow_the_rules() {
 fn packages_from_other_systems_work() {
     let Some(folder) = env::var_os("INSTALLWERK_FOREIGN") else { return };
     let mut packages: Vec<PathBuf> = walk(Path::new(&folder));
-    packages.retain(|path| path.to_string_lossy().ends_with("-windows-x64.msi"));
+    let arch = if cfg!(target_arch = "aarch64") { "arm64" } else { "x64" };
+    packages.retain(|path| path.to_string_lossy().ends_with(&format!("-windows-{arch}.msi")));
     assert!(packages.len() > 1, "{packages:?}");
     let program = Path::new("C:\\Program Files\\Acme Notes\\notes.cmd");
     for package in packages {
         let run = |what: &str| {
             let mut command = Command::new("msiexec");
-            command.raw_arg(format!("/{what} \"{}\" /qn", package.display()));
+            // Behind an ordinary slash, it would look for an option.
+            let path = package.to_string_lossy().replace('/', "\\");
+            command.raw_arg(format!("/{what} \"{path}\" /qn"));
             assert_eq!(command.status().unwrap().code(), Some(0), "{what} {}", package.display());
         };
         println!("{}", package.display());
