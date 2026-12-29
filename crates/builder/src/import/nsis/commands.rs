@@ -19,12 +19,12 @@ const UNDO: &str = "When uninstalling, Installwerk only deletes what it has inst
 const SYSTEM: [&str; 4] = ["$sysdir\\", "$windir\\sysnative\\", "$windir\\system32\\", "$windir\\"];
 
 /// Beginnings of macros and plugins that only calculate, ask or show something.
-const HARMLESS: [&str; 40] = [
+const HARMLESS: [&str; 38] = [
     "advsplash::",
     "banner::",
     "bannertrimpath",
     "bgimage::",
-    "config",
+    "configread",
     "debug",
     "dialer::",
     "dir",
@@ -46,12 +46,10 @@ const HARMLESS: [&str; 40] = [
     "nsdialogs::",
     "nsprocess::",
     "refresh",
-    "registry::",
     "select",
     "splash::",
     "startmenu::",
     "str",
-    "system::",
     "textcompare",
     "trim",
     "un.",
@@ -61,6 +59,37 @@ const HARMLESS: [&str; 40] = [
     "version",
     "word",
 ];
+
+/// Commands that use variables without changing them.
+const ONLY_READ: [&str; 21] = [
+    "abort",
+    "call",
+    "copyfiles",
+    "createdirectory",
+    "createshortcut",
+    "delete",
+    "deleteregkey",
+    "deleteregvalue",
+    "detailprint",
+    "exec",
+    "execshell",
+    "file",
+    "fileclose",
+    "filewrite",
+    "goto",
+    "messagebox",
+    "push",
+    "regdll",
+    "rename",
+    "rmdir",
+    "setoutpath",
+];
+
+/// The words behind a command and its options. Later ones may begin with a slash as well.
+fn rest(statement: &Statement) -> Vec<&str> {
+    let words = statement.words[1..].iter().map(String::as_str);
+    words.skip_while(|word| word.starts_with('/')).collect()
+}
 
 /// Whether something happens that an author would miss.
 pub fn matter(statements: &[Statement], is_undo: bool) -> bool {
@@ -113,13 +142,17 @@ impl Reader<'_> {
             Mode::Install => self.install_command(&command, statement, when, unclear),
             Mode::Uninstall => self.uninstall_command(&command, statement),
         }
-        // Whatever a command writes into a variable is only known while installing.
-        for word in &statement.words[1..] {
-            if let Some(name) = word.strip_prefix('$').filter(|_| !command.starts_with("write")) {
-                let name = name.to_lowercase();
-                if self.variables.contains_key(&name) && command != "push" {
-                    self.variables.insert(name, None);
-                }
+        // Whatever other commands write into a variable is only known while installing.
+        let only_reads = ONLY_READ.contains(&command.as_str())
+            || ["write", "if", "str", "int"]
+                .iter()
+                .any(|start| command.starts_with(start) && command != "strlen")
+            || command.ends_with(':');
+        for name in
+            statement.words[1..].iter().filter(|_| !only_reads).filter_map(|word| word.strip_prefix('$'))
+        {
+            if let Some(value) = self.variables.get_mut(&name.to_lowercase()) {
+                *value = None;
             }
         }
     }
@@ -156,25 +189,19 @@ impl Reader<'_> {
             }
             _ if command.starts_with("writereg") => self.registry(command, statement, when, unclear),
             "deleteregkey" | "deleteregvalue" => {
-                let words = statement.words[1..].iter().filter(|word| !word.starts_with('/'));
-                let key = words.cloned().collect::<Vec<_>>().join("\\");
+                let key = rest(statement).join("\\");
                 note(self, "Installwerk does not delete anything from the registry", &key);
             }
             "delete" | "rmdir" => {
-                let target = statement.words[1..]
-                    .iter()
-                    .find(|word| !word.starts_with('/'))
-                    .cloned()
-                    .unwrap_or_default();
-                if self.target(&target, line).is_ok_and(|path| path.starts_with("{app}")) {
+                let target = rest(statement).first().copied().unwrap_or_default();
+                if self.target(target, line).is_ok_and(|path| path.starts_with("{app}")) {
                     let text = "Files that a new version no longer has disappear by themselves, if Installwerk has installed them";
-                    note(self, text, &target);
+                    note(self, text, target);
                 }
             }
             "rename" | "copyfiles" => {
-                let words = statement.words[1..].iter().filter(|word| !word.starts_with('/'));
                 let text = "Installwerk does not move or copy files that are on the computer already";
-                note(self, text, &words.cloned().collect::<Vec<_>>().join(" "));
+                note(self, text, &rest(statement).join(" "));
             }
             "createdirectory" => {
                 if let Ok(folder) = self.target(first, line) {
@@ -204,6 +231,7 @@ impl Reader<'_> {
             "envar::addvalue" | "envar::addvalueex" => {
                 self.variable(first, statement.word(2), when, line);
             }
+            _ if command.starts_with("envar::") => {}
             // `${EnvVarUpdate} $0 "PATH" "A" "HKLM" "$INSTDIR\bin"`
             "${envvarupdate}" => {
                 if !statement.word(3).eq_ignore_ascii_case("r") {
@@ -277,7 +305,10 @@ impl Reader<'_> {
                 let name = name.trim_start_matches("${").trim_end_matches('}');
                 let is_foreign =
                     command == "!insertmacro" || command.starts_with("${") || command.contains("::");
-                if is_foreign && !HARMLESS.iter().any(|start| name.starts_with(start)) {
+                let is_harmless = HARMLESS.iter().any(|start| name.starts_with(start))
+                    // Tells the desktop about new file types.
+                    || statement.text().contains("SHChangeNotify");
+                if is_foreign && !is_harmless {
                     note(self, "The import does not know what this does", &statement.text());
                 }
             }
@@ -358,8 +389,8 @@ impl Reader<'_> {
     /// `CreateShortcut LINK TARGET [ARGUMENTS [ICON [INDEX [OPTIONS [KEYS [DESCRIPTION]]]]]]`
     fn shortcut(&mut self, statement: &Statement, when: &When, unclear: Option<&str>) {
         let line = statement.line.as_str();
-        let words: Vec<&String> = statement.words[1..].iter().filter(|word| !word.starts_with("/")).collect();
-        let word = |i: usize| words.get(i).map_or("", |word| word.as_str());
+        let words = rest(statement);
+        let word = |i: usize| words.get(i).copied().unwrap_or_default();
         let link = word(0).to_lowercase();
         let place = match ["$smprograms", "$startmenu", "$desktop", "$smstartup", "$quicklaunch"]
             .iter()
@@ -411,7 +442,8 @@ impl Reader<'_> {
             );
         }
         let name = word(0).rsplit('\\').next().unwrap_or_default();
-        let name = name.get(..name.len().saturating_sub(4)).unwrap_or(name);
+        let is_link = name.to_ascii_lowercase().ends_with(".lnk");
+        let name = if is_link { &name[..name.len() - ".lnk".len()] } else { name };
         let (name, args) = (self.words(name, line), arguments::split(&args));
         self.sketch.shortcuts.push(Shortcut { place, name, target, args, when: when.clone() });
     }
@@ -419,8 +451,8 @@ impl Reader<'_> {
     /// `WriteRegStr ROOT KEY NAME VALUE`
     fn registry(&mut self, command: &str, statement: &Statement, when: &When, unclear: Option<&str>) {
         let line = statement.line.as_str();
-        let words: Vec<&String> = statement.words[1..].iter().filter(|word| !word.starts_with('/')).collect();
-        let word = |i: usize| words.get(i).map_or("", |word| word.as_str());
+        let words = rest(statement);
+        let word = |i: usize| words.get(i).copied().unwrap_or_default();
         let shown = [word(0), word(1), word(2)].join("\\");
         let shown = shown.trim_end_matches('\\');
         let (Ok(key), Ok(name)) = (self.plain(word(1)), self.plain(word(2))) else {
@@ -504,11 +536,13 @@ impl Reader<'_> {
 
     /// A program with its arguments, for example `ExecWait '"$INSTDIR\tool.exe" --install'`.
     fn start(&mut self, command: &str, statement: &Statement, when: &When, unclear: Option<&str>) -> Start {
-        let words: Vec<&String> = statement.words[1..].iter().filter(|word| !word.starts_with('/')).collect();
-        // `ExecShell VERB FILE ARGUMENTS`
-        let text = match command.starts_with("execshell") {
-            true => words.iter().skip(1).take(2).map(|word| word.as_str()).collect::<Vec<_>>().join(" "),
-            false => words.first().map_or(String::new(), |word| (*word).clone()),
+        let words = rest(statement);
+        let text = match (command.starts_with("execshell"), words.as_slice()) {
+            // `ExecShell VERB FILE ARGUMENTS`
+            (true, [_, file, arguments, ..]) => format!("\"{file}\" {arguments}"),
+            (true, [_, file]) => format!("\"{file}\""),
+            (false, [text, ..]) => (*text).to_owned(),
+            _ => String::new(),
         };
         let text = self.current(&text).unwrap_or(text);
         let quoted = text.strip_prefix('"').unwrap_or(&text);
@@ -540,8 +574,8 @@ impl Reader<'_> {
     /// Only what goes further than the usual tidying up is interesting.
     fn uninstall_command(&mut self, command: &str, statement: &Statement) {
         let line = statement.line.as_str();
-        let words: Vec<&String> = statement.words[1..].iter().filter(|word| !word.starts_with('/')).collect();
-        let first = words.first().map_or("", |word| word.as_str());
+        let words = rest(statement);
+        let first = words.first().copied().unwrap_or_default();
         match command {
             "exec"
             | "execwait"
@@ -565,7 +599,7 @@ impl Reader<'_> {
                 }
             }
             "deleteregkey" => {
-                let shown = words.iter().map(|word| word.as_str()).collect::<Vec<_>>().join("\\");
+                let shown = words.join("\\");
                 let key = words
                     .get(1)
                     .and_then(|key| self.plain(key).ok())
@@ -597,7 +631,7 @@ impl Reader<'_> {
     }
 }
 
-/// `0x1F`, `$1F` is no number here, and a zero in front stands for the numbers of base eight.
+/// `31` or `0x1F`. A zero in front stands for a number of base eight.
 fn number(text: &str) -> Option<u32> {
     let text = text.trim();
     let hex = text.strip_prefix("0x").or_else(|| text.strip_prefix("0X"));

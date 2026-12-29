@@ -299,6 +299,36 @@ File "dist\sub\b.dll"
     assert!(notes[0].starts_with("Line 15: Installwerk has no counterpart of $SYSDIR"), "{notes:?}");
 }
 
+/// Only the first words can be options of a command.
+#[test]
+fn slashes_and_variables_keep_their_meaning() {
+    let (project, notes) = read_nsis(
+        "Var Data\nVar Kind",
+        r#"
+StrCpy $Data "$INSTDIR\data"
+SetOutPath $Data
+File 1.txt
+SetOutPath $Data
+File 2.txt
+CreateShortcut /NoWorkingDir "$DESKTOP\Notes.lnk" "$INSTDIR\notes.exe" "/quiet $Data"
+WriteRegStr HKCU "Software\Notes" "Path" "/x"
+ExecWait '"$INSTDIR\notes.exe" /install'
+ReadRegStr $Kind HKCU "Software\Notes" "Kind"
+ExecWait '"$INSTDIR\notes.exe" $Kind'
+ExecShellWait "open" "$INSTDIR\setup.exe" "/S"
+"#,
+        &[],
+    );
+    assert_eq!(files(&project), ["1.txt -> {app}/data", "2.txt -> {app}/data"]);
+    assert_eq!(project.shortcuts.extra[0].args, ["/quiet", "{app}\\data"]);
+    assert_eq!(project.registry[0].value, RegistryData::Text("/x".into()));
+    let commands =
+        project.commands.iter().map(|c| format!("{} {}", c.run.get(Os::Windows).unwrap(), c.args.join(" ")));
+    assert_eq!(commands.collect::<Vec<_>>(), ["notes /install", "setup /S"]);
+    assert_eq!(notes.len(), 1, "{notes:?}");
+    assert!(notes[0].contains("no counterpart of $KIND"), "{notes:?}");
+}
+
 #[test]
 fn conditions_of_nsis_are_followed_as_far_as_they_are_certain() {
     let (project, notes) = read_nsis(
@@ -390,6 +420,7 @@ fn versions_of_nsis_scripts_are_found() {
     };
     let is = |name: &str, version: &str| (name.to_owned(), version.to_owned());
     assert_eq!(version("Name \"Notes 2.1\"", &[]), is("Notes", "2.1"));
+    assert_eq!(version("Name \"Dev 2.1 x64\"", &[]), is("Dev", "2.1"));
     assert_eq!(
         version("!define PRODUCT_VERSION 3.0\nName \"Notes v${PRODUCT_VERSION}\"", &[]),
         is("Notes", "3.0")

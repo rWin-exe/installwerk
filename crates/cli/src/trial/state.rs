@@ -48,12 +48,12 @@ fn uniform(path: &Path) -> PathBuf {
 /// Names that a program and its publisher use for their folders and keys.
 pub fn own_names(manifest: &Manifest) -> Vec<String> {
     let app = &manifest.app;
-    let short = short_name(&app.name, &app.id);
-    let mut names = vec![app.name.clone(), app.id.clone(), app.publisher.clone(), short];
-    names.push(app.publisher.to_lowercase());
+    let mut names =
+        vec![app.name.clone(), app.id.clone(), app.publisher.clone(), short_name(&app.name, &app.id)];
     names.retain(|name| !name.trim().is_empty() && !name.contains(['/', '\\']));
-    names.sort();
-    names.dedup();
+    // Most systems do not care about the case.
+    names.sort_by_key(|name| name.to_lowercase());
+    names.dedup_by_key(|name| name.to_lowercase());
     names
 }
 
@@ -63,7 +63,12 @@ pub fn usual_places(scope: Scope, home: &Path, own: &[String]) -> Vec<Place> {
     let var = |name: &str| env::var_os(name).map(PathBuf::from).filter(|path| path.is_absolute());
     // In these folders, every program has one of its own. The others may do there whatever they like.
     let shared = |folder: PathBuf| {
-        let own = own.iter().map(|name| Place::names(folder.join(name), 3));
+        let is_own = |entry: &fs::DirEntry| {
+            let name = entry.file_name().to_string_lossy().to_lowercase();
+            own.iter().any(|own| own.to_lowercase() == name)
+        };
+        let entries = fs::read_dir(&folder).into_iter().flatten().flatten().filter(is_own);
+        let own = entries.map(|entry| Place::names(entry.path(), 3));
         [Place::names(&folder, 1)].into_iter().chain(own).collect::<Vec<_>>()
     };
     let is_machine = scope == Scope::Machine;
@@ -293,7 +298,7 @@ mod tests {
         } else {
             ".local/share"
         });
-        for folder in ["other", "Acme/data"] {
+        for folder in ["other", "ACME/data"] {
             fs::create_dir_all(share.join(folder)).unwrap();
         }
         let mut manifest = Manifest::default();
@@ -308,7 +313,7 @@ mod tests {
         fs::write(share.join("other/log"), "").unwrap();
         assert!(take().since(&before).is_empty());
         if cfg!(not(windows)) {
-            fs::write(share.join("Acme/data/left"), "").unwrap();
+            fs::write(share.join("ACME/data/left"), "").unwrap();
             fs::create_dir(share.join("new")).unwrap();
             assert_eq!(take().since(&before).new.len(), 2);
         }

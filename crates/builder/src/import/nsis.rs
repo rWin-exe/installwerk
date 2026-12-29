@@ -292,13 +292,16 @@ impl Reader<'_> {
                     self.names.entry("/productversion".into()).or_insert(first);
                 }
                 "setoverwrite" => self.keeps = first.eq_ignore_ascii_case("off"),
-                "bgfont" | "checkbitmap" | "addbrandingimage" => {}
                 "insttype" if !first.starts_with('/') => {
                     let text = "There are no kinds of installation such as \"compact\". People choose the parts themselves, and \
                                 the first kind decides what is ticked";
                     self.sketch.note_about(&line, text, &self.word(&first, "en"));
                 }
-                "page" if first.eq_ignore_ascii_case("custom") => self.custom_page(statement.word(2), &line),
+                "page" if first.eq_ignore_ascii_case("custom") => {
+                    self.custom_page(statement.word(2), &line);
+                    // The second one is called when people leave the page.
+                    self.followed.push(statement.word(3).to_lowercase());
+                }
                 "!insertmacro" => {
                     let argument = statement.word(2);
                     match first.to_lowercase().as_str() {
@@ -531,10 +534,11 @@ impl Reader<'_> {
             version => version.to_owned(),
         };
         let shown = if in_title.is_empty() { self.word(&version, "en") } else { in_title };
-        let name = title.split_once(&shown).map(|(name, _)| name).filter(|_| !shown.is_empty());
-        let name =
-            name.map(|name| name.trim_end_matches([' ', '-', 'v', 'V', '_'])).filter(|name| !name.is_empty());
-        self.sketch.name = name.unwrap_or(&title).to_owned();
+        let name = title.split_once(&shown).map_or("", |(name, _)| name).trim_end_matches([' ', '-', '_']);
+        // `Notes v1.2`, but not `Dev 1.2`
+        let name = [" v", " V", " Version"].iter().find_map(|end| name.strip_suffix(end)).unwrap_or(name);
+        let is_whole = shown.is_empty() || name.trim().is_empty();
+        self.sketch.name = if is_whole { title.clone() } else { name.trim().to_owned() };
         let parts = version.split("${").filter_map(|part| part.split('}').next());
         let file = parts.filter_map(|name| self.missing.get(&name.to_lowercase())).next().cloned();
         self.sketch.version = match file {

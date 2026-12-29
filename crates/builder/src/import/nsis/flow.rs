@@ -77,7 +77,7 @@ impl Reader<'_> {
                 }
                 "${endif}" | "${endunless}" | "${endwhile}" | "${loop}" | "${loopwhile}" | "${loopuntil}"
                 | "${next}" | "${endswitch}" | "${endselect}" => drop(blocks.pop()),
-                "${break}" | "${continue}" | "${default}" | "${caseelse}" => {}
+                "${break}" | "${continue}" | "${default}" | "${caseelse}" | "${ifthen}" | "${ifcmd}" => {}
                 _ if command.starts_with("${case") || command.starts_with("${exit") => {}
                 _ => {
                     if blocks.iter().any(|block| block.now == Truth::Never) {

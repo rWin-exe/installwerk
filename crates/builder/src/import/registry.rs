@@ -121,7 +121,6 @@ impl Sketch {
     pub(super) fn known_places(&mut self) {
         for value in std::mem::take(&mut self.registry) {
             let place = value.place();
-            let is_free = value.when == When::default();
             if place.contains("\\currentversion\\uninstall") {
                 // Every installer enters its program there.
             } else if place.ends_with("\\currentversion\\run") {
@@ -143,7 +142,7 @@ impl Sketch {
                 if value.name.eq_ignore_ascii_case("path") {
                     self.search_path(&value);
                 } else if !value.name.is_empty() {
-                    if !is_free {
+                    if self.is_optional(&value.when) {
                         self.note_about(&value.line, "The variable is always set now", &value.name);
                     }
                     self.variables.insert(value.name.clone(), value.data.text().to_owned());
@@ -169,7 +168,7 @@ impl Sketch {
             match self.program_in(&folder) {
                 Some(program) if self.terminal.contains(&program) => {}
                 Some(program) => {
-                    if value.when != When::default() {
+                    if self.is_optional(&value.when) {
                         let text = "The program can always be started in a terminal now. The script made that optional.";
                         self.note(&value.line, text);
                     }
@@ -182,6 +181,12 @@ impl Sketch {
                 ),
             }
         }
+    }
+
+    /// Whether people can decide about something.
+    fn is_optional(&self, when: &When) -> bool {
+        let is_required = |id: &String| self.components.iter().any(|part| part.id == *id && part.required);
+        when.option.is_some() || when.component.as_ref().is_some_and(|id| !is_required(id))
     }
 
     /// Any program that is installed directly into this folder.

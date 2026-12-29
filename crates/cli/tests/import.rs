@@ -54,6 +54,123 @@ fn a_script_becomes_a_project_next_to_it() {
     assert!(String::from_utf8_lossy(&wrong.stderr).contains("NAME=VALUE"));
 }
 
+/// The same program for both installers, only for the current user.
+#[cfg(windows)]
+const PROGRAMS: [(&str, &str); 2] = [
+    (
+        "setup.iss",
+        r#"
+#define Name "ID"
+[Setup]
+AppName={#Name}
+AppVersion=1.0
+AppPublisher=ID publisher
+PrivilegesRequired=lowest
+DefaultDirName={autopf}\{#Name}
+UninstallDisplayIcon={app}\notes.cmd
+[Components]
+Name: main; Description: Program; Types: full custom; Flags: fixed
+Name: manual; Description: Manual; Types: full
+[Tasks]
+Name: icon; Description: {cm:CreateDesktopIcon}
+[Files]
+Source: dist\*; DestDir: {app}; Excludes: *.txt; Components: main; Flags: recursesubdirs
+Source: dist\manual.txt; DestDir: {app}\manual; Components: manual
+[Icons]
+Name: {group}\{#Name}; Filename: {app}\notes.cmd
+Name: {autodesktop}\{#Name}; Filename: {app}\notes.cmd; Tasks: icon
+[Registry]
+Root: HKCU; Subkey: Software\Classes\.ID; ValueType: string; ValueData: ID.File
+Root: HKCU; Subkey: Software\Classes\ID.File; ValueType: string; ValueData: A note
+Root: HKCU; Subkey: Software\Classes\ID.File\shell\open\command; ValueType: string; ValueData: """{app}\notes.cmd"" ""%1"""
+Root: HKCU; Subkey: Software\ID publisher\{#Name}; ValueType: string; ValueName: Folder; ValueData: {app}
+Root: HKCU; Subkey: Environment; ValueType: expandsz; ValueName: Path; ValueData: "{olddata};{app}"
+[Run]
+Filename: {cmd}; Parameters: "/d /c echo x>""{app}\made.txt"""; Flags: runhidden
+[UninstallRun]
+Filename: {cmd}; Parameters: "/d /c del ""{app}\made.txt"""; Flags: runhidden; RunOnceId: made
+"#,
+    ),
+    (
+        "setup.nsi",
+        r#"
+!include MUI2.nsh
+!define NAME "ID"
+!define LIST "Software\Microsoft\Windows\CurrentVersion\Uninstall\${NAME}"
+Name "${NAME} 1.0"
+OutFile "${NAME}-1.0-setup.exe"
+RequestExecutionLevel user
+InstallDir "$LOCALAPPDATA\Programs\${NAME}"
+!insertmacro MUI_PAGE_COMPONENTS
+!insertmacro MUI_PAGE_DIRECTORY
+!insertmacro MUI_PAGE_INSTFILES
+!insertmacro MUI_LANGUAGE "English"
+Section "Program"
+  SectionIn RO
+  SetOutPath "$INSTDIR"
+  File /r /x "*.txt" "dist\*"
+  CreateDirectory "$SMPROGRAMS\${NAME}"
+  CreateShortcut "$SMPROGRAMS\${NAME}\${NAME}.lnk" "$INSTDIR\notes.cmd"
+  CreateShortcut "$SMPROGRAMS\${NAME}\Uninstall.lnk" "$INSTDIR\uninstall.exe"
+  WriteUninstaller "$INSTDIR\uninstall.exe"
+  WriteRegStr HKCU "${LIST}" "DisplayVersion" "1.0"
+  WriteRegStr HKCU "${LIST}" "Publisher" "ID publisher"
+  WriteRegStr HKCU "Software\ID publisher\${NAME}" "Folder" "$INSTDIR"
+  WriteRegStr HKCR ".ID" "" "ID.File"
+  WriteRegStr HKCR "ID.File" "" "A note"
+  WriteRegStr HKCR "ID.File\shell\open\command" "" '"$INSTDIR\notes.cmd" "%1"'
+  EnVar::AddValue "PATH" "$INSTDIR"
+  nsExec::ExecToLog 'cmd.exe /d /c echo x>"$INSTDIR\made.txt"'
+SectionEnd
+Section "Manual"
+  SetOutPath "$INSTDIR\manual"
+  File "dist\manual.txt"
+SectionEnd
+Section "Icon on the desktop"
+  CreateShortcut "$DESKTOP\${NAME}.lnk" "$INSTDIR\notes.cmd"
+SectionEnd
+Section "Uninstall"
+  nsExec::ExecToLog 'cmd.exe /d /c del "$INSTDIR\made.txt"'
+  Delete "$INSTDIR\uninstall.exe"
+  RMDir /r "$SMPROGRAMS\${NAME}"
+SectionEnd
+"#,
+    ),
+];
+
+/// From the script to an installer that installs everything and leaves nothing behind.
+#[cfg(windows)]
+#[test]
+fn programs_move_with_everything_they_need() {
+    for (name, text) in PROGRAMS {
+        let mut t = Test::new(&format!("import-{}", &name[6..]));
+        for (file, text) in
+            [("notes.cmd", "exit"), ("data/a.dat", "1"), ("manual.txt", "?"), ("todo.txt", "?")]
+        {
+            t.write(&format!("dist/{file}"), text);
+        }
+        t.write(name, &text.replace("ID", &t.id));
+        let shown = t.installwerk(&["import", name]);
+        assert!(!shown.contains("need your attention"), "nothing is missing: {shown}");
+        let installer = t.build("1.0");
+        let project = fs::read_to_string(t.path("installwerk.toml")).unwrap();
+        t.id = project.split("id = \"").nth(1).unwrap().split('"').next().unwrap().to_owned();
+
+        // As people would see it.
+        assert_eq!(t.run(&installer, &["--silent"]), 0);
+        let record = fs::read_to_string(t.state().join("record.json")).unwrap();
+        for part in ["notes.cmd", "a.dat", "manual.txt", "made.txt", "Folder", "searchpath", "Desktop"] {
+            assert!(record.contains(part), "{name}: {part} is missing in {record}");
+        }
+        assert!(!record.contains("todo.txt"), "{name}: {record}");
+        assert_eq!(t.run(&t.state().join("uninstall.exe"), &["--silent"]), 0);
+
+        let mut command = std::process::Command::new(env!("CARGO_BIN_EXE_installwerk"));
+        let out = command.arg("test").arg(&installer).output().unwrap();
+        assert!(out.status.success(), "{name}: {}", String::from_utf8_lossy(&out.stdout));
+    }
+}
+
 /// Otherwise people would have the program twice after the change to Installwerk.
 #[cfg(windows)]
 #[test]
