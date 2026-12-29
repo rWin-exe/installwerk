@@ -2,7 +2,7 @@
 
 All notable changes are listed here. The project follows [Semantic Versioning](https://semver.org).
 
-## Unreleased
+## 1.5.0 – 29 December 2026
 
 - **44 languages, also from right to left.** New are Arabic, Bengali, Bulgarian, Catalan, Croatian, Estonian,
   Hebrew, Hindi, Indonesian, Latvian, Lithuanian, Malay, Persian, European Portuguese, Serbian (in both
