@@ -7,6 +7,9 @@ installwerk import setup.iss
 liest das Skript, `.iss` oder `.nsi`, und schreibt `installwerk.toml` daneben. Das Skript bleibt, wie es ist. Danach steht
 da, um welche Teile des Skripts du dich kümmern musst, jeweils mit Zeile. Dieselbe Liste steht am Ende der Projektdatei.
 
+Im Studio öffnest du das Skript wie ein Projekt oder ziehst es ins Fenster. Es zeigt die Liste und schreibt die
+Projektdatei, sobald du speicherst.
+
 ## Was übernommen wird
 
 | Im Skript | Im Projekt |

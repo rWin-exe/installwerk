@@ -7,6 +7,9 @@ installwerk import setup.iss
 reads the script, `.iss` or `.nsi`, and writes `installwerk.toml` next to it. The script stays as it is. Then it tells
 which parts of the script need your attention, with their lines. The same list is at the end of the project file.
 
+In the Studio, open the script like a project or drag it into the window. It shows the list, and writes the project file
+as soon as you save.
+
 ## What is taken over
 
 | In the script | In the project |
