@@ -14,8 +14,8 @@ All notable changes are listed here. The project follows [Semantic Versioning](h
   older version if there is one, removes it, and says what is left behind. That finds commands without an `undo` and
   settings that do not survive an upgrade, and it fits into continuous integration. [How it works](docs/guide.md#before-you-publish).
 - **`installwerk import` takes over scripts of Inno Setup and NSIS.** It writes a project with everything that has a
-  counterpart, lists the rest with its line, and suggests a command that removes the program of the old installer.
-  [How it works](docs/moving.md).
+  counterpart, lists the rest with its line, and suggests a command that removes the program of the old installer. The
+  Studio opens such scripts as well. [How it works](docs/moving.md).
 - `exclude` knows `./name` for something that is directly in the folder. `name` alone still counts in every folder.
 - **Upgrades keep every file of the new version.** Before, an upgrade could delete the program if its folder was chosen
   under another name, for example through a link or in other case, or if a file or a menu entry was only renamed in

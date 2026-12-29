@@ -198,7 +198,12 @@ Name: extra; Description: {cm:Extra}
 Source: dist\\a.exe; DestDir: {app}
 Source: {#SourcePath}\\b.txt; DestDir: {app}; Tasks: extra
 ";
-    let dir = folder(&[("setup/a.iss", script), ("setup/parts/names.iss", "#define Name \"Acme\"\n")]);
+    let dir = folder(&[
+        ("setup/a.iss", script),
+        // Every file finds others next to it.
+        ("setup/parts/names.iss", "#include \"more/name.iss\"\n"),
+        ("setup/parts/more/name.iss", "#define Name \"Acme\"\n"),
+    ]);
     // Old scripts are neither UTF-8 nor UTF-16.
     fs::write(dir.path().join("setup/german.isl"), b"[CustomMessages]\nExtra=Zus\xe4tzliches\n").unwrap();
     let (project, imported) = read(&dir, "setup/a.iss", &[]);
@@ -429,6 +434,11 @@ fn versions_of_nsis_scripts_are_found() {
     assert_eq!(version(outside, &[]), is("Notes", "{env:VERSION}"));
     assert_eq!(version(outside, &[("version", "4.0")]), is("Notes", "4.0"));
     assert_eq!(version("", &[]), is("Notes", "1.0.0"));
+    // The program is not built yet.
+    let (project, notes) =
+        read_nsis("!getdllversion dist\\notes.exe V\nVIProductVersion ${V1}.${V2}", "File dist\\a.txt", &[]);
+    assert_eq!(project.app.version, "1.0.0");
+    assert_eq!(notes, [r"The version is in a file that is not there yet. Enter it in [app]: dist\notes.exe"]);
 }
 
 /// Whatever is missing or cut off, there is a project that can be read.

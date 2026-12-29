@@ -88,6 +88,8 @@ pub struct Source {
     macros: HashMap<String, Macro>,
     folder: PathBuf,
     base: String,
+    /// `!addincludedir`
+    places: Vec<String>,
     /// Whether a comment is open that covers several lines.
     in_comment: bool,
     /// How deep files and macros are inside of each other.
@@ -202,6 +204,7 @@ impl Source {
                 let name = words[1..].iter().find(|word| !word.starts_with('/')).cloned().unwrap_or_default();
                 self.include(&name, place);
             }
+            "!addincludedir" => self.places.push(word(1).replace('\\', "/")),
             "!cd" => self.base = join(&self.base, &word(1).replace('\\', "/")),
             "!insertmacro" => {
                 let name = word(1).to_lowercase();
@@ -378,8 +381,11 @@ impl Source {
     fn include(&mut self, name: &str, place: &str) {
         let clean = name.replace('\\', "/");
         let short = clean.rsplit('/').next().unwrap_or_default().to_lowercase();
-        match fs::read(self.path(&clean)) {
-            Ok(bytes) if self.depth < DEEPEST => self.file(&decode(&bytes), &clean),
+        let places = self.places.iter().map(|place| join(place, &clean));
+        let found =
+            std::iter::once(clean.clone()).chain(places).find_map(|name| fs::read(self.path(&name)).ok());
+        match found {
+            Some(bytes) if self.depth < DEEPEST => self.file(&decode(&bytes), &clean),
             _ if OWN_FILES.contains(&short.trim_end_matches(".nsh")) || clean.starts_with(NSIS) => {}
             _ => self.notes.push((place.to_owned(), "This included file is missing", name.to_owned())),
         }
@@ -556,8 +562,9 @@ Start: Exec "${UNKNOWN}"
     fn values_come_from_other_files() {
         let dir = tempfile::tempdir().unwrap();
         fs::write(dir.path().join("version.h"), "// x\n#define VERSION \"3.4\" // y\n").unwrap();
-        fs::write(dir.path().join("more.nsh"), "Name \"${V}\"\n").unwrap();
-        let text = "!searchparse /file version.h '#define VERSION \"' V '\"'\n!include more.nsh\n!include MUI2.nsh\n!include gone.nsh";
+        fs::create_dir(dir.path().join("parts")).unwrap();
+        fs::write(dir.path().join("parts/more.nsh"), "Name \"${V}\"\n").unwrap();
+        let text = "!addincludedir parts\n!searchparse /file version.h '#define VERSION \"' V '\"'\n!include more.nsh\n!include MUI2.nsh\n!include gone.nsh";
         let source = read(text, dir.path(), &BTreeMap::new());
         assert_eq!(lines(&source), ["Name 3.4"]);
         assert_eq!(source.statements[0].line, "more.nsh:1");

@@ -9,7 +9,7 @@ use expression::{Value, function, unknown, version};
 use std::{
     collections::{BTreeMap, HashMap},
     fs,
-    path::Path,
+    path::{Path, PathBuf},
 };
 
 /// One line of the script after everything is filled in.
@@ -39,6 +39,8 @@ pub struct Preprocessor {
     pub lines: Vec<Line>,
     /// Place, text and what it is about.
     pub notes: Vec<(String, &'static str, String)>,
+    /// Folders of the included files that are open at the moment.
+    places: Vec<PathBuf>,
     /// How deep files include each other and macros call each other.
     depth: usize,
 }
@@ -210,12 +212,17 @@ impl Preprocessor {
         let system = rest.starts_with('<');
         let name =
             if system { rest.trim_matches(['<', '>']).into() } else { self.evaluate(rest, folder).text() };
-        let file = folder.join(name.replace('\\', "/"));
-        match fs::read(&file) {
-            Ok(bytes) if !system && self.depth < DEEPEST => {
+        let name = name.replace('\\', "/");
+        // The folder of the file that includes it comes first, and then the one of the script.
+        let own = self.places.last().map(|place| place.join(&name));
+        let files = [own, Some(folder.join(&name))];
+        let found = files.into_iter().flatten().find_map(|file| Some((fs::read(&file).ok()?, file)));
+        match found {
+            Some((bytes, file)) if !system && self.depth < DEEPEST => {
                 self.depth += 1;
-                let name = name.replace('\\', "/");
+                self.places.push(file.parent().unwrap_or(folder).to_owned());
                 self.read(&super::decode(&bytes), &name, folder);
+                self.places.pop();
                 self.depth -= 1;
             }
             _ => self.notes.push((place.to_owned(), "This included file is missing", name)),

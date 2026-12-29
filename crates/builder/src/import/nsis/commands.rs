@@ -16,7 +16,8 @@ const ONLY_LATER: &str = "Not taken over, because it is only known while install
 const UNDO: &str = "When uninstalling, Installwerk only deletes what it has installed. More is possible with the undo of a command";
 
 /// Folders of Windows whose programs are found by their name.
-const SYSTEM: [&str; 4] = ["$sysdir\\", "$windir\\sysnative\\", "$windir\\system32\\", "$windir\\"];
+const SYSTEM: [&str; 5] =
+    ["$sysdir\\", "$windir\\sysnative\\", "$windir\\system32\\", "$windir\\syswow64\\", "$windir\\"];
 
 /// Beginnings of macros and plugins that only calculate, ask or show something.
 const HARMLESS: [&str; 38] = [

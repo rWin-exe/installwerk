@@ -297,7 +297,10 @@ impl Reader<'_> {
     /// Everything that is not in the script itself.
     fn outside(&mut self, filled: &str, line: &str) {
         for name in filled.split("{env:").skip(1).filter_map(|rest| rest.split('}').next()) {
-            self.sketch.note_about(line, OUTSIDE, name);
+            // Those that are in a missing file get a remark of their own.
+            if !self.missing.contains_key(&name.to_lowercase()) {
+                self.sketch.note_about(line, OUTSIDE, name);
+            }
         }
     }
 
