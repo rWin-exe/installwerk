@@ -488,10 +488,11 @@ fn undos(setting: &Setting, wanted: impl Fn(&Command) -> bool) -> Result<Vec<Run
     mine.filter_map(|c| c.undo.as_ref()).map(|undo| setting.run(undo)).collect()
 }
 
-/// Deletes folders that are empty. Those with files of the user stay.
+/// Deletes folders that are empty. Those with files of the user stay. On Windows, a command that has just ended can hold
+/// on to the folder it was started in for a moment.
 fn remove_folders(folders: impl Iterator<Item = impl AsRef<Path>>) {
     for folder in folders {
-        let _ = fs::remove_dir(folder);
+        let _ = retry(|| fs::remove_dir(folder.as_ref()));
     }
 }
 

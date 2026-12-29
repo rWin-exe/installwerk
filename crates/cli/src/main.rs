@@ -1,5 +1,7 @@
 //! The `installwerk` command.
 
+mod trial;
+
 use anyhow::{Context, Result, bail};
 use clap::{CommandFactory, Parser, Subcommand};
 use clap_mangen::Man;
@@ -16,8 +18,10 @@ use installwerk_core::{
     Platform,
     container::Level,
     lang::{self, Language, Msg},
+    manifest::Scope,
 };
 use std::{
+    ffi::OsString,
     io::{BufRead, IsTerminal, Write},
     path::{Path, PathBuf},
     process::ExitCode,
@@ -73,6 +77,21 @@ enum Command {
         #[arg(long)]
         unsigned: bool,
     },
+    /// Try finished installers: install, repair, upgrade and remove the program, and tell what is left behind
+    Test {
+        /// Finished installers; those for other systems are skipped
+        #[arg(required = true)]
+        installers: Vec<PathBuf>,
+        /// Installer of an older version, to try the upgrade as well
+        #[arg(long, value_name = "INSTALLER")]
+        from: Option<PathBuf>,
+        /// Who gets the program: user or machine. Without a choice, it is what the project suggests
+        #[arg(long, value_parser = scope)]
+        scope: Option<Scope>,
+        /// Options for the installer itself, for example: -- --answer port=80
+        #[arg(last = true)]
+        options: Vec<OsString>,
+    },
     /// Create the key that protects updates, or copy it from and to other computers
     Key {
         /// Project file or folder
@@ -120,6 +139,9 @@ fn run(args: Args) -> Result<bool> {
         Command::Check { project, json } => check(&project, json),
         Command::Build { project, target, format, fast, unsigned } => {
             build(&project, &target, &format, fast, unsigned)
+        }
+        Command::Test { installers, from, scope, options } => {
+            trial::run(&trial::Order { installers, from, scope, options })
         }
         Command::Key { project, export, import } => key(&project, export.as_deref(), import.as_deref()),
         Command::Schema => {
@@ -225,6 +247,14 @@ fn question(text: &str, default: &str, ask: bool) -> Result<String> {
     std::io::stdin().lock().read_line(&mut line)?;
     let line = line.trim();
     Ok(if line.is_empty() { default.to_owned() } else { line.to_owned() })
+}
+
+fn scope(text: &str) -> Result<Scope, String> {
+    match text {
+        "user" => Ok(Scope::User),
+        "machine" => Ok(Scope::Machine),
+        _ => Err("possible are user, machine".into()),
+    }
 }
 
 fn format(text: &str) -> Result<Format, String> {

@@ -238,6 +238,13 @@ formats = ["installer", "deb", "rpm", "pacman", "xbps", "eopkg", "pisi", "gpkg",
     project: .
 ```
 
+**Try the finished installer there as well.** The step fails if something is left behind after uninstalling. Installers
+for other systems are skipped.
+
+```yaml
+- run: installwerk test out/*.run
+```
+
 **Install on many computers without questions**
 
 ```sh

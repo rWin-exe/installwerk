@@ -10,6 +10,9 @@ All notable changes are listed here. The project follows [Semantic Versioning](h
   `languages` offer them after the next build.
 - **The Studio speaks all of them too.** Before, it knew English, German and Spanish.
 - For Arabic, Persian, Hebrew and Urdu, the text is written from right to left and the whole window is mirrored.
+- **`installwerk test` tries finished installers** before others do: it installs the program, repairs it, upgrades it from an
+  older version if there is one, removes it, and says what is left behind. That finds commands without an `undo` and
+  settings that do not survive an upgrade, and it fits into continuous integration. [How it works](docs/guide.md#before-you-publish).
 - **Upgrades keep every file of the new version.** Before, an upgrade could delete the program if its folder was chosen
   under another name, for example through a link or in other case, or if a file or a menu entry was only renamed in
   case. A file may also become a folder in a later version, and the other way round.
