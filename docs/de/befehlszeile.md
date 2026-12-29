@@ -1,7 +1,8 @@
 # Befehlszeile fertiger Installer
 
 Jeder Installer, den Installwerk baut, versteht diese Optionen. Sie machen es möglich, ein Programm auf vielen
-Computern oder aus einem Skript zu installieren, ohne jedes Fenster.
+Computern oder aus einem Skript zu installieren, ohne jedes Fenster. Für MSI-Pakete gibt es stattdessen
+[Befehle von Windows](msi.md#für-administratoren).
 
 ```sh
 setup --silent --folder "/opt/notes" --components "+docs,-examples"

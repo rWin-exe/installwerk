@@ -38,13 +38,16 @@ other forms, it can be built on every system.
 
 | What to do | Command |
 |---|---|
-| Install without any questions | `msiexec /i Acme-Notes-Setup-1.4.0-windows-x64.msi /qn` |
+| Install without any questions | `msiexec /i Acme-Notes-Setup-1.4.0-windows-x64.msi /qn /norestart` |
 | Use another folder | add `INSTALLDIR="D:\Programs\Acme Notes"` |
 | Choose the parts | add `ADDLOCAL=Main,manual` |
 | Install all parts | add `ADDLOCAL=ALL` |
 | Write a log | add `/l*v log.txt` |
-| Repair | `msiexec /fa FILE /qn` |
-| Remove | `msiexec /x FILE /qn` |
+| Repair | `msiexec /fa FILE /qn /norestart` |
+| Remove | `msiexec /x FILE /qn /norestart` |
+
+If the program is open, Windows may not be able to replace all files until the computer starts the next time. The exit
+code is `3010` then. Without `/norestart`, it would restart the computer right away and ask nobody.
 
 `Main` is the program itself. Every component and every option of the project is a part of its own. It has the name of
 its `id`, with an underscore instead of every other sign. The options for shortcuts are called `shortcut_menu`,

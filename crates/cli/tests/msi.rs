@@ -510,6 +510,46 @@ fn files_with_paths_need_the_usual_folder() {
     w.expect_clean(PROGRAM);
 }
 
+/// Nobody closes a program because the company distributes a new version at that moment.
+#[test]
+fn open_programs_do_not_stop_a_new_version() {
+    let Some(w) = Workshop::new() else { return };
+    if is_imitation() {
+        return;
+    }
+    let program = fs::read(env::current_exe().unwrap()).unwrap();
+    let mut packages = Vec::new();
+    for version in ["1.0", "2.0"] {
+        // A few letters at the end make it another file.
+        let open = [&program, version.as_bytes()].concat();
+        fs::write(w.dir.path().join("dist/open.exe"), open).unwrap();
+        packages.push(w.build(version, "msi", ""));
+    }
+    w.expect(0, "i", &packages[0], "");
+    let path = format!("{PROGRAM}\\open.exe");
+    let mut open = Command::new(&path).args(["--ignored", "--exact", "wait"]).spawn().unwrap();
+    // Windows may want to restart the computer to get rid of the old file, but the new one is there at once.
+    let code = w.msiexec("i", &packages[1], "/norestart");
+    let still_open = open.try_wait().unwrap().is_none();
+    println!("still open: {still_open}");
+    let _ = open.kill();
+    let _ = open.wait();
+    assert!(code == 0 || code == 3010, "{code}");
+    assert!(fs::read(&path).unwrap().ends_with(b"2.0"));
+    assert_eq!(listed(), ["2.0.0"]);
+    let code = w.msiexec("x", &packages[1], "/norestart");
+    assert!(code == 0 || code == 3010, "{code}");
+    told();
+    w.expect_clean(PROGRAM);
+}
+
+/// Stands for a program that somebody uses.
+#[test]
+#[ignore = "started by another test"]
+fn wait() {
+    std::thread::sleep(std::time::Duration::from_secs(120));
+}
+
 /// Much of what programs consist of cannot become smaller, and Windows unpacks large ones in several parts.
 #[test]
 fn large_programs_arrive_complete() {

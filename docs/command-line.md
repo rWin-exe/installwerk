@@ -1,7 +1,8 @@
 # Command line of finished installers
 
 Every installer that Installwerk builds understands these options. They make it possible to install a
-program on many computers or from a script, without any window.
+program on many computers or from a script, without any window. For MSI packages, there are
+[commands of Windows](msi.md#for-administrators) instead.
 
 ```sh
 setup --silent --folder "/opt/notes" --components "+docs,-examples"

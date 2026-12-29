@@ -40,13 +40,16 @@ Installwerk steckt nichts darin. Wie alle anderen Formen lässt es sich auf jede
 
 | Was du tun willst | Befehl |
 |---|---|
-| Ohne Fragen installieren | `msiexec /i Acme-Notes-Setup-1.4.0-windows-x64.msi /qn` |
+| Ohne Fragen installieren | `msiexec /i Acme-Notes-Setup-1.4.0-windows-x64.msi /qn /norestart` |
 | Einen anderen Ordner verwenden | dazu `INSTALLDIR="D:\Programme\Acme Notes"` |
 | Bestandteile auswählen | dazu `ADDLOCAL=Main,manual` |
 | Alle Bestandteile installieren | dazu `ADDLOCAL=ALL` |
 | Ein Protokoll schreiben | dazu `/l*v protokoll.txt` |
-| Reparieren | `msiexec /fa DATEI /qn` |
-| Entfernen | `msiexec /x DATEI /qn` |
+| Reparieren | `msiexec /fa DATEI /qn /norestart` |
+| Entfernen | `msiexec /x DATEI /qn /norestart` |
+
+Ist das Programm geöffnet, kann Windows manche Dateien womöglich erst beim nächsten Start des Computers ersetzen. Der
+Rückgabewert ist dann `3010`. Ohne `/norestart` würde es den Computer sofort neu starten, ohne jemanden zu fragen.
 
 `Main` ist das Programm selbst. Jede Komponente und jede Option des Projekts ist ein eigener Bestandteil. Er heißt wie
 ihre `id`, mit einem Unterstrich anstelle jedes anderen Zeichens. Die Optionen für Verknüpfungen heißen
