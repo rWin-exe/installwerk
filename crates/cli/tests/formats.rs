@@ -580,6 +580,16 @@ fn msi_packages_are_complete() {
         let files =
             has("File", &["|notes|", "|übersicht für alle.txt|4|", "|.hidden|0|", "|settings.ini|4|"]);
         assert_eq!(files.len(), 5);
+        // Windows recognises older versions by these numbers. If they ever changed, nobody could upgrade any more.
+        has("Property", &["UpgradeCode|{F4E949D6-DEDE-58D9-9B34-B5DEB559C6C4}"]);
+        has(
+            "Component",
+            &[
+                "has_notes|{1A7A4F5D-854F-5B45-8A55-02403633725D}|",
+                "with_Main|{217E32C8-B044-5430-AA07-078A33D81154}|",
+                "shortcuts_Main|{2119C6C6-B019-5C5A-848D-22C25B9E869B}|",
+            ],
+        );
         // The settings are never replaced and never removed.
         has("Component", &["|INSTALLDIR|400|-|file_settings.ini"]);
         has("Registry", &["|2|Software\\Classes\\.note|-|acme.notes.note|", "\"[INSTALLDIR]notes\" \"%1\""]);
