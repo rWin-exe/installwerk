@@ -1,5 +1,6 @@
 //! The parts of the Windows registry that installers use.
 
+use super::state::own_names;
 use installwerk_core::{Manifest, manifest::Scope};
 use std::ptr::{null, null_mut};
 use windows_sys::Win32::{
@@ -23,7 +24,7 @@ enum View {
 /// Reports every key and, where they matter, every value with its contents.
 pub fn look(manifest: &Manifest, scope: Scope, found: &mut dyn FnMut(String, Option<Vec<u8>>)) {
     let own = [
-        (r"Software", View::Keys(2)),
+        (r"Software", View::Keys(1)),
         (r"Software\Classes", View::Keys(1)),
         (r"Software\Microsoft\Windows\CurrentVersion\Uninstall", View::Keys(1)),
         (r"Software\Microsoft\Windows\CurrentVersion\App Paths", View::Keys(1)),
@@ -41,6 +42,13 @@ pub fn look(manifest: &Manifest, scope: Scope, found: &mut dyn FnMut(String, Opt
     if scope == Scope::Machine {
         for (path, view) in own.iter().chain(&machine) {
             look_at("HKLM", path, *view, found);
+        }
+    }
+    // Other programs may do in their keys whatever they like.
+    for name in own_names(manifest) {
+        look_at("HKCU", &format!("Software\\{name}"), View::Keys(2), found);
+        if scope == Scope::Machine {
+            look_at("HKLM", &format!("Software\\{name}"), View::Keys(2), found);
         }
     }
     let usual = if scope == Scope::Machine { "HKLM" } else { "HKCU" };

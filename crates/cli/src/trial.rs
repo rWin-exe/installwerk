@@ -14,7 +14,7 @@ use installwerk_core::{
     manifest::Scope,
     record::{Item, Record},
 };
-use state::{Changes, Place, State, outermost, usual_places};
+use state::{Changes, Place, State, outermost, own_names, usual_places};
 use std::{
     env,
     ffi::OsString,
@@ -196,7 +196,7 @@ impl<'a> Trial<'a> {
             Some(home) => vec![Place::whole(home)],
             None => {
                 self.note("It is tried on this very computer. Only the usual places are watched.");
-                usual_places(self.scope, &self.personal_folder())
+                usual_places(self.scope, &self.personal_folder(), &own_names(&self.manifest))
             }
         };
         let Some(answer) = self.plan()? else { return Ok(()) };

@@ -1,5 +1,6 @@
 //! What a computer looks like, as far as installers can change it. Two of these states can be compared.
 
+use installwerk_builder::compile::short_name;
 use installwerk_core::{Manifest, Os, container::file_hash, manifest::Scope};
 use std::{
     collections::{BTreeMap, BTreeSet},
@@ -44,47 +45,73 @@ fn uniform(path: &Path) -> PathBuf {
     path.components().collect()
 }
 
-/// The places where installers usually leave something. `home` is the personal folder.
-pub fn usual_places(scope: Scope, home: &Path) -> Vec<Place> {
+/// Names that a program and its publisher use for their folders and keys.
+pub fn own_names(manifest: &Manifest) -> Vec<String> {
+    let app = &manifest.app;
+    let short = short_name(&app.name, &app.id);
+    let mut names = vec![app.name.clone(), app.id.clone(), app.publisher.clone(), short];
+    names.push(app.publisher.to_lowercase());
+    names.retain(|name| !name.trim().is_empty() && !name.contains(['/', '\\']));
+    names.sort();
+    names.dedup();
+    names
+}
+
+/// The places where installers usually leave something. `home` is the personal folder, and `own` are the names that the
+/// program uses.
+pub fn usual_places(scope: Scope, home: &Path, own: &[String]) -> Vec<Place> {
     let var = |name: &str| env::var_os(name).map(PathBuf::from).filter(|path| path.is_absolute());
+    // In these folders, every program has one of its own. The others may do there whatever they like.
+    let shared = |folder: PathBuf| {
+        let own = own.iter().map(|name| Place::names(folder.join(name), 3));
+        [Place::names(&folder, 1)].into_iter().chain(own).collect::<Vec<_>>()
+    };
+    let is_machine = scope == Scope::Machine;
     let mut places = Vec::new();
     match Os::current() {
         Os::Windows => {
             if let Some(local) = var("LOCALAPPDATA") {
-                places.extend([Place::names(&local, 1), Place::names(local.join("Programs"), 2)]);
+                places.extend(shared(local.join("Programs")));
                 places.push(Place::whole(local.join("Installwerk")));
+                places.extend(shared(local));
             }
-            for (name, shared) in [("APPDATA", false), ("ProgramData", true)] {
-                let Some(folder) = var(name).filter(|_| !shared || scope == Scope::Machine) else { continue };
+            for (name, is_shared) in [("APPDATA", false), ("ProgramData", true)] {
+                let Some(folder) = var(name).filter(|_| !is_shared || is_machine) else { continue };
                 places.push(Place::exact(folder.join("Microsoft/Windows/Start Menu/Programs"), 3));
-                places.push(Place::names(folder, 2));
+                places.extend(shared(folder));
             }
             places.extend([Place::names(home, 1), Place::exact(home.join("Desktop"), 1)]);
-            if scope == Scope::Machine {
+            if is_machine {
                 places.extend(var("PUBLIC").map(|public| Place::exact(public.join("Desktop"), 1)));
                 let programs = ["ProgramFiles", "ProgramFiles(x86)", "CommonProgramFiles"];
-                places.extend(programs.iter().filter_map(|name| var(name)).map(|p| Place::names(p, 2)));
+                places.extend(programs.iter().filter_map(|name| var(name)).flat_map(&shared));
                 places.extend(var("CommonProgramFiles").map(|p| Place::whole(p.join("Installwerk"))));
             }
         }
         Os::Macos => {
             let library = home.join("Library");
-            places.extend([Place::exact(home, 1), Place::names(&library, 2)]);
+            places.extend([Place::exact(home, 1), Place::names(&library, 1)]);
             places.push(Place::exact(library.join("LaunchAgents"), 1));
-            if scope == Scope::Machine {
-                places.extend(["/Applications", "/Library", "/usr/local"].map(|path| Place::names(path, 2)));
+            places.extend(shared(library.join("Application Support")));
+            if is_machine {
+                let folders = ["/Applications", "/Library", "/Library/Application Support"];
+                places.extend(folders.map(PathBuf::from).into_iter().flat_map(&shared));
                 let exact = ["/Library/LaunchDaemons", "/Library/LaunchAgents", "/private/etc"];
                 places.extend(exact.map(|path| Place::exact(path, 1)));
+                places.push(Place::names("/usr/local", 2));
                 places.push(Place::whole("/Library/Application Support/Installwerk"));
             }
         }
         Os::Linux | Os::Freebsd => {
             places.extend([Place::exact(home, 1), Place::exact(home.join(".config/systemd"), ALL)]);
-            places.extend([".config", ".local"].map(|name| Place::names(home.join(name), 3)));
-            if scope == Scope::Machine {
+            let names = [".config/autostart", ".local/bin", ".local/share/applications"];
+            places.extend(names.map(|name| Place::names(home.join(name), 1)));
+            places.extend([".config", ".local/share"].into_iter().flat_map(|name| shared(home.join(name))));
+            if is_machine {
                 places.extend(["/etc", "/usr/local/etc"].map(|path| Place::exact(path, 3)));
                 places.extend(["/usr/local", "/usr/share"].map(|path| Place::names(path, 3)));
-                places.extend(["/opt", "/srv", "/var/lib", "/var/db"].map(|path| Place::names(path, 2)));
+                let folders = ["/opt", "/srv", "/var/lib", "/var/db"];
+                places.extend(folders.map(PathBuf::from).into_iter().flat_map(&shared));
                 let states = ["/var/lib/installwerk", "/var/db/installwerk"];
                 places.extend(states.map(Place::whole));
             }
@@ -92,6 +119,10 @@ pub fn usual_places(scope: Scope, home: &Path) -> Vec<Place> {
     }
     places
 }
+
+/// The system writes these anew whenever it likes.
+const RESTLESS: [&str; 5] =
+    ["/etc/adjtime", "/etc/cups", "/etc/ld.so.cache", "/etc/mtab", "/etc/resolv.conf"];
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 enum Thing {
@@ -143,6 +174,9 @@ impl State {
     fn look(&mut self, folder: &Path, depth: usize, contents: bool) {
         for entry in fs::read_dir(folder).into_iter().flatten().flatten() {
             let path = entry.path();
+            if RESTLESS.iter().any(|restless| path == Path::new(restless)) {
+                continue;
+            }
             let Ok(about) = path.symlink_metadata() else { continue };
             let size = about.len();
             let thing = if about.is_dir() {
@@ -248,6 +282,36 @@ mod tests {
         let new: Vec<String> = outermost(&changes.new).into_iter().cloned().collect();
         assert_eq!(new, names(&["new.txt", "new/folder/file"]));
         assert!(take(dir.path()).without(&path("new")).since(&before).new == names(&["new.txt"]));
+    }
+
+    /// Services of the system write there at any time, for example those that tidy up logs.
+    #[test]
+    fn others_may_do_what_they_like_in_their_folders() {
+        let dir = tempfile::tempdir().unwrap();
+        let share = dir.path().join(if cfg!(target_os = "macos") {
+            "Library/Application Support"
+        } else {
+            ".local/share"
+        });
+        for folder in ["other", "Acme/data"] {
+            fs::create_dir_all(share.join(folder)).unwrap();
+        }
+        let mut manifest = Manifest::default();
+        (manifest.app.name, manifest.app.publisher) = ("Notes".into(), "Acme".into());
+        let take = || {
+            let mut places = usual_places(Scope::User, dir.path(), &own_names(&manifest));
+            // On Windows, the real folders are somewhere else.
+            places.retain(|place| place.path.starts_with(dir.path()));
+            State::take(&places, &Manifest::default(), Scope::User)
+        };
+        let before = take();
+        fs::write(share.join("other/log"), "").unwrap();
+        assert!(take().since(&before).is_empty());
+        if cfg!(not(windows)) {
+            fs::write(share.join("Acme/data/left"), "").unwrap();
+            fs::create_dir(share.join("new")).unwrap();
+            assert_eq!(take().since(&before).new.len(), 2);
+        }
     }
 
     #[test]
