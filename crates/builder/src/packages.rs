@@ -8,6 +8,7 @@ pub mod deb;
 pub mod dmg;
 pub mod gpkg;
 mod libraries;
+pub mod msi;
 pub mod pacman;
 pub mod pisi;
 pub mod pkg;
@@ -391,7 +392,7 @@ fn arch(target: Platform, format: Format) -> &'static str {
 pub fn file_name(compiled: &Compiled, target: Platform, format: Format) -> Option<String> {
     let ((name, version), arch) = (label(compiled, format), arch(target, format));
     Some(match format {
-        Format::Installer | Format::Portable | Format::Dmg => return None,
+        Format::Installer | Format::Portable | Format::Dmg | Format::Msi => return None,
         Format::Deb => format!("{name}_{version}_{arch}.deb"),
         Format::Rpm => format!("{name}-{version}-1.{arch}.rpm"),
         Format::Pacman => format!("{name}-{version}-1-{arch}.pkg.tar.zst"),
@@ -426,6 +427,9 @@ pub fn check(compiled: &Compiled, project: &Project) -> Vec<Diagnostic> {
         }
     }
     let fits = |f: &&Format| m.platform.is_some_and(|target| f.fits(target));
+    if formats.iter().filter(fits).any(|f| *f == Format::Msi) {
+        messages.extend(msi::check(compiled));
+    }
     for format in formats.iter().filter(fits) {
         let needs = &project.requirements;
         let (system, wanted) = match format {

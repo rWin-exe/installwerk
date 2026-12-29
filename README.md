@@ -84,8 +84,9 @@ installwerk build
 
 The result is a finished installer for every system: a modern wizard in light and dark, a clean
 uninstaller, upgrades in place, a silent mode for automation, and a text mode for servers. The same
-project also becomes a portable archive, a disk image for macOS, and packages for Debian, Fedora, Arch Linux, Void
-Linux, Solus, PisiLinux, Gentoo, Slackware, Alpine Linux and [FreeBSD](docs/freebsd.md).
+project also becomes a portable archive, a disk image for macOS, an [MSI package](docs/msi.md) for companies, and
+packages for Debian, Fedora, Arch Linux, Void Linux, Solus, PisiLinux, Gentoo, Slackware, Alpine Linux and
+[FreeBSD](docs/freebsd.md).
 
 <p align="center">
   <img src="docs/images/wizard-light-en.png" width="49%" alt="Choosing the installation folder, light theme">

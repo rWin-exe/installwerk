@@ -251,4 +251,5 @@ for other systems are skipped.
 Acme-Notes-Setup-1.4.0-windows-x64.exe --silent --scope machine --components "+manual"
 ```
 
-[More about this](command-line.md), including files with prepared answers.
+[More about this](command-line.md), including files with prepared answers. Companies with Windows often prefer
+[MSI packages](msi.md), which group policies and similar tools distribute.

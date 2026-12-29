@@ -969,6 +969,9 @@ pub enum Format {
     /// A disk image for macOS. An application is dragged into the folder of all applications; if there is
     /// more to set up, the image contains the installer.
     Dmg,
+    /// An MSI package, with which companies distribute programs to many computers. It is installed for everyone and
+    /// asks nothing.
+    Msi,
     /// A package for Debian, Ubuntu and their relatives.
     Deb,
     /// A package for Fedora, openSUSE, Red Hat and their relatives.
@@ -993,10 +996,11 @@ pub enum Format {
 }
 
 impl Format {
-    pub const ALL: [Format; 13] = [
+    pub const ALL: [Format; 14] = [
         Format::Installer,
         Format::Portable,
         Format::Dmg,
+        Format::Msi,
         Format::Deb,
         Format::Rpm,
         Format::Pacman,
@@ -1013,6 +1017,7 @@ impl Format {
         match self {
             Format::Installer | Format::Portable => true,
             Format::Dmg => target.os == Os::Macos,
+            Format::Msi => target.os == Os::Windows,
             Format::Eopkg | Format::Pisi => target.os == Os::Linux && target.arch != Some(Arch::Arm64),
             Format::Pkg => target.os == Os::Freebsd,
             _ => target.os == Os::Linux,
@@ -1024,6 +1029,7 @@ impl Format {
             Format::Installer => "installer",
             Format::Portable => "portable",
             Format::Dmg => "dmg",
+            Format::Msi => "msi",
             Format::Deb => "deb",
             Format::Rpm => "rpm",
             Format::Pacman => "pacman",

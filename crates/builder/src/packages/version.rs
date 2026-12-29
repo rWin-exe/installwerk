@@ -84,6 +84,18 @@ pub fn notation(version: &str, format: Format) -> String {
     out
 }
 
+/// Windows Installer knows three numbers with limits, and ignores a fourth one. Years are the only larger ones that are
+/// common, so 2026.12 becomes 26.12. `None` if there is no room for the version.
+pub fn windows(version: &str) -> Option<String> {
+    let mut numbers = numbers(parts(version).main);
+    numbers.resize(numbers.len().clamp(3, 4), 0);
+    if (2000..=2255).contains(&numbers[0]) {
+        numbers[0] -= 2000;
+    }
+    let fits = numbers.iter().zip([255, 255, 65_535, 65_535]).all(|(number, most)| *number <= most);
+    fits.then(|| numbers.iter().map(u64::to_string).collect::<Vec<_>>().join("."))
+}
+
 /// Solus and PisiLinux count releases besides the version. This number grows with the version: 1.4.0 becomes 1004000.
 pub fn release(version: &str) -> u64 {
     let Parts { main, stage, .. } = parts(version);
@@ -137,6 +149,21 @@ mod tests {
         );
         for version in ["2.0.0-beta.1", "2.0-alpha", "1.4.0+12"] {
             assert_eq!(notation(version, Format::Pisi), notation(version, Format::Eopkg));
+        }
+    }
+
+    #[test]
+    fn windows_has_limits() {
+        for (version, expected) in [
+            ("1.4", Some("1.4.0")),
+            ("v2.0.0-beta.1", Some("2.0.0")),
+            ("1.2.3.4", Some("1.2.3.4")),
+            ("2026.12.24", Some("26.12.24")),
+            ("1.300.0", None),
+            ("1.0.20261224", None),
+            ("300.1", None),
+        ] {
+            assert_eq!(windows(version).as_deref(), expected, "{version}");
         }
     }
 

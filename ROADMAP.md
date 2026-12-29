@@ -223,3 +223,12 @@ installer that was built on another system installs and uninstalls cleanly on Fr
 
 **Done when** the trial finds files and settings that are left behind on all systems, and scripts of well-known programs
 become projects that can be read without knowing the script.
+
+### 13 · Companies
+
+- [x] MSI packages for Windows, described in the tables of Windows and written without the tools of Microsoft
+- [x] Components and options as features, any folder, and both stay for the next version
+- [x] They replace what the installer has installed for everyone
+
+**Done when** Windows installs, repairs, upgrades and removes such a package and leaves nothing behind but the settings,
+no matter on which system it was built.

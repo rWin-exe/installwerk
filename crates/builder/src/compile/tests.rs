@@ -447,6 +447,58 @@ fn needs_and_questions_are_complete_and_checked() {
 }
 
 #[test]
+fn msi_packages_tell_what_they_cannot_do() {
+    let files = ["dist/notes.exe", "dist/sync.exe", "dist/macro.txt"];
+    let project = |version: &str, more: &str| {
+        let app = APP.replace("1.0", version);
+        format!(
+            "{app}main = \"notes\"\n[[files]]\nfrom = \"dist\"\nexclude = [\"macro.txt\"]\n{more}\
+             [build]\ntargets = [\"windows-x64\"]\nformats = [\"msi\"]\n"
+        )
+    };
+    // A package is for everyone, so it may have services without saying that there is no other way.
+    let service = "[[services]]\nname = \"sync\"\nprogram = \"sync\"\n";
+    let (compiled, messages) = run(&files, &project("2026.12.24", service), "windows-x64");
+    assert!(compiled.is_some() && messages.is_empty(), "{messages:?}");
+    let with_installer = project("1.0", service).replace("[\"msi\"]", "[\"installer\", \"msi\"]");
+    assert!(
+        errors(&files, &with_installer, "windows-x64").contains("Windows allows background services only")
+    );
+
+    assert!(
+        errors(&files, &project("1.70000", ""), "windows-x64").contains("cannot have the version 1.70000")
+    );
+    let choice = "[[components]]\nid = \"sync\"\nname = \"Synchronisation\"\n";
+    for (more, field, expected) in [
+        (
+            "[[files]]\nfrom = \"dist/macro.txt\"\nto = \"{documents}/Notes\"\n",
+            "build.formats",
+            "the MSI package lacks 1 files",
+        ),
+        (
+            "[requirements]\nsoftware = [\"vcredist\"]\n",
+            "requirements.software",
+            "cannot install other software: Microsoft Visual C++",
+        ),
+        (
+            &format!("{choice}{service}component = \"sync\"\n"),
+            "services",
+            "administrators cannot choose the service sync",
+        ),
+        (
+            "[[registry]]\nkey = \"HKCU/Software/Acme\"\nname = \"Size\"\nvalue = 1\n",
+            "registry",
+            "1 values in the registry only reach the person who installs",
+        ),
+    ] {
+        let (compiled, messages) = run(&files, &project("1.0", more), "windows-x64");
+        assert!(compiled.is_some(), "{messages:?}");
+        let found = messages.iter().any(|m| m.field == field && m.message.to_string().contains(expected));
+        assert!(found, "expected {expected:?} in {messages:?}");
+    }
+}
+
+#[test]
 fn hard_line_breaks_in_licences_disappear() {
     let text = "MIT License\n\nCopyright (c) 2026\n\n\
                 Permission is hereby granted, free of charge, to any person obtaining a copy\n\

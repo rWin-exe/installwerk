@@ -141,3 +141,16 @@ Gegenstück hat. Bei allem anderen sagt er, in welcher Zeile es steht und welche
 
 Der Preis dafür: Jemand muss sich das Ergebnis ansehen. Aber ein Projekt, das vollständig aussieht und es nicht ist, würde
 erst denen auffallen, die es installieren.
+
+## 18. MSI-Pakete beschreiben das Projekt, statt den Installer zu verstecken
+
+Der einfache Weg zu einem MSI-Paket ist, den Installer hineinzulegen und zu starten. Bekannte Programme machen das so.
+Aber dann weiß Windows nicht, was zum Programm gehört. Es kann nichts reparieren und keine halbe Installation
+rückgängig machen, Administratoren sehen nichts und können nichts auswählen, und das Programm steht zweimal in der Liste.
+Deshalb wird das Projekt in die Tabellen von Windows übersetzt, genau wie in die Formate der Linux-Distributionen, und
+von Installwerk steckt nichts darin.
+
+Der Preis dafür: Alles, was Installwerk kann, gibt es ein zweites Mal nach Art von Windows, und einiges geht nicht:
+Fragen, Dateien, die beim Installieren ausgefüllt werden, und Software anderer. Behälter, Archiv und Datenbank werden
+hier selbst geschrieben, denn die Werkzeuge von Microsoft laufen nur unter Windows. Darum lesen und installieren andere
+Bibliotheken, Wine und Windows selbst solche Pakete, sobald sich an Installwerk etwas ändert.

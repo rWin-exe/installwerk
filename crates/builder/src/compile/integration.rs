@@ -192,11 +192,7 @@ impl Compiler<'_> {
             // Packages for package managers are always installed for everyone.
             let formats = &project.build.formats;
             let installer = formats.is_empty() || formats.contains(&project::Format::Installer);
-            let strict = match self.target.os {
-                Os::Windows => true,
-                Os::Freebsd => installer,
-                Os::Macos | Os::Linux => false,
-            };
+            let strict = installer && matches!(self.target.os, Os::Windows | Os::Freebsd);
             if strict && project.install.scope != project::Scope::Machine {
                 let system = self.target.os.label();
                 self.messages.push(

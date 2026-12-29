@@ -97,7 +97,14 @@ fn find_package(setup: &Path) -> Result<Package> {
         None if beside.is_file() => Package::open(&beside)?,
         found => found,
     };
-    found.context("this is no installer that was made with Installwerk")
+    let ending = setup.extension().unwrap_or_default().to_string_lossy().to_lowercase();
+    let is_package = ["msi", "deb", "rpm", "zst", "xbps", "eopkg", "pisi", "tar", "txz", "apk", "pkg"]
+        .contains(&ending.as_str());
+    found.context(if is_package {
+        "the system itself installs this package. Only installers can be tried"
+    } else {
+        "this is no installer that was made with Installwerk"
+    })
 }
 
 /// How a program has ended.

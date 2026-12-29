@@ -174,6 +174,7 @@ fn format_name(format: Format) -> &'static str {
         Format::Installer => t("Installer"),
         Format::Portable => t("Portable archive"),
         Format::Dmg => t("Disk image"),
+        Format::Msi => t("MSI package"),
         Format::Deb => t("Debian package"),
         Format::Rpm => t("RPM package"),
         Format::Pacman => t("Arch package"),
